@@ -7,6 +7,25 @@ export interface FrameResult { bytes: Uint8Array; hex: string; command: number; 
 export interface StreamFrame { offset: number; end: number; hex: string; result: FrameResult | null; error: string }
 export interface FrameStreamResult { frames: StreamFrame[]; noiseBytes: number; trailing: Uint8Array; truncated: boolean }
 
+export function normalizeFrameTemplate(value: unknown): FrameTemplate | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Partial<FrameTemplate>;
+  if (typeof item.header !== 'string' || ![1, 2].includes(Number(item.commandBytes)) || typeof item.includeLength !== 'boolean' || !['none', 'sum8', 'xor8', 'crc16-modbus'].includes(String(item.checksum))) return null;
+  try { if (!parseHexBytes(item.header).length) return null; } catch { return null; }
+  if (!item.includeLength && (!Number.isInteger(item.fixedPayloadLength) || item.fixedPayloadLength! < 0 || item.fixedPayloadLength! > 65535)) return null;
+  return { header: formatHex(parseHexBytes(item.header)), commandBytes: item.commandBytes as 1 | 2, includeLength: item.includeLength, checksum: item.checksum as FrameChecksum, ...(item.includeLength ? {} : { fixedPayloadLength: item.fixedPayloadLength }) };
+}
+
+export function frameStreamCsv(result: FrameStreamResult) {
+  const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  return ['offset,end,status,command,payload,error,hex', ...result.frames.map(frame => [frame.offset, frame.end, frame.error ? 'error' : 'ok', frame.result?.command, frame.result?.payload.length, frame.error, frame.hex].map(cell).join(','))].join('\r\n');
+}
+
+export function frameStreamMarkdown(result: FrameStreamResult, template: FrameTemplate) {
+  const escaped = (value: string) => value.replaceAll('|', '\\|').replaceAll('\n', ' ');
+  return `# 自定义协议帧分析\n\n- 帧头：${template.header}\n- 命令宽度：${template.commandBytes} 字节\n- 长度字段：${template.includeLength ? '单字节' : `无（固定负载 ${template.fixedPayloadLength} 字节）`}\n- 校验：${template.checksum}\n- 识别帧：${result.frames.length}\n- 错误帧：${result.frames.filter(frame => frame.error).length}\n- 噪声：${result.noiseBytes} 字节\n- 未完整尾部：${result.trailing.length} 字节\n\n| 偏移 | 状态 | 命令 | 负载字节 | 原始帧/错误 |\n| --- | --- | --- | ---: | --- |\n${result.frames.map(frame => `| ${frame.offset}..${frame.end} | ${frame.error ? '错误' : '正常'} | ${frame.result ? `0x${frame.result.command.toString(16).toUpperCase()}` : '—'} | ${frame.result?.payload.length ?? '—'} | ${escaped(frame.error || frame.hex)} |`).join('\n')}\n`;
+}
+
 function checksumSize(kind: FrameChecksum) { return kind === 'none' ? 0 : kind === 'crc16-modbus' ? 2 : 1; }
 function checksum(bytes: Uint8Array, kind: FrameChecksum) {
   if (kind === 'none') return new Uint8Array();

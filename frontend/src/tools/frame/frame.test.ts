@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildCustomFrame, parseCustomFrame, parseFrameStream, type FrameTemplate } from './frame';
+import { buildCustomFrame, frameStreamCsv, frameStreamMarkdown, normalizeFrameTemplate, parseCustomFrame, parseFrameStream, type FrameTemplate } from './frame';
 
 const template: FrameTemplate = { header: 'AA 55', commandBytes: 1, includeLength: true, checksum: 'sum8' };
 describe('custom protocol frame domain', () => {
@@ -37,5 +37,12 @@ describe('custom protocol frame domain', () => {
     const fixed = { ...template, includeLength: false, checksum: 'none' as const, fixedPayloadLength: 2 };
     expect(parseFrameStream(fixed, 'AA 55 01 10 11 AA 55 02 20 21').frames).toHaveLength(2);
     expect(() => parseFrameStream({ ...fixed, fixedPayloadLength: undefined }, 'AA 55 01')).toThrow(/固定负载长度/);
+  });
+  it('normalizes reusable templates and exports auditable reports', () => {
+    expect(normalizeFrameTemplate(template)).toEqual(template);
+    expect(normalizeFrameTemplate({ ...template, header: 'not-hex' })).toBeNull();
+    const result = parseFrameStream(template, buildCustomFrame(template, 0x10, '01').hex);
+    expect(frameStreamCsv(result)).toContain('"16"');
+    expect(frameStreamMarkdown(result, template)).toContain('- 识别帧：1');
   });
 });

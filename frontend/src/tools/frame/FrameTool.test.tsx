@@ -14,6 +14,15 @@ describe('FrameTool stream workflow', () => {
     expect(screen.getByText('噪声 3 B')).toBeVisible();
     expect(screen.getByText('未完整尾部 4 B')).toBeVisible();
     expect(screen.getByRole('button', { name: '导出 CSV' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Markdown 分析报告' })).toBeEnabled();
+  });
+
+  it('saves a manual frame template without requiring a protocol document', () => {
+    render(<FrameTool />);
+    fireEvent.change(screen.getByLabelText('帧模板名称'), { target: { value: '设备调试帧' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存帧模板' }));
+    expect(screen.getByText('已保存帧模板“设备调试帧”')).toBeVisible();
+    expect(screen.getByLabelText('已保存帧模板')).toHaveTextContent('设备调试帧');
   });
 
   it('requires fixed payload length only for lengthless stream protocols', () => {
