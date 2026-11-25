@@ -1,6 +1,8 @@
 import { crc16Modbus, crc32, formatHex, parseHexBytes, swapEndian } from '../../utils/embeddedTools';
 
 export type CrcInputMode = 'hex' | 'text';
+export type CrcByteOrder = 'big' | 'little';
+export type CrcOperation = 'calculate' | 'append' | 'verify';
 
 export interface CrcParameters {
   name: string;
@@ -17,6 +19,14 @@ export const CRC_PRESETS: Record<string, CrcParameters> = {
   'crc16-ccitt-false': { name: 'CRC-16/CCITT-FALSE', width: 16, polynomial: 0x1021, initial: 0xffff, reflectInput: false, reflectOutput: false, xorOutput: 0 },
   'crc32-iso-hdlc': { name: 'CRC-32/ISO-HDLC', width: 32, polynomial: 0x04c11db7, initial: 0xffffffff, reflectInput: true, reflectOutput: true, xorOutput: 0xffffffff },
 };
+
+export function normalizeCrcParameters(value: unknown): CrcParameters | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Partial<CrcParameters>;
+  if (typeof item.name !== 'string' || !item.name.trim() || typeof item.width !== 'number' || typeof item.polynomial !== 'number' || typeof item.initial !== 'number' || typeof item.reflectInput !== 'boolean' || typeof item.reflectOutput !== 'boolean' || typeof item.xorOutput !== 'number') return null;
+  const normalized = { name: item.name.trim().slice(0, 80), width: item.width, polynomial: item.polynomial, initial: item.initial, reflectInput: item.reflectInput, reflectOutput: item.reflectOutput, xorOutput: item.xorOutput };
+  try { calculateParameterizedCrc(new Uint8Array(), normalized); return normalized; } catch { return null; }
+}
 
 const widthMask = (width: number) => width === 32 ? 0xffffffff : 2 ** width - 1;
 function reflect(value: number, width: number) {
@@ -52,6 +62,10 @@ export function calculateParameterizedCrc(bytes: Uint8Array, parameters: CrcPara
 }
 
 function inputBytes(value: string, mode: CrcInputMode) { return mode === 'hex' ? parseHexBytes(value) : new TextEncoder().encode(value); }
+function resultBytes(result: number, width: number, order: CrcByteOrder) {
+  const length = Math.ceil(width / 8), bytes = Uint8Array.from({ length }, (_, index) => result >>> ((length - index - 1) * 8) & 0xff);
+  return order === 'little' ? Uint8Array.from(bytes).reverse() : bytes;
+}
 export function calculateCrcRange(value: string, mode: CrcInputMode, parameters: CrcParameters, start = 0, end?: number) {
   const allBytes = inputBytes(value, mode);
   const last = end === undefined ? allBytes.length : end;
@@ -61,10 +75,54 @@ export function calculateCrcRange(value: string, mode: CrcInputMode, parameters:
   return { totalLength: allBytes.length, checkedLength: bytes.length, start, end: last, result, hex: `0x${hex}`, wireBigEndian: formatHex(resultBytes), wireLittleEndian: formatHex(Uint8Array.from(resultBytes).reverse()) };
 }
 
+export function appendCrc(value: string, mode: CrcInputMode, parameters: CrcParameters, order: CrcByteOrder, start = 0, end?: number) {
+  const source = inputBytes(value, mode), calculated = calculateCrcRange(value, mode, parameters, start, end);
+  const checksum = resultBytes(calculated.result, parameters.width, order);
+  return { ...calculated, checksumHex: formatHex(checksum), frameHex: formatHex(Uint8Array.from([...source, ...checksum])) };
+}
+
+export function verifyTrailingCrc(value: string, parameters: CrcParameters, order: CrcByteOrder, start = 0) {
+  const source = inputBytes(value, 'hex'), checksumLength = Math.ceil(parameters.width / 8);
+  if (source.length <= checksumLength) throw new Error(`整帧至少需要 1 字节数据和 ${checksumLength} 字节 CRC`);
+  const checksumOffset = source.length - checksumLength;
+  if (!Number.isInteger(start) || start < 0 || start >= checksumOffset) throw new Error(`校验起始偏移必须在 0 到 ${checksumOffset - 1} 之间`);
+  const calculated = calculateParameterizedCrc(source.slice(start, checksumOffset), parameters);
+  const expected = resultBytes(calculated, parameters.width, order), actual = source.slice(checksumOffset);
+  return { valid: formatHex(expected) === formatHex(actual), start, end: checksumOffset, totalLength: source.length, checkedLength: checksumOffset - start, expectedHex: formatHex(expected), actualHex: formatHex(actual), dataHex: formatHex(source.slice(0, checksumOffset)), frameHex: formatHex(source) };
+}
+
 export function calculateCrcBatch(source: string, mode: CrcInputMode, parameters: CrcParameters) {
   const rows = source.split(/\r?\n/).map((value, index) => ({ value: value.trim(), line: index + 1 })).filter(row => row.value);
   if (rows.length > 500) throw new Error('批量模式最多处理 500 帧');
   return rows.map(row => { try { return { line: row.line, input: row.value, result: calculateCrcRange(row.value, mode, parameters), error: '' }; } catch (reason) { return { line: row.line, input: row.value, result: null, error: reason instanceof Error ? reason.message : String(reason) }; } });
+}
+
+export function processCrcBatch(source: string, mode: CrcInputMode, parameters: CrcParameters, operation: CrcOperation, order: CrcByteOrder) {
+  const rows = source.split(/\r?\n/).map((value, index) => ({ value: value.trim(), line: index + 1 })).filter(row => row.value);
+  if (rows.length > 500) throw new Error('批量模式最多处理 500 帧');
+  return rows.map(row => {
+    try {
+      if (operation === 'append') return { line: row.line, input: row.value, result: appendCrc(row.value, mode, parameters, order), verification: null, error: '' };
+      if (operation === 'verify') {
+        if (mode !== 'hex') throw new Error('整帧验证只支持 HEX 字节输入');
+        return { line: row.line, input: row.value, result: null, verification: verifyTrailingCrc(row.value, parameters, order), error: '' };
+      }
+      return { line: row.line, input: row.value, result: calculateCrcRange(row.value, mode, parameters), verification: null, error: '' };
+    } catch (reason) { return { line: row.line, input: row.value, result: null, verification: null, error: reason instanceof Error ? reason.message : String(reason) }; }
+  });
+}
+
+export function crcBatchCsv(rows: ReturnType<typeof processCrcBatch>) {
+  const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  return ['Line,Input,Status,Result,Frame,Expected,Actual,Error', ...rows.map(row => {
+    const frameHex = row.result && 'frameHex' in row.result && typeof row.result.frameHex === 'string' ? row.result.frameHex : row.verification?.frameHex ?? '';
+    return [row.line, row.input, row.error ? 'error' : row.verification ? row.verification.valid ? 'valid' : 'invalid' : 'ok', row.result?.hex ?? '', frameHex, row.verification?.expectedHex ?? '', row.verification?.actualHex ?? '', row.error].map(cell).join(',');
+  })].join('\r\n');
+}
+
+export function crcBatchMarkdown(rows: ReturnType<typeof processCrcBatch>, parameters: CrcParameters, operation: CrcOperation, order: CrcByteOrder) {
+  const summary = { ok: rows.filter(row => !row.error && (!row.verification || row.verification.valid)).length, failed: rows.filter(row => row.error || row.verification && !row.verification.valid).length };
+  return `# CRC 批量结果\n\n- 模型：${parameters.name}\n- 操作：${operation}\n- CRC 线序：${order === 'little' ? '小端' : '大端'}\n- 总行数：${rows.length}\n- 正常：${summary.ok}\n- 失败：${summary.failed}\n\n| 行 | 状态 | 结果 | 输入/错误 |\n| ---: | --- | --- | --- |\n${rows.map(row => `| ${row.line} | ${row.error ? '错误' : row.verification ? row.verification.valid ? '有效' : '无效' : '正常'} | ${row.result?.hex ?? row.verification?.actualHex ?? '—'} | ${(row.error || row.input).replaceAll('|', '\\|')} |`).join('\n')}\n`;
 }
 
 export function generateCrcC(parameters: CrcParameters) {

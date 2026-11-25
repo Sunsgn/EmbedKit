@@ -1,8 +1,9 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import CrcTool from './CrcTool';
 
 describe('CrcTool engineering workflow', () => {
+  beforeEach(() => localStorage.clear());
   it('selects a named model and calculates a documented check vector', () => {
     render(<CrcTool />);
     fireEvent.click(screen.getByRole('button', { name: 'UTF-8 文本' }));
@@ -29,5 +30,17 @@ describe('CrcTool engineering workflow', () => {
     fireEvent.click(screen.getByText('生成可移植 C 参考实现'));
     expect((screen.getByLabelText('CRC C 代码') as HTMLTextAreaElement).value).toContain('crc_compute');
     expect(screen.getByText(/check 向量/)).toBeVisible();
+  });
+
+  it('appends, verifies and saves a reusable CRC preset', () => {
+    render(<CrcTool />);
+    fireEvent.click(screen.getByRole('button', { name: '追加 CRC' }));
+    expect(screen.getByText('01 03 00 00 00 02 C4 0B')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '验证整帧' }));
+    fireEvent.change(screen.getByLabelText('CRC 输入'), { target: { value: '01 03 00 00 00 02 C4 0B' } });
+    expect(screen.getByText('通过')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('CRC 预设名称'), { target: { value: 'Modbus 设备' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存预设' }));
+    expect(screen.getByText('已保存预设“Modbus 设备”')).toBeVisible();
   });
 });

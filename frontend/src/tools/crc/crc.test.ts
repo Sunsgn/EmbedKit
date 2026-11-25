@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateCrcBatch, calculateCrcRange, calculateCrcSummary, CRC_PRESETS, generateCrcC } from './crc';
+import { appendCrc, calculateCrcBatch, calculateCrcRange, calculateCrcSummary, crcBatchCsv, crcBatchMarkdown, CRC_PRESETS, generateCrcC, processCrcBatch, verifyTrailingCrc } from './crc';
 
 describe('CRC tool domain', () => {
   it('matches the standard 123456789 check vectors', () => {
@@ -27,5 +27,19 @@ describe('CRC tool domain', () => {
     const code = generateCrcC(CRC_PRESETS['crc16-modbus']);
     expect(code).toContain('CRC-16/MODBUS');
     expect(code).toContain('0xA001u');
+  });
+
+  it('appends and verifies complete frames with explicit wire order', () => {
+    const appended = appendCrc('01 03 00 00 00 02', 'hex', CRC_PRESETS['crc16-modbus'], 'little');
+    expect(appended.frameHex).toBe('01 03 00 00 00 02 C4 0B');
+    expect(verifyTrailingCrc(appended.frameHex, CRC_PRESETS['crc16-modbus'], 'little')).toMatchObject({ valid: true, expectedHex: 'C4 0B', actualHex: 'C4 0B' });
+    expect(verifyTrailingCrc('01 03 00 00 00 02 C4 0A', CRC_PRESETS['crc16-modbus'], 'little').valid).toBe(false);
+  });
+
+  it('exports isolated batch results as CSV and Markdown', () => {
+    const rows = processCrcBatch('01 03 00 00 00 02 C4 0B\n01 GG', 'hex', CRC_PRESETS['crc16-modbus'], 'verify', 'little');
+    expect(rows.map(row => row.verification?.valid ?? false)).toEqual([true, false]);
+    expect(crcBatchCsv(rows)).toContain('"valid"');
+    expect(crcBatchMarkdown(rows, CRC_PRESETS['crc16-modbus'], 'verify', 'little')).toContain('失败：1');
   });
 });
