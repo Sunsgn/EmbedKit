@@ -1,0 +1,63 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { FileUp, Play, Square } from 'lucide-react';
+import { MAX_COMMUNICATION_LOG_BYTES, parseCommunicationLogInBackground, type CommunicationLogWorkerResult } from '../../services/communicationLogWorker';
+import { inspectCommunicationLog, type CommunicationLogParseResult, type CsvLogConfig, type PlainTextLogConfig } from './communicationLog';
+
+type Mode = 'plain-text' | 'csv';
+type Encoding = 'utf-8' | 'gb18030';
+const PAGE_SIZE = 200, INSPECTION_CHARS = 64 * 1024;
+const column = (value: string) => { const parsed = Number.parseInt(value, 10); return Number.isInteger(parsed) && parsed > 0 ? parsed - 1 : undefined; };
+const formatBytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(2)} MiB` : value >= 1024 ? `${(value / 1024).toFixed(2)} KiB` : `${value} B`;
+
+export default function CommunicationLogTool() {
+  const activeParse = useRef<AbortController | null>(null);
+  const [source, setSource] = useState(''), [sourceName, setSourceName] = useState('粘贴文本'), [mode, setMode] = useState<Mode>('plain-text'), [encoding, setEncoding] = useState<Encoding>('utf-8'), [dataMode, setDataMode] = useState<'auto' | 'hex' | 'text'>('auto');
+  const [delimiter, setDelimiter] = useState<',' | ';' | '\t'>(','), [hasHeader, setHasHeader] = useState(true), [dataColumn, setDataColumn] = useState('3'), [timestampColumn, setTimestampColumn] = useState('1'), [directionColumn, setDirectionColumn] = useState('2'), [channelColumn, setChannelColumn] = useState('');
+  const [result, setResult] = useState<CommunicationLogParseResult | null>(null), [execution, setExecution] = useState<CommunicationLogWorkerResult['execution'] | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [page, setPage] = useState(0);
+  useEffect(() => () => activeParse.current?.abort(), []);
+  const candidates = useMemo(() => source.trim() ? inspectCommunicationLog(source.slice(0, INSPECTION_CHARS)) : [], [source]);
+  const pageCount = result ? Math.max(1, Math.ceil(result.records.length / PAGE_SIZE)) : 1, visibleRecords = result?.records.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE) ?? [];
+  const updateSource = (value: string, name = sourceName) => { setSource(value); setSourceName(name); setResult(null); setExecution(null); setPage(0); setError(''); };
+  const importFile = async (file?: File) => {
+    if (!file) return;
+    if (file.size > MAX_COMMUNICATION_LOG_BYTES) { setError(`文件超过 ${formatBytes(MAX_COMMUNICATION_LOG_BYTES)} 上限，未读取文件内容`); return; }
+    setBusy(true); setError('');
+    try { updateSource(new TextDecoder(encoding).decode(await file.arrayBuffer()), file.name); if (/\.csv$/i.test(file.name)) setMode('csv'); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setBusy(false); }
+  };
+  const parse = async () => {
+    if (!source.trim()) { setError('请先粘贴日志或导入 TXT / CSV 文件'); return; }
+    const csvDataColumn = column(dataColumn);
+    if (mode === 'csv' && csvDataColumn === undefined) { setError('CSV 数据列必须是大于 0 的列号'); return; }
+    activeParse.current?.abort(); const controller = new AbortController(); activeParse.current = controller;
+    setBusy(true); setError(''); setResult(null); setExecution(null); setPage(0);
+    const common: PlainTextLogConfig = { name: sourceName, origin: sourceName === '粘贴文本' ? 'paste' : 'file', encoding, dataMode };
+    try {
+      const parsed = mode === 'csv'
+        ? await parseCommunicationLogInBackground({ mode, source, config: { ...common, delimiter, hasHeader, dataColumn: csvDataColumn!, timestampColumn: column(timestampColumn), directionColumn: column(directionColumn), channelColumn: column(channelColumn) } satisfies CsvLogConfig }, { signal: controller.signal })
+        : await parseCommunicationLogInBackground({ mode, source, config: common }, { signal: controller.signal });
+      setResult(parsed.result); setExecution(parsed.execution);
+    } catch (reason) { setError(reason instanceof DOMException && reason.name === 'AbortError' ? '解析已取消，可调整配置后重新执行' : reason instanceof Error ? reason.message : String(reason)); }
+    finally { if (activeParse.current === controller) { activeParse.current = null; setBusy(false); } }
+  };
+  return <div className="space-y-3">
+    <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+      <div className="flex flex-wrap gap-2 text-xs">{(['plain-text', 'csv'] as const).map(item => <button key={item} type="button" onClick={() => setMode(item)} className={`rounded px-3 py-1.5 ${mode === item ? 'bg-blue-500/20 text-blue-300' : 'bg-[#0d1117] text-gray-500'}`}>{item === 'plain-text' ? '普通文本' : 'CSV'}</button>)}<select aria-label="文件编码" value={encoding} onChange={event => setEncoding(event.target.value as Encoding)} className="field ml-auto max-w-36"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select></div>
+      <label className="mt-3 block text-[11px] text-gray-500">通信日志原文<textarea aria-label="通信日志原文" value={source} onChange={event => updateSource(event.target.value, '粘贴文本')} rows={8} className="field mt-1 resize-y font-mono" placeholder={'例如：[12:00:01] [RX] 01 03\n[12:00:02] [TX] 01 03 02 12 34'} /></label>
+      <div className="mt-2 flex flex-wrap items-center gap-2"><label className="inline-flex cursor-pointer items-center gap-2 rounded border border-[#30363d] px-3 py-2 text-xs text-gray-400"><FileUp size={13} />导入 TXT / CSV<input aria-label="导入通信日志" type="file" accept=".txt,.log,.csv,text/plain,text/csv" className="hidden" disabled={busy} onChange={event => { void importFile(event.target.files?.[0]); event.target.value = ''; }} /></label><span className="min-w-0 flex-1 truncate text-[11px] text-gray-600">{sourceName} · 最多 16 MiB / 200,000 条；内容仅在本地处理</span></div>
+    </section>
+    <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4"><label className="text-[11px] text-gray-500">数据解释<select aria-label="数据解释" value={dataMode} onChange={event => setDataMode(event.target.value as typeof dataMode)} className="field mt-1"><option value="auto">自动识别 HEX / 文本</option><option value="hex">严格 HEX</option><option value="text">文本</option></select></label>{mode === 'csv' && <><label className="text-[11px] text-gray-500">分隔符<select aria-label="CSV 分隔符" value={delimiter} onChange={event => setDelimiter(event.target.value as typeof delimiter)} className="field mt-1"><option value=",">逗号</option><option value=";">分号</option><option value={'\t'}>Tab</option></select></label><label className="text-[11px] text-gray-500">数据列（从 1 开始）<input aria-label="CSV 数据列" value={dataColumn} onChange={event => setDataColumn(event.target.value)} className="field mt-1" /></label><label className="flex items-end gap-2 pb-2 text-[11px] text-gray-500"><input type="checkbox" checked={hasHeader} onChange={event => setHasHeader(event.target.checked)} />首行为表头</label><label className="text-[11px] text-gray-500">时间列（可空）<input aria-label="CSV 时间列" value={timestampColumn} onChange={event => setTimestampColumn(event.target.value)} className="field mt-1" /></label><label className="text-[11px] text-gray-500">方向列（可空）<input aria-label="CSV 方向列" value={directionColumn} onChange={event => setDirectionColumn(event.target.value)} className="field mt-1" /></label><label className="text-[11px] text-gray-500">通道列（可空）<input aria-label="CSV 通道列" value={channelColumn} onChange={event => setChannelColumn(event.target.value)} className="field mt-1" /></label></>}</div>
+      {candidates.length > 0 && <div className="mt-3 rounded border border-yellow-500/20 bg-yellow-500/5 p-3 text-[11px] text-yellow-200"><b>候选格式（仅提示，不自动切换）</b>{candidates.map(candidate => <p key={candidate.adapterId} className="mt-1 text-gray-400">{candidate.adapterId} · 置信度 {(candidate.confidence * 100).toFixed(0)}% · {candidate.evidence.join('；')}</p>)}</div>}
+      <div className="mt-3 flex gap-2"><button type="button" onClick={() => void parse()} disabled={busy || !source.trim()} className="inline-flex items-center gap-1 rounded bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-40"><Play size={12} />解析日志</button>{busy && <button type="button" onClick={() => activeParse.current?.abort()} className="inline-flex items-center gap-1 rounded border border-red-500/30 px-3 py-2 text-xs text-red-300"><Square size={11} />取消</button>}{busy && <span role="status" className="self-center text-xs text-blue-300">本地后台处理中…</span>}</div>
+      {error && <p role="alert" className="mt-3 rounded border border-red-500/20 bg-red-500/5 p-2 text-xs text-red-300">{error}</p>}
+    </section>
+    {result && <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+      <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">{[['总行数', result.summary.totalLines], ['有效 / 无效', `${result.summary.validRecords} / ${result.summary.invalidRecords}`], ['RX', result.summary.rxRecords], ['TX', result.summary.txRecords], ['方向未知', result.summary.unknownDirectionRecords], ['提取字节', formatBytes(result.summary.extractedBytes)]].map(([label, value]) => <div key={label} className="rounded bg-[#0d1117] px-3 py-2"><span className="block text-[10px] text-gray-600">{label}</span><code className="text-xs text-gray-200">{value}</code></div>)}</div>
+      <p className="mt-2 text-[10px] text-gray-600">{execution === 'worker' ? 'Web Worker 已完成' : '浏览器兼容模式已完成'} · 适配器 {result.adapterId} v{result.adapterVersion} · 原始行证据保留</p>
+      <div className="mt-3 max-h-[28rem] overflow-auto rounded border border-[#30363d] scrollbar-thin"><table className="w-full min-w-[760px] text-left text-[11px]"><thead className="sticky top-0 bg-[#0d1117] text-gray-500"><tr><th className="px-3 py-2">原始行</th><th>方向</th><th>时间</th><th>数据</th><th>状态 / 诊断</th><th>原文证据</th></tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id} className="border-t border-[#30363d]/60 align-top"><td className="px-3 py-2 font-mono">{record.sourceLine}</td><td className="uppercase">{record.direction}</td><td>{record.timestamp ?? '—'}</td><td className="max-w-64 break-all font-mono text-blue-300">{record.hex ?? record.text ?? '—'}</td><td className={record.status === 'invalid' ? 'text-red-300' : 'text-green-300'}>{record.status}{record.diagnostics.length ? ` · ${record.diagnostics.map(item => item.message).join('；')}` : ''}</td><td className="max-w-96 break-all font-mono text-gray-500">{record.rawText}</td></tr>)}</tbody></table></div>
+      <div className="mt-2 flex items-center justify-end gap-2 text-[11px] text-gray-500"><span>第 {page + 1} / {pageCount} 页，每页最多 {PAGE_SIZE} 条</span><button disabled={page === 0} onClick={() => setPage(value => Math.max(0, value - 1))} className="rounded border border-[#30363d] px-2 py-1 disabled:opacity-30">上一页</button><button disabled={page + 1 >= pageCount} onClick={() => setPage(value => Math.min(pageCount - 1, value + 1))} className="rounded border border-[#30363d] px-2 py-1 disabled:opacity-30">下一页</button></div>
+    </section>}
+  </div>;
+}

@@ -11,7 +11,7 @@ function renderToolbox(initial = '/toolbox') {
 describe('ToolboxPage independent tool workspace', () => {
   it('shows the catalog without mounting every tool', () => {
     renderToolbox();
-    expect(screen.getAllByRole('button', { name: /^打开/ })).toHaveLength(20);
+    expect(screen.getAllByRole('button', { name: /^打开/ })).toHaveLength(21);
     expect(screen.getByText('常用转换、校验与密码工具')).toBeVisible();
     expect(screen.getByRole('button', { name: '打开加解密与签名' })).toBeVisible();
     expect(screen.queryByText('Modbus 线序')).not.toBeInTheDocument();

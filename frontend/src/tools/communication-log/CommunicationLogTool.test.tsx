@@ -1,0 +1,21 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
+import CommunicationLogTool from './CommunicationLogTool';
+
+describe('CommunicationLogTool', () => {
+  it('parses pasted logs independently and retains source evidence', async () => {
+    render(<CommunicationLogTool />);
+    fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: '[12:00:01] [RX] 01 02\n[12:00:02] [TX] hello' } });
+    expect(screen.getByText(/候选格式/)).toBeVisible(); fireEvent.click(screen.getByRole('button', { name: '解析日志' }));
+    expect(await screen.findByText('01 02')).toBeVisible(); expect(screen.getByText('[12:00:01] [RX] 01 02')).toBeVisible(); expect(screen.getByText(/已完成 · 适配器/)).toBeVisible();
+  });
+  it('parses configured CSV columns without requiring an Agent', async () => {
+    render(<CommunicationLogTool />); fireEvent.click(screen.getByRole('button', { name: 'CSV' }));
+    fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'time,direction,data\n12:00,RX,AA BB' } }); fireEvent.click(screen.getByRole('button', { name: '解析日志' }));
+    expect(await screen.findByText('AA BB')).toBeVisible(); expect(screen.getByText('12:00')).toBeVisible();
+  });
+  it('rejects an oversized file before reading its body', async () => {
+    render(<CommunicationLogTool />); const file = new File(['x'], 'large.log', { type: 'text/plain' }), arrayBuffer = vi.spyOn(file, 'arrayBuffer'); Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 + 1 });
+    fireEvent.change(screen.getByLabelText('导入通信日志'), { target: { files: [file] } }); await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('未读取文件内容')); expect(arrayBuffer).not.toHaveBeenCalled();
+  });
+});
