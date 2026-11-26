@@ -1,10 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import CommunicationLogTool from './CommunicationLogTool';
 import { readCommunicationLogHandoff } from '../../services/communicationLogHandoff';
 import { createCommunicationCapture, writePendingCommunicationCapture } from '../../services/communicationCapture';
+import * as serialAgent from '../../services/serialAgent';
+import * as networkAgent from '../../services/networkAgent';
+import * as boundSender from '../../services/boundSessionSender';
 
 describe('CommunicationLogTool', () => {
+  afterEach(() => vi.restoreAllMocks());
   it('parses pasted logs independently and retains source evidence', async () => {
     render(<CommunicationLogTool />);
     fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: '[12:00:01] [RX] 01 02\n[12:00:02] [TX] hello' } });
@@ -55,5 +59,14 @@ describe('CommunicationLogTool', () => {
     render(<CommunicationLogTool />); fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'RX: AA\nTX: CC' } }); fireEvent.click(screen.getByRole('button', { name: '解析日志' })); await screen.findByText('当前匹配 2 / 2 条；导出仅包含当前筛选结果');
     const baseline = new File(['RX: AA\nTX: BB'], 'baseline.log', { type: 'text/plain' }); fireEvent.change(screen.getByLabelText('导入通信日志基线'), { target: { files: [baseline] } });
     expect(await screen.findByText(/基线 baseline\.log · 可信度 high · 位置差异 1 项/)).toBeVisible(); expect(screen.getByText(/TX · CC/)).toBeVisible(); expect(screen.getByText(/TX · BB/)).toBeVisible();
+  });
+  it('replays selected TX HEX only after target selection and explicit confirmation', async () => {
+    vi.spyOn(serialAgent, 'listSerialSessions').mockResolvedValue([{ id: 'serial-1', path: 'COM7', baudRate: 115200, state: 'connected' }] as never);
+    vi.spyOn(networkAgent, 'listNetworkSessions').mockResolvedValue([]);
+    const send = vi.spyOn(boundSender, 'sendBoundSessionData').mockResolvedValue({ transport: 'serial', sessionId: 'serial-1', encoding: 'hex', byteLength: 2, sent: 2 });
+    render(<CommunicationLogTool />); fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'TX: AA BB' } }); fireEvent.click(screen.getByRole('button', { name: '解析日志' })); await screen.findByText('当前匹配 1 / 1 条；导出仅包含当前筛选结果');
+    fireEvent.click(screen.getByLabelText('选择来源行 1')); fireEvent.click(screen.getByRole('button', { name: '刷新会话' })); await screen.findByText(/发现 1 个可用/);
+    fireEvent.change(screen.getByLabelText('重放目标会话'), { target: { value: 'serial:serial-1' } }); fireEvent.click(screen.getByLabelText('确认通信重放风险')); fireEvent.click(screen.getByRole('button', { name: '执行重放' }));
+    expect(await screen.findByText('重放完成：1 次发送 / 2 B')).toBeVisible(); expect(send).toHaveBeenCalledWith(expect.objectContaining({ sessionId: 'serial-1', data: 'AA BB', encoding: 'hex' }), expect.any(Object)); expect(screen.getByRole('button', { name: '导出重放证据' })).toBeEnabled();
   });
 });

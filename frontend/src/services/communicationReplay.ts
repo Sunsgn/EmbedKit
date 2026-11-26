@@ -52,6 +52,7 @@ export async function executeCommunicationReplay(plan: CommunicationReplayPlan, 
     if (options.signal?.aborted) return { planId: plan.id, status: 'stopped', startedAt, finishedAt: new Date(now()).toISOString(), sentRecords: steps.filter(step => step.status === 'sent').length, sentBytes, steps };
     try {
       const response: BoundSessionSendResult = await send({ ...target, data: record.hex, encoding: 'hex' }, { signal: options.signal });
+      if (response.sent !== record.byteLength) throw new Error(`来源行 ${record.sourceLine} 仅发送 ${response.sent}/${record.byteLength} B`);
       const step: CommunicationReplayStep = { repeat, index: index + 1, sourceLine: record.sourceLine, hex: record.hex, byteLength: record.byteLength, status: 'sent', sent: response.sent, finishedAt: new Date(now()).toISOString() }; steps.push(step); sentBytes += response.sent; options.onProgress?.(step);
     } catch (reason) {
       if (reason instanceof DOMException && reason.name === 'AbortError') return { planId: plan.id, status: 'stopped', startedAt, finishedAt: new Date(now()).toISOString(), sentRecords: steps.filter(step => step.status === 'sent').length, sentBytes, steps };
