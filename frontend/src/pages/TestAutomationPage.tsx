@@ -22,7 +22,6 @@ import {
   closeNetworkSession,
   openNetworkSession,
   readNetworkSession,
-  sendNetworkData,
 } from "../services/networkAgent";
 import {
   closeSerialSession,
@@ -30,10 +29,10 @@ import {
   listSerialSessions,
   openSerialSession,
   readSerialSession,
-  sendSerialData,
   type SerialAgentPort,
   type SerialAgentSession,
 } from "../services/serialAgent";
+import { sendBoundSessionData } from "../services/boundSessionSender";
 import {
   deleteTestRun,
   listBuildArtifacts,
@@ -624,11 +623,7 @@ export default function TestAutomationPage() {
     if (step.channel === "serial-a" || step.channel === "serial-b") {
       const runtime = serials.current.get(step.channel);
       if (!runtime) throw new Error("串口尚未绑定");
-      await sendSerialData(
-        runtime.id,
-        step.hex ? data : new TextDecoder().decode(bytes),
-        step.hex ? "hex" : "text",
-      );
+      await sendBoundSessionData({ transport: "serial", sessionId: runtime.id, data: step.hex ? data : new TextDecoder().decode(bytes), encoding: step.hex ? "hex" : "text" });
     } else if (step.channel === "websocket") {
       if (step.hex) {
         const binary = new ArrayBuffer(bytes.byteLength);
@@ -637,7 +632,7 @@ export default function TestAutomationPage() {
       } else (await ensureWebSocket()).send(data);
     } else {
       const runtime = await ensureAgent(step.channel);
-      await sendNetworkData(runtime.id, data, step.hex ? "hex" : "text");
+      await sendBoundSessionData({ transport: step.channel, sessionId: runtime.id, data, encoding: step.hex ? "hex" : "text" });
     }
     const evidence = sessionEvidence.current.get(step.channel);
     if (evidence) evidence.txBytes += bytes.byteLength;
