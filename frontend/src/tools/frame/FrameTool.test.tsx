@@ -1,11 +1,12 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import FrameTool from './FrameTool';
 import { createCommunicationCapture, writePendingCommunicationCapture } from '../../services/communicationCapture';
 import { createCommunicationLogHandoff, writeCommunicationLogHandoff } from '../../services/communicationLogHandoff';
+import * as browserDownload from '../../services/browserDownload';
 
 describe('FrameTool stream workflow', () => {
-  beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
+  beforeEach(() => { vi.restoreAllMocks(); localStorage.clear(); sessionStorage.clear(); });
   it('splits a noisy log and exposes incomplete trailing bytes', () => {
     render(<FrameTool />);
     fireEvent.click(screen.getByRole('button', { name: '连续日志拆包' }));
@@ -78,6 +79,13 @@ describe('FrameTool stream workflow', () => {
     expect(screen.getByText(/保留来源行号和 RX\/TX\/未知方向/)).toBeVisible();
     expect(screen.getByLabelText('连续字节流 HEX')).toHaveValue('AA 55 03 10 01 02 15');
     expect(screen.getByText('识别 1 帧')).toBeVisible();
+  });
+  it('includes communication-log source lines and directions in JSON analysis evidence', async () => {
+    const download = vi.spyOn(browserDownload, 'downloadBrowserText').mockReturnValue({ fileName: 'report.json' });
+    writeCommunicationLogHandoff(createCommunicationLogHandoff({ sourceId: 'log-1', sourceName: 'device.csv', records: [{ sourceLine: 9, direction: 'tx', hex: 'AA 55 03 10 01 02 15' }] }));
+    render(<FrameTool />); await screen.findByText('识别 1 帧'); fireEvent.click(screen.getByRole('button', { name: 'JSON 证据' }));
+    const report = JSON.parse(String(download.mock.calls.at(-1)?.[0]));
+    expect(report.communicationLog).toMatchObject({ sourceId: 'log-1', sourceName: 'device.csv', records: [{ sourceLine: 9, direction: 'tx' }] });
   });
 
   it('extracts and deterministically decodes payload field tables', () => {
