@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FileUp, Play, Square } from 'lucide-react';
+import { Download, FileUp, Play, Square } from 'lucide-react';
+import { downloadBrowserText } from '../../services/browserDownload';
 import { MAX_COMMUNICATION_LOG_BYTES, parseCommunicationLogInBackground, type CommunicationLogWorkerResult } from '../../services/communicationLogWorker';
 import { inspectCommunicationLog, type CommunicationLogParseResult, type CsvLogConfig, type PlainTextLogConfig } from './communicationLog';
+import { communicationLogToCsv, communicationLogToHex, communicationLogToMarkdown } from './communicationLogExport';
 
 type Mode = 'plain-text' | 'csv';
 type Encoding = 'utf-8' | 'gb18030';
@@ -41,6 +43,15 @@ export default function CommunicationLogTool() {
     } catch (reason) { setError(reason instanceof DOMException && reason.name === 'AbortError' ? '解析已取消，可调整配置后重新执行' : reason instanceof Error ? reason.message : String(reason)); }
     finally { if (activeParse.current === controller) { activeParse.current = null; setBusy(false); } }
   };
+  const exportResult = (format: 'csv' | 'markdown' | 'continuous-hex' | 'line-hex') => {
+    if (!result) return;
+    try {
+      const content = format === 'csv' ? communicationLogToCsv(result) : format === 'markdown' ? communicationLogToMarkdown(result) : communicationLogToHex(result, format === 'continuous-hex' ? 'continuous' : 'per-line');
+      const extension = format === 'csv' ? 'csv' : format === 'markdown' ? 'md' : 'hex.txt';
+      const mime = format === 'csv' ? 'text/csv;charset=utf-8' : format === 'markdown' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8';
+      downloadBrowserText(content, `communication-log-${result.source.id}.${extension}`, mime); setError('');
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+  };
   return <div className="space-y-3">
     <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
       <div className="flex flex-wrap gap-2 text-xs">{(['plain-text', 'csv'] as const).map(item => <button key={item} type="button" onClick={() => setMode(item)} className={`rounded px-3 py-1.5 ${mode === item ? 'bg-blue-500/20 text-blue-300' : 'bg-[#0d1117] text-gray-500'}`}>{item === 'plain-text' ? '普通文本' : 'CSV'}</button>)}<select aria-label="文件编码" value={encoding} onChange={event => setEncoding(event.target.value as Encoding)} className="field ml-auto max-w-36"><option value="utf-8">UTF-8</option><option value="gb18030">GB18030 / GBK</option></select></div>
@@ -55,7 +66,7 @@ export default function CommunicationLogTool() {
     </section>
     {result && <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
       <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">{[['总行数', result.summary.totalLines], ['有效 / 无效', `${result.summary.validRecords} / ${result.summary.invalidRecords}`], ['RX', result.summary.rxRecords], ['TX', result.summary.txRecords], ['方向未知', result.summary.unknownDirectionRecords], ['提取字节', formatBytes(result.summary.extractedBytes)]].map(([label, value]) => <div key={label} className="rounded bg-[#0d1117] px-3 py-2"><span className="block text-[10px] text-gray-600">{label}</span><code className="text-xs text-gray-200">{value}</code></div>)}</div>
-      <p className="mt-2 text-[10px] text-gray-600">{execution === 'worker' ? 'Web Worker 已完成' : '浏览器兼容模式已完成'} · 适配器 {result.adapterId} v{result.adapterVersion} · 原始行证据保留</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2"><p className="mr-auto text-[10px] text-gray-600">{execution === 'worker' ? 'Web Worker 已完成' : '浏览器兼容模式已完成'} · 适配器 {result.adapterId} v{result.adapterVersion} · 原始行证据保留</p>{([['csv', 'CSV'], ['markdown', 'Markdown 报告'], ['continuous-hex', '连续 HEX'], ['line-hex', '逐行 HEX']] as const).map(([format, label]) => <button key={format} type="button" onClick={() => exportResult(format)} className="inline-flex items-center gap-1 rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-400"><Download size={10} />{label}</button>)}</div>
       <div className="mt-3 max-h-[28rem] overflow-auto rounded border border-[#30363d] scrollbar-thin"><table className="w-full min-w-[760px] text-left text-[11px]"><thead className="sticky top-0 bg-[#0d1117] text-gray-500"><tr><th className="px-3 py-2">原始行</th><th>方向</th><th>时间</th><th>数据</th><th>状态 / 诊断</th><th>原文证据</th></tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id} className="border-t border-[#30363d]/60 align-top"><td className="px-3 py-2 font-mono">{record.sourceLine}</td><td className="uppercase">{record.direction}</td><td>{record.timestamp ?? '—'}</td><td className="max-w-64 break-all font-mono text-blue-300">{record.hex ?? record.text ?? '—'}</td><td className={record.status === 'invalid' ? 'text-red-300' : 'text-green-300'}>{record.status}{record.diagnostics.length ? ` · ${record.diagnostics.map(item => item.message).join('；')}` : ''}</td><td className="max-w-96 break-all font-mono text-gray-500">{record.rawText}</td></tr>)}</tbody></table></div>
       <div className="mt-2 flex items-center justify-end gap-2 text-[11px] text-gray-500"><span>第 {page + 1} / {pageCount} 页，每页最多 {PAGE_SIZE} 条</span><button disabled={page === 0} onClick={() => setPage(value => Math.max(0, value - 1))} className="rounded border border-[#30363d] px-2 py-1 disabled:opacity-30">上一页</button><button disabled={page + 1 >= pageCount} onClick={() => setPage(value => Math.min(pageCount - 1, value + 1))} className="rounded border border-[#30363d] px-2 py-1 disabled:opacity-30">下一页</button></div>
     </section>}
