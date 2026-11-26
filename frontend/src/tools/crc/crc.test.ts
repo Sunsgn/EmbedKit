@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendCrc, calculateCrcBatch, calculateCrcRange, calculateCrcSummary, crcBatchCsv, crcBatchMarkdown, CRC_PRESETS, generateCrcC, processCrcBatch, verifyTrailingCrc } from './crc';
+import { appendCrc, calculateCrcBatch, calculateCrcRange, calculateCrcSummary, crcBatchCsv, crcBatchMarkdown, CRC_PRESETS, generateCrcC, parseCrcParameterText, processCrcBatch, verifyTrailingCrc } from './crc';
 
 describe('CRC tool domain', () => {
   it('matches the standard 123456789 check vectors', () => {
@@ -41,5 +41,25 @@ describe('CRC tool domain', () => {
     expect(rows.map(row => row.verification?.valid ?? false)).toEqual([true, false]);
     expect(crcBatchCsv(rows)).toContain('"valid"');
     expect(crcBatchMarkdown(rows, CRC_PRESETS['crc16-modbus'], 'verify', 'little')).toContain('失败：1');
+  });
+
+  it('extracts explicitly labelled CRC parameters with original line evidence', () => {
+    const candidate = parseCrcParameterText(`Name: CRC-16/MODBUS
+Width = 16
+Poly = 0x8005
+Init = FFFF
+RefIn = true
+RefOut = true
+XorOut = 0000`);
+    expect(candidate.parameters).toEqual(CRC_PRESETS['crc16-modbus']);
+    expect(candidate.evidence).toEqual(expect.arrayContaining([{ field: 'polynomial', line: 3, text: 'Poly = 0x8005' }]));
+    expect(candidate.unknowns).toEqual([]);
+  });
+
+  it('retains missing CRC parameters as unknown instead of guessing', () => {
+    const candidate = parseCrcParameterText('Width=16\nPoly=1021');
+    expect(candidate.parameters).toMatchObject({ width: 16, polynomial: 0x1021 });
+    expect(candidate.unknowns).toEqual(expect.arrayContaining(['未找到 initial', '未找到 reflectInput', '未找到 reflectOutput', '未找到 xorOutput']));
+    expect(() => parseCrcParameterText('Width=16\nWidth=32')).toThrow('重复声明');
   });
 });

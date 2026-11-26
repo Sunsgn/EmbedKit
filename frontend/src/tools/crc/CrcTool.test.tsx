@@ -43,4 +43,18 @@ describe('CrcTool engineering workflow', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存预设' }));
     expect(screen.getByText('已保存预设“Modbus 设备”')).toBeVisible();
   });
+
+  it('requires a complete explicit parameter text candidate before applying it', () => {
+    render(<CrcTool />);
+    fireEvent.click(screen.getByText('从参数文本建立候选模型'));
+    const input = screen.getByLabelText('CRC 参数文本');
+    fireEvent.change(input, { target: { value: 'Width=16\nPoly=1021' } });
+    expect(screen.getByText(/未知项：/)).toBeVisible();
+    expect(screen.getByRole('button', { name: '应用完整候选' })).toBeDisabled();
+    fireEvent.change(input, { target: { value: 'Name=Imported\nWidth=16\nPoly=1021\nInit=FFFF\nRefIn=false\nRefOut=false\nXorOut=0000' } });
+    fireEvent.click(screen.getByRole('button', { name: '应用完整候选' }));
+    expect(screen.getByLabelText('CRC 参数模型')).toHaveValue('custom');
+    expect(screen.getByLabelText('CRC 多项式')).toHaveValue('0x1021');
+    expect(screen.getByText(/请用 check 向量验证/)).toBeVisible();
+  });
 });

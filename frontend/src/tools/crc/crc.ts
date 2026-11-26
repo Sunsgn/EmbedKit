@@ -14,6 +14,14 @@ export interface CrcParameters {
   xorOutput: number;
 }
 
+export interface CrcParameterTextCandidate {
+  parameters: Partial<CrcParameters>;
+  evidence: Array<{ field: keyof CrcParameters; line: number; text: string }>;
+  unknowns: string[];
+}
+
+export const CRC_PARAMETER_TEXT_MAX_CHARS = 64 * 1024;
+
 export const CRC_PRESETS: Record<string, CrcParameters> = {
   'crc16-modbus': { name: 'CRC-16/MODBUS', width: 16, polynomial: 0x8005, initial: 0xffff, reflectInput: true, reflectOutput: true, xorOutput: 0 },
   'crc16-ccitt-false': { name: 'CRC-16/CCITT-FALSE', width: 16, polynomial: 0x1021, initial: 0xffff, reflectInput: false, reflectOutput: false, xorOutput: 0 },
@@ -41,6 +49,41 @@ export function parseCrcParameter(value: string, label: string) {
   const parsed = Number.parseInt(normalized, 16);
   if (!Number.isSafeInteger(parsed)) throw new Error(`${label}超出有效范围`);
   return parsed;
+}
+
+function textBoolean(value: string, label: string) {
+  const normalized = value.trim().toLowerCase();
+  if (['true', 'yes', '1', 'reflected', '是', '反射'].includes(normalized)) return true;
+  if (['false', 'no', '0', 'normal', 'direct', '否', '不反射'].includes(normalized)) return false;
+  throw new Error(`${label} 必须明确为 true/false、yes/no 或 1/0`);
+}
+
+/** Extracts only explicitly labelled catalogue parameters; missing values remain unknown. */
+export function parseCrcParameterText(source: string): CrcParameterTextCandidate {
+  if (source.length > CRC_PARAMETER_TEXT_MAX_CHARS) throw new Error('CRC 参数文本超过 64 KiB 上限');
+  if (!source.trim()) throw new Error('CRC 参数文本为空');
+  const parameters: Partial<CrcParameters> = {}, evidence: CrcParameterTextCandidate['evidence'] = [], lines = source.split(/\r?\n/);
+  const rules: Array<{ field: keyof CrcParameters; pattern: RegExp; parse: (value: string) => string | number | boolean }> = [
+    { field: 'name', pattern: /^\s*(?:name|model|模型|名称)\s*[:=]\s*(.+?)\s*$/i, parse: value => value.trim().slice(0, 80) },
+    { field: 'width', pattern: /^\s*(?:width|位宽)\s*[:=]\s*(\d+)\s*$/i, parse: value => Number(value) },
+    { field: 'polynomial', pattern: /^\s*(?:poly(?:nomial)?|多项式)\s*[:=]\s*(0x[\da-f]+|[\da-f]+)\s*$/i, parse: value => parseCrcParameter(value, '多项式') },
+    { field: 'initial', pattern: /^\s*(?:init(?:ial)?|初始值)\s*[:=]\s*(0x[\da-f]+|[\da-f]+)\s*$/i, parse: value => parseCrcParameter(value, '初始值') },
+    { field: 'reflectInput', pattern: /^\s*(?:refin|reflect\s*input|输入反射)\s*[:=]\s*(.+?)\s*$/i, parse: value => textBoolean(value, 'RefIn') },
+    { field: 'reflectOutput', pattern: /^\s*(?:refout|reflect\s*output|输出反射)\s*[:=]\s*(.+?)\s*$/i, parse: value => textBoolean(value, 'RefOut') },
+    { field: 'xorOutput', pattern: /^\s*(?:xorout|xor\s*output|结果异或)\s*[:=]\s*(0x[\da-f]+|[\da-f]+)\s*$/i, parse: value => parseCrcParameter(value, '结果异或') },
+  ];
+  lines.forEach((text, index) => {
+    for (const rule of rules) {
+      const match = text.match(rule.pattern);
+      if (!match) continue;
+      if (parameters[rule.field] !== undefined) throw new Error(`第 ${index + 1} 行重复声明 ${rule.field}`);
+      Object.assign(parameters, { [rule.field]: rule.parse(match[1]) }); evidence.push({ field: rule.field, line: index + 1, text: text.trim().slice(0, 300) }); break;
+    }
+  });
+  const required: Array<keyof CrcParameters> = ['width', 'polynomial', 'initial', 'reflectInput', 'reflectOutput', 'xorOutput'], unknowns = required.filter(field => parameters[field] === undefined).map(field => `未找到 ${field}`);
+  if (!parameters.name) parameters.name = '导入的 CRC 参数候选';
+  if (!unknowns.length && !normalizeCrcParameters(parameters)) throw new Error('提取出的 CRC 参数超出声明位宽或范围无效');
+  return { parameters, evidence, unknowns };
 }
 
 export function calculateParameterizedCrc(bytes: Uint8Array, parameters: CrcParameters): number {
