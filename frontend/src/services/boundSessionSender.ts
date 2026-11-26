@@ -27,7 +27,9 @@ export async function sendBoundSessionData(request: BoundSessionSendRequest, opt
   const dependencies = { ...defaults, ...options.dependencies };
   const response = request.transport === 'serial'
     ? await dependencies.serial(request.sessionId, data, request.encoding)
-    : await dependencies.network(request.sessionId, data, request.encoding, request.peer);
+    : request.peer === undefined
+      ? await dependencies.network(request.sessionId, data, request.encoding)
+      : await dependencies.network(request.sessionId, data, request.encoding, request.peer);
   if (options.signal?.aborted) throw cancelled();
   const targets = request.transport === 'serial' ? undefined : (response as { targets?: string[] }).targets;
   return { transport: request.transport, sessionId: request.sessionId, encoding: request.encoding, byteLength, sent: response.sent, ...(targets ? { targets } : {}) };
