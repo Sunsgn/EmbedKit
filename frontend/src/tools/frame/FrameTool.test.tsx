@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import FrameTool from './FrameTool';
 import { createCommunicationCapture, writePendingCommunicationCapture } from '../../services/communicationCapture';
+import { createCommunicationLogHandoff, writeCommunicationLogHandoff } from '../../services/communicationLogHandoff';
 
 describe('FrameTool stream workflow', () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -67,6 +68,16 @@ describe('FrameTool stream workflow', () => {
     expect(screen.getByLabelText('连续字节流 HEX')).toHaveValue('AA 55 03 10 01 02 15');
     expect(screen.getByText('识别 1 帧')).toBeVisible();
     expect(screen.getByText(/通信来源会写入 JSON 分析证据/)).toBeVisible();
+  });
+  it('loads a bounded communication-log handoff with direction and source evidence', async () => {
+    writeCommunicationLogHandoff(createCommunicationLogHandoff({ sourceId: 'log-1', sourceName: 'device.csv', records: [
+      { sourceLine: 4, direction: 'tx', hex: 'AA 55 03 10 01 02 15' },
+    ] }));
+    render(<FrameTool />);
+    expect(await screen.findByText(/已接收通信日志筛选证据/)).toBeVisible();
+    expect(screen.getByText(/保留来源行号和 RX\/TX\/未知方向/)).toBeVisible();
+    expect(screen.getByLabelText('连续字节流 HEX')).toHaveValue('AA 55 03 10 01 02 15');
+    expect(screen.getByText('识别 1 帧')).toBeVisible();
   });
 
   it('extracts and deterministically decodes payload field tables', () => {

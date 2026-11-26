@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import CommunicationLogTool from './CommunicationLogTool';
+import { readCommunicationLogHandoff } from '../../services/communicationLogHandoff';
 
 describe('CommunicationLogTool', () => {
   it('parses pasted logs independently and retains source evidence', async () => {
@@ -36,5 +37,12 @@ describe('CommunicationLogTool', () => {
     expect(screen.getByText('当前匹配 1 / 2 条；导出仅包含当前筛选结果')).toBeVisible();
     expect(screen.getByText('CC DD')).toBeVisible();
     expect(screen.queryByText('AA BB')).not.toBeInTheDocument();
+  });
+  it('hands only explicitly selected HEX records to the frame tool with evidence', async () => {
+    render(<CommunicationLogTool />);
+    fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'RX: AA BB\nTX: CC DD' } }); fireEvent.click(screen.getByRole('button', { name: '解析日志' }));
+    await screen.findByText('当前匹配 2 / 2 条；导出仅包含当前筛选结果');
+    fireEvent.click(screen.getByLabelText('选择来源行 2')); fireEvent.click(screen.getByRole('button', { name: '发送选中项到协议帧（1）' }));
+    expect(readCommunicationLogHandoff()).toMatchObject({ byteLength: 2, records: [{ sourceLine: 2, direction: 'tx', hex: 'CC DD' }] });
   });
 });

@@ -5,6 +5,7 @@ import { buildCustomFrame, frameStreamCsv, frameStreamMarkdown, normalizeFrameTe
 import { confirmProtocolDefinition, parseProtocolDocument, PROTOCOL_DOCUMENT_MAX_BYTES, type ProtocolDefinition } from './protocolDocument';
 import { deleteProtocolDefinition, listProtocolDefinitions, saveProtocolDefinition } from './protocolStorage';
 import { clearPendingCommunicationCapture, communicationCaptureHex, readPendingCommunicationCapture } from '../../services/communicationCapture';
+import { clearCommunicationLogHandoff, communicationLogHandoffHex, readCommunicationLogHandoff } from '../../services/communicationLogHandoff';
 import { extractProtocolDocumentFile, type DocumentExtractionResult } from './documentExtraction';
 import { decodeProtocolFields } from './protocolFields';
 import ProtocolFrameworkView from './ProtocolFrameworkView';
@@ -23,11 +24,12 @@ function messageForCommand(definition: ProtocolDefinition | null, command: numbe
 
 export default function FrameTool() {
   const [capture] = useState(readPendingCommunicationCapture);
+  const [logHandoff] = useState(readCommunicationLogHandoff);
   const [header, setHeader] = useState('AA 55'), [commandBytes, setCommandBytes] = useState<1 | 2>(1), [includeLength, setIncludeLength] = useState(true), [checksum, setChecksum] = useState<FrameChecksum>('sum8'), [fixedPayloadLength, setFixedPayloadLength] = useState('0');
-  const [command, setCommand] = useState('16'), [payload, setPayload] = useState('01 02'), [frame, setFrame] = useState(() => capture ? communicationCaptureHex(capture) : ''), [streamMode, setStreamMode] = useState(Boolean(capture));
+  const [command, setCommand] = useState('16'), [payload, setPayload] = useState('01 02'), [frame, setFrame] = useState(() => logHandoff ? communicationLogHandoffHex(logHandoff) : capture ? communicationCaptureHex(capture) : ''), [streamMode, setStreamMode] = useState(Boolean(capture || logHandoff));
   const [documentSource, setDocumentSource] = useState(''), [documentName, setDocumentName] = useState('粘贴文本'), [documentError, setDocumentError] = useState('');
   const [extraction, setExtraction] = useState<DocumentExtractionResult | null>(null), [extractionProgress, setExtractionProgress] = useState('');
-  const [definition, setDefinition] = useState<ProtocolDefinition | null>(null), [verified, setVerified] = useState(false), [profiles, setProfiles] = useState(listProtocolDefinitions), [notice, setNotice] = useState(() => capture ? `已导入 ${capture.endpoint} 的 RX 原始数据；请载入或确认对应协议模型后核验拆包结果` : '');
+  const [definition, setDefinition] = useState<ProtocolDefinition | null>(null), [verified, setVerified] = useState(false), [profiles, setProfiles] = useState(listProtocolDefinitions), [notice, setNotice] = useState(() => logHandoff ? `已导入通信日志“${logHandoff.sourceName}”的筛选记录；请载入或确认对应协议模型后核验拆包结果` : capture ? `已导入 ${capture.endpoint} 的 RX 原始数据；请载入或确认对应协议模型后核验拆包结果` : '');
   const [presetName, setPresetName] = useState(''), [presetId, setPresetId] = useState(''), [templatePresets, setTemplatePresets] = useState(() => listToolPresets('frame', normalizeFrameTemplate));
   const template: FrameTemplate = useMemo(() => ({ header, commandBytes, includeLength, checksum, fixedPayloadLength: Number(fixedPayloadLength) }), [checksum, commandBytes, fixedPayloadLength, header, includeLength]);
   const built = useMemo(() => { try { return { value: buildCustomFrame(template, Number(command), payload), error: '' }; } catch (error) { return { value: null, error: error instanceof Error ? error.message : String(error) }; } }, [command, payload, template]);
@@ -38,7 +40,8 @@ export default function FrameTool() {
 
   useEffect(() => {
     if (capture) clearPendingCommunicationCapture(capture.id);
-  }, [capture]);
+    if (logHandoff) clearCommunicationLogHandoff(logHandoff.id);
+  }, [capture, logHandoff]);
 
   const applyDefinition = (value: ProtocolDefinition) => {
     setDefinition(value); setHeader(value.frame.header); setCommandBytes(value.frame.commandBytes); setIncludeLength(value.frame.includeLength); setChecksum(value.frame.checksum); setFixedPayloadLength(String(value.frame.fixedPayloadLength ?? 0)); setVerified(false); setNotice(value.status === 'confirmed' ? `已载入协议“${value.name}”修订 ${value.revision}` : '候选配置已应用；未知项和原文证据仍需人工核对');
@@ -77,6 +80,7 @@ export default function FrameTool() {
   const exportMarkdown = () => { if (stream.value) downloadBrowserText(frameStreamMarkdown(stream.value, template), `protocol-analysis-${Date.now()}.md`, 'text/markdown;charset=utf-8'); };
 
   return <div className="space-y-4">
+    {logHandoff && <section className="rounded-xl border border-blue-500/25 bg-blue-500/5 px-3 py-2 text-xs text-blue-200"><b>已接收通信日志筛选证据：</b>{logHandoff.sourceName} · {logHandoff.byteLength.toLocaleString()} B · {logHandoff.records.length} 条记录{logHandoff.truncated && <span className="ml-2 text-yellow-300">达到交接上限，数据已截断</span>}{logHandoff.skippedRecords > 0 && <span className="ml-2 text-yellow-300">跳过 {logHandoff.skippedRecords} 条非 HEX/无效记录</span>}<p className="mt-1 text-[10px] text-gray-500">保留来源行号和 RX/TX/未知方向；连续拆包按筛选后的记录顺序执行，不代表设备时序已验证。</p></section>}
     {capture && <section className="rounded-xl border border-green-500/25 bg-green-500/5 px-3 py-2 text-xs text-green-200"><b>已接收真实通信数据：</b>{capture.transport.toUpperCase()} · {capture.endpoint} · RX {capture.byteLength.toLocaleString()} B · {capture.records.length} 条记录{capture.truncated && <span className="ml-2 text-yellow-300">达到 1 MiB 上限，数据已截断</span>}{capture.skippedRecords > 0 && <span className="ml-2 text-yellow-300">跳过 {capture.skippedRecords} 条无有效 HEX 的记录</span>}<p className="mt-1 text-[10px] text-gray-500">捕获时间 {capture.capturedAt}；通信来源会写入 JSON 分析证据，拆包结论仍取决于当前协议模型。</p></section>}
     <section className="rounded-xl border border-[#30363d] bg-[#111820]">
       <div className="flex flex-wrap items-center gap-3 border-b border-[#30363d] p-3"><FileSearch size={16} className="text-purple-400" /><div className="min-w-0 flex-1"><h2 className="text-sm font-semibold">从协议资料建立解析模型</h2><p className="text-[10px] text-gray-600">本地提取 PDF 文本层、DOCX、XLSX、文本、CSV、TSV、Markdown和版本化 JSON；自动结果仍需人工确认。</p></div><label className="flex cursor-pointer items-center gap-1 rounded border border-purple-500/30 px-3 py-1.5 text-[10px] text-purple-300"><FileUp size={11} />导入资料<input aria-label="导入协议资料" type="file" accept=".txt,.csv,.tsv,.md,.markdown,.json,.pdf,.doc,.docx,.xls,.xlsx,text/plain,text/csv,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden" onChange={event => { void chooseDocument(event.target.files?.[0]); event.currentTarget.value = ''; }} /></label></div>
