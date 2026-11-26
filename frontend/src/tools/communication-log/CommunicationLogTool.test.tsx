@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import CommunicationLogTool from './CommunicationLogTool';
 import { readCommunicationLogHandoff } from '../../services/communicationLogHandoff';
+import { createCommunicationCapture, writePendingCommunicationCapture } from '../../services/communicationCapture';
 
 describe('CommunicationLogTool', () => {
   it('parses pasted logs independently and retains source evidence', async () => {
@@ -44,5 +45,10 @@ describe('CommunicationLogTool', () => {
     await screen.findByText('当前匹配 2 / 2 条；导出仅包含当前筛选结果');
     fireEvent.click(screen.getByLabelText('选择来源行 2')); fireEvent.click(screen.getByRole('button', { name: '发送选中项到协议帧（1）' }));
     expect(readCommunicationLogHandoff()).toMatchObject({ byteLength: 2, records: [{ sourceLine: 2, direction: 'tx', hex: 'CC DD' }] });
+  });
+  it('adapts an existing bounded communication capture without requiring file export', () => {
+    writePendingCommunicationCapture(createCommunicationCapture({ transport: 'serial', sessionId: 's1', endpoint: 'COM7', events: [{ timestamp: '2026-01-01T00:00:00Z', direction: 'rx', hex: 'AA BB' }] }));
+    render(<CommunicationLogTool />); fireEvent.click(screen.getByRole('button', { name: '导入待处理通信捕获（1 条）' }));
+    expect(screen.getByText(/通信捕获适配器已完成/)).toBeVisible(); expect(screen.getAllByText('AA BB')).toHaveLength(2); expect(sessionStorage.getItem('embedkit.communication-capture.pending')).toBeNull();
   });
 });
