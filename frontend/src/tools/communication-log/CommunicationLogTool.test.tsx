@@ -18,4 +18,13 @@ describe('CommunicationLogTool', () => {
     render(<CommunicationLogTool />); const file = new File(['x'], 'large.log', { type: 'text/plain' }), arrayBuffer = vi.spyOn(file, 'arrayBuffer'); Object.defineProperty(file, 'size', { value: 16 * 1024 * 1024 + 1 });
     fireEvent.change(screen.getByLabelText('导入通信日志'), { target: { files: [file] } }); await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('未读取文件内容')); expect(arrayBuffer).not.toHaveBeenCalled();
   });
+  it('persists parser settings without persisting the log body', () => {
+    render(<CommunicationLogTool />);
+    fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'PRIVATE-DEVICE-LOG-123' } });
+    fireEvent.change(screen.getByLabelText('配置名称'), { target: { value: '设备 CSV' } });
+    fireEvent.click(screen.getByRole('button', { name: '只保存配置' }));
+    const stored = localStorage.getItem('embedkit.light-tool-presets') ?? '';
+    expect(stored).toContain('设备 CSV');
+    expect(stored).not.toContain('PRIVATE-DEVICE-LOG-123');
+  });
 });
