@@ -16,7 +16,7 @@ export interface PlainTextLogConfig { name?: string; origin?: 'paste' | 'file'; 
 export interface CsvLogConfig extends PlainTextLogConfig { delimiter?: ',' | ';' | '\t'; hasHeader?: boolean; timestampColumn?: number; directionColumn?: number; dataColumn: number; channelColumn?: number }
 
 const id = (prefix: string) => globalThis.crypto?.randomUUID?.() ?? `${prefix}-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-const ansi = /\x1B\[[0-?]*[ -/]*[@-~]/g;
+const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`, 'g');
 const cleanLine = (value: string) => value.replace(ansi, '').replaceAll('\0', '');
 const normalizeLines = (value: string) => value.replace(/^\uFEFF/, '').split(/\r\n|\n|\r/);
 const formatHex = (bytes: number[]) => bytes.map(byte => byte.toString(16).padStart(2, '0').toUpperCase()).join(' ');
