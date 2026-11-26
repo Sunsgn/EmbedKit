@@ -27,4 +27,14 @@ describe('CommunicationLogTool', () => {
     expect(stored).toContain('设备 CSV');
     expect(stored).not.toContain('PRIVATE-DEVICE-LOG-123');
   });
+  it('combines filters and makes exports follow the visible result set', async () => {
+    render(<CommunicationLogTool />);
+    fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'RX: AA BB\nTX: CC DD' } });
+    fireEvent.click(screen.getByRole('button', { name: '解析日志' }));
+    expect(await screen.findByText('当前匹配 2 / 2 条；导出仅包含当前筛选结果')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('筛选方向'), { target: { value: 'tx' } });
+    expect(screen.getByText('当前匹配 1 / 2 条；导出仅包含当前筛选结果')).toBeVisible();
+    expect(screen.getByText('CC DD')).toBeVisible();
+    expect(screen.queryByText('AA BB')).not.toBeInTheDocument();
+  });
 });
