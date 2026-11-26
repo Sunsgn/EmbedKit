@@ -8,7 +8,7 @@ import { createFirmwareIdentityRecords } from "../../services/firmwareIdentity";
 import { saveFirmwareArtifactIdentity } from "../../services/productStorage";
 import BuildAnalysisAssociation from "../../features/project/BuildAnalysisAssociation";
 import { crc32 } from "../../utils/embeddedTools";
-import { buildFirmwareManifest, compareFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware, MAX_FIRMWARE_BATCH_BYTES, MAX_FIRMWARE_FILE_BYTES, type OverlapPolicy } from "./firmware";
+import { buildFirmwareManifest, compareFirmware, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware, MAX_FIRMWARE_BATCH_BYTES, MAX_FIRMWARE_FILE_BYTES, splitFirmware, type OverlapPolicy } from "./firmware";
 import { downloadBrowserBytes, downloadBrowserText } from '../../services/browserDownload';
 
 interface SegmentRow {
@@ -38,6 +38,7 @@ export default function FirmwareTool() {
     [fill, setFill] = useState("FF"),
     [leftId, setLeftId] = useState(1),
     [rightId, setRightId] = useState(2);
+  const [cropStart, setCropStart] = useState(''), [cropEnd, setCropEnd] = useState(''), [chunkSize, setChunkSize] = useState('65536');
   const [loadError, setLoadError] = useState(''), [progress, setProgress] = useState<number | null>(null), [importedBuild, setImportedBuild] = useState(false), [artifactWarnings, setArtifactWarnings] = useState<string[]>([]);
   const [identityNotice, setIdentityNotice] = useState(''), [identityError, setIdentityError] = useState('');
   const [associationContext, setAssociationContext] = useState<BuildAnalysisContext | null>(null), [associationRevision, setAssociationRevision] = useState(0);
@@ -93,6 +94,11 @@ export default function FirmwareTool() {
       };
     }
   }, [leftId, loaded, rightId]);
+  const processed = useMemo(() => {
+    if (!merge.value) return { crop: null, chunks: [], error: '' };
+    try { const start = cropStart.trim() ? parseAddress(cropStart) : merge.value.baseAddress, end = cropEnd.trim() ? parseAddress(cropEnd) : merge.value.endAddress, crop = cropFirmware(merge.value.bytes, merge.value.baseAddress, start, end); return { crop, chunks: splitFirmware(crop.bytes, crop.address, Number(chunkSize)), error: '' }; }
+    catch (reason) { return { crop: null, chunks: [], error: reason instanceof Error ? reason.message : String(reason) }; }
+  }, [chunkSize, cropEnd, cropStart, merge.value]);
   const update = (id: number, change: Partial<SegmentRow>) =>
     setSegments((current) =>
       current.map((item) => (item.id === id ? { ...item, ...change } : item)),
@@ -260,6 +266,7 @@ export default function FirmwareTool() {
           <ToolResultRow label="地址空洞" value={`${merge.value.holes.length} 段${merge.value.holes.length ? ` / ${merge.value.holes.reduce((sum, item) => sum + item.bytes, 0)} B` : ''}`} />
           {merge.value.holes.length > 0 && <div className="max-h-32 overflow-auto rounded border border-[#30363d] p-2 font-mono text-[10px] text-yellow-300">{merge.value.holes.slice(0, 50).map(item => <div key={item.startAddress}>0x{item.startAddress.toString(16).toUpperCase()}–0x{item.endAddress.toString(16).toUpperCase()} · {item.bytes} B</div>)}</div>}
           <div className="flex flex-wrap gap-2"><button onClick={() => download(merge.value!.bytes)} className="flex items-center gap-2 rounded bg-blue-600 px-3 py-2 text-xs text-white"><Download size={13} />导出合并 BIN</button><button onClick={() => downloadManifest(buildFirmwareManifest(merge.value!, loaded.map(item => ({ name: item.name, address: parseAddress(item.address), bytes: item.bytes })), { fill: Number.parseInt(fill, 16), policy }))} className="flex items-center gap-2 rounded border border-[#30363d] px-3 py-2 text-xs text-gray-300"><Download size={13} />导出发布清单</button></div>
+          <div className="rounded border border-[#30363d] p-3"><h3 className="mb-2 text-xs font-medium text-gray-300">裁剪、分割与格式转换</h3><div className="grid gap-2 sm:grid-cols-3"><label className="text-[10px] text-gray-500">起始地址 HEX<input aria-label="裁剪起始地址" value={cropStart} onChange={event => setCropStart(event.target.value)} placeholder={merge.value.baseAddress.toString(16).toUpperCase()} className="field mt-1 font-mono" /></label><label className="text-[10px] text-gray-500">结束地址 HEX（包含）<input aria-label="裁剪结束地址" value={cropEnd} onChange={event => setCropEnd(event.target.value)} placeholder={merge.value.endAddress.toString(16).toUpperCase()} className="field mt-1 font-mono" /></label><label className="text-[10px] text-gray-500">分割大小（字节）<input aria-label="固件分割大小" type="number" min="1" value={chunkSize} onChange={event => setChunkSize(event.target.value)} className="field mt-1" /></label></div>{processed.error && <p role="alert" className="mt-2 text-xs text-red-400">{processed.error}</p>}{processed.crop && <><p className="mt-2 text-[10px] text-gray-500">输出 0x{processed.crop.address.toString(16).toUpperCase()} · {processed.crop.bytes.length} B · {processed.chunks.length} 个分片</p><div className="mt-2 flex flex-wrap gap-2"><button onClick={() => downloadBrowserBytes(processed.crop!.bytes, 'firmware-cropped.bin')} className="rounded border border-[#30363d] px-2 py-1 text-[10px]">BIN</button><button onClick={() => downloadBrowserText(encodeIntelHex(processed.crop!), 'firmware-cropped.hex', 'text/plain;charset=utf-8')} className="rounded border border-[#30363d] px-2 py-1 text-[10px]">Intel HEX</button><button onClick={() => downloadBrowserText(encodeSrec(processed.crop!), 'firmware-cropped.srec', 'text/plain;charset=utf-8')} className="rounded border border-[#30363d] px-2 py-1 text-[10px]">SREC</button></div><div className="mt-2 max-h-32 overflow-auto">{processed.chunks.map(item => <button key={item.address} onClick={() => downloadBrowserBytes(item.bytes, item.name)} className="mr-2 mt-1 rounded border border-[#30363d] px-2 py-1 font-mono text-[9px] text-gray-400">{item.name} @0x{item.address.toString(16).toUpperCase()} · {item.bytes.length} B</button>)}</div></>}</div>
         </div>
       )}
       <div className="border-t border-[#30363d] pt-3">

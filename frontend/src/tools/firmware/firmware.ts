@@ -91,3 +91,38 @@ export function firmwareComparisonCsv(result: ReturnType<typeof compareFirmware>
 export function firmwareComparisonMarkdown(result: ReturnType<typeof compareFirmware>, leftName: string, rightName: string) {
   return `# 固件差异报告\n\n- 左侧：${portableName(leftName)}\n- 右侧：${portableName(rightName)}\n- 是否一致：${result.identical ? '是' : '否'}\n- 差异字节：${result.changedBytes}\n- 差异区间：${result.differences.length}\n- 左侧 CRC32：0x${result.leftCrc32.toString(16).padStart(8, '0').toUpperCase()}\n- 右侧 CRC32：0x${result.rightCrc32.toString(16).padStart(8, '0').toUpperCase()}\n\n| 起始地址 | 结束地址 | 差异字节 |\n| --- | --- | ---: |\n${result.differences.map(item => `| 0x${item.startAddress.toString(16).toUpperCase()} | 0x${item.endAddress.toString(16).toUpperCase()} | ${item.changedBytes} |`).join('\n')}\n`;
 }
+
+export function cropFirmware(bytes: Uint8Array, baseAddress: number, startAddress: number, endAddress: number): FirmwareSegment {
+  address(baseAddress, '固件基地址'); address(startAddress, '裁剪起始地址'); address(endAddress, '裁剪结束地址');
+  if (startAddress > endAddress) throw new Error('裁剪起始地址不能大于结束地址');
+  const imageEnd = baseAddress + bytes.length - 1;
+  if (!bytes.length || startAddress < baseAddress || endAddress > imageEnd) throw new Error(`裁剪范围必须位于固件地址 0x${baseAddress.toString(16).toUpperCase()}–0x${Math.max(baseAddress, imageEnd).toString(16).toUpperCase()} 内`);
+  return { name: 'cropped.bin', address: startAddress, bytes: bytes.slice(startAddress - baseAddress, endAddress - baseAddress + 1) };
+}
+
+export function splitFirmware(bytes: Uint8Array, baseAddress: number, chunkBytes: number): FirmwareSegment[] {
+  address(baseAddress, '固件基地址');
+  if (!Number.isInteger(chunkBytes) || chunkBytes < 1) throw new Error('分割大小必须是正整数');
+  const chunks = Math.ceil(bytes.length / chunkBytes);
+  if (chunks > 256) throw new Error('分割结果超过 256 个文件上限');
+  return Array.from({ length: chunks }, (_, index) => ({ name: `firmware-${String(index + 1).padStart(3, '0')}.bin`, address: baseAddress + index * chunkBytes, bytes: bytes.slice(index * chunkBytes, (index + 1) * chunkBytes) }));
+}
+
+const hexByte = (value: number) => value.toString(16).padStart(2, '0').toUpperCase();
+const intelRecord = (type: number, offset: number, data: number[]) => { const body = [data.length, offset >> 8, offset & 0xff, type, ...data], checksum = (-body.reduce((sum, value) => sum + value, 0)) & 0xff; return `:${body.map(hexByte).join('')}${hexByte(checksum)}`; };
+
+export function encodeIntelHex(segment: FirmwareSegment, recordBytes = 16) {
+  address(segment.address, '分段基地址');
+  if (!Number.isInteger(recordBytes) || recordBytes < 1 || recordBytes > 255) throw new Error('HEX 每记录字节数必须是 1 到 255');
+  const lines: string[] = []; let upper = -1;
+  for (let offset = 0; offset < segment.bytes.length;) { const absolute = segment.address + offset, nextUpper = absolute >>> 16; if (nextUpper !== upper) { upper = nextUpper; lines.push(intelRecord(4, 0, [upper >> 8, upper & 0xff])); } const low = absolute & 0xffff, length = Math.min(recordBytes, segment.bytes.length - offset, 0x10000 - low); lines.push(intelRecord(0, low, [...segment.bytes.slice(offset, offset + length)])); offset += length; }
+  lines.push(intelRecord(1, 0, [])); return `${lines.join('\n')}\n`;
+}
+
+export function encodeSrec(segment: FirmwareSegment, recordBytes = 16) {
+  address(segment.address, '分段基地址');
+  if (!Number.isInteger(recordBytes) || recordBytes < 1 || recordBytes > 250) throw new Error('SREC 每记录字节数必须是 1 到 250');
+  const end = segment.address + Math.max(0, segment.bytes.length - 1), width = end <= 0xffff ? 2 : end <= 0xffffff ? 3 : 4, dataType = width === 2 ? 1 : width === 3 ? 2 : 3, endType = width === 2 ? 9 : width === 3 ? 8 : 7;
+  const record = (type: number, target: number, data: number[]) => { const addressData = Array.from({ length: width }, (_, index) => (target >>> ((width - index - 1) * 8)) & 0xff), count = width + data.length + 1, checksum = ~(count + [...addressData, ...data].reduce((sum, value) => sum + value, 0)) & 0xff; return `S${type}${[count, ...addressData, ...data, checksum].map(hexByte).join('')}`; };
+  const lines: string[] = []; for (let offset = 0; offset < segment.bytes.length; offset += recordBytes) lines.push(record(dataType, segment.address + offset, [...segment.bytes.slice(offset, offset + recordBytes)])); lines.push(record(endType, segment.address, [])); return `${lines.join('\n')}\n`;
+}

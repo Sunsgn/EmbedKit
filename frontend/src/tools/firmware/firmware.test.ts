@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFirmwareManifest, compareFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware } from './firmware';
+import { buildFirmwareManifest, compareFirmware, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware, splitFirmware } from './firmware';
 
 describe('firmware merge and compare domain', () => {
   it('merges addressed segments and fills gaps', () => {
@@ -48,5 +48,15 @@ describe('firmware merge and compare domain', () => {
     const result = compareFirmware(Uint8Array.of(1, 2), 0x1000, Uint8Array.of(1, 3), 0x1000);
     expect(firmwareComparisonCsv(result)).toContain('0x1001');
     expect(firmwareComparisonMarkdown(result, 'old.bin', 'new.bin')).toContain('差异字节：1');
+  });
+  it('crops and splits by absolute address with bounded outputs', () => {
+    expect([...cropFirmware(Uint8Array.of(1, 2, 3, 4), 0x1000, 0x1001, 0x1002).bytes]).toEqual([2, 3]);
+    expect(splitFirmware(Uint8Array.of(1, 2, 3, 4, 5), 0x2000, 2).map(item => [item.address, [...item.bytes]])).toEqual([[0x2000, [1, 2]], [0x2002, [3, 4]], [0x2004, [5]]]);
+    expect(() => cropFirmware(Uint8Array.of(1), 0x1000, 0, 1)).toThrow(/固件地址/);
+  });
+  it('exports valid Intel HEX and Motorola SREC that round-trip through parsers', () => {
+    const segment = { name: 'app', address: 0x0800fffc, bytes: Uint8Array.from([1, 2, 3, 4, 5, 6]) };
+    expect(decodeFirmwareArtifact('app.hex', new TextEncoder().encode(encodeIntelHex(segment))).segments.flatMap(item => [...item.bytes])).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(decodeFirmwareArtifact('app.srec', new TextEncoder().encode(encodeSrec(segment))).segments[0].bytes).toEqual(segment.bytes);
   });
 });
