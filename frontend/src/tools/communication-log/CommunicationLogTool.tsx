@@ -9,6 +9,7 @@ import { inspectCommunicationLog, parseCommunicationCaptureLog, type Communicati
 import { communicationLogToCsv, communicationLogToHex, communicationLogToMarkdown } from './communicationLogExport';
 import { communicationLogSubset, filterCommunicationLogRecords } from './communicationLogFilter';
 import { normalizeCommunicationLogPreset, type CommunicationLogPresetConfig } from './communicationLogPreset';
+import { compareCommunicationLogs } from './communicationLogComparison';
 
 type Mode = 'plain-text' | 'csv';
 type Encoding = 'utf-8' | 'gb18030';
@@ -19,6 +20,7 @@ const formatBytes = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 /
 
 export default function CommunicationLogTool() {
   const activeParse = useRef<AbortController | null>(null);
+  const activeBaselineParse = useRef<AbortController | null>(null);
   const [source, setSource] = useState(''), [sourceName, setSourceName] = useState('粘贴文本'), [mode, setMode] = useState<Mode>('plain-text'), [encoding, setEncoding] = useState<Encoding>('utf-8'), [dataMode, setDataMode] = useState<'auto' | 'hex' | 'text'>('auto');
   const [delimiter, setDelimiter] = useState<',' | ';' | '\t'>(','), [hasHeader, setHasHeader] = useState(true), [dataColumn, setDataColumn] = useState('3'), [timestampColumn, setTimestampColumn] = useState('1'), [directionColumn, setDirectionColumn] = useState('2'), [channelColumn, setChannelColumn] = useState('');
   const [result, setResult] = useState<CommunicationLogParseResult | null>(null), [execution, setExecution] = useState<CommunicationLogWorkerResult['execution'] | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [page, setPage] = useState(0);
@@ -26,10 +28,12 @@ export default function CommunicationLogTool() {
   const [presetName, setPresetName] = useState(''), [selectedPresetId, setSelectedPresetId] = useState(''), [presets, setPresets] = useState(() => listToolPresets('communication-log', normalizeCommunicationLogPreset));
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [pendingCapture, setPendingCapture] = useState(readPendingCommunicationCapture);
-  useEffect(() => () => activeParse.current?.abort(), []);
+  const [baseline, setBaseline] = useState<CommunicationLogParseResult | null>(null), [baselineName, setBaselineName] = useState(''), [baselineBusy, setBaselineBusy] = useState(false), [baselineError, setBaselineError] = useState('');
+  useEffect(() => () => { activeParse.current?.abort(); activeBaselineParse.current?.abort(); }, []);
   const candidates = useMemo(() => source.trim() ? inspectCommunicationLog(source.slice(0, INSPECTION_CHARS)) : [], [source]);
   const filteredRecords = useMemo(() => result ? filterCommunicationLogRecords(result.records, { query: filterQuery, direction: filterDirection, status: filterStatus, data: filterData, sourceLineFrom: positive(lineFrom), sourceLineTo: positive(lineTo) }) : [], [filterData, filterDirection, filterQuery, filterStatus, lineFrom, lineTo, result]);
   const pageCount = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE)), displayPage = Math.min(page, pageCount - 1), visibleRecords = filteredRecords.slice(displayPage * PAGE_SIZE, (displayPage + 1) * PAGE_SIZE);
+  const comparison = useMemo(() => result && baseline ? compareCommunicationLogs(result, baseline) : null, [baseline, result]);
   const updateSource = (value: string, name = sourceName) => { setSource(value); setSourceName(name); setResult(null); setExecution(null); setPage(0); setSelectedIds(new Set()); setError(''); };
   const importFile = async (file?: File) => {
     if (!file) return;
@@ -58,6 +62,18 @@ export default function CommunicationLogTool() {
       setResult(parsed.result); setExecution(parsed.execution);
     } catch (reason) { setError(reason instanceof DOMException && reason.name === 'AbortError' ? '解析已取消，可调整配置后重新执行' : reason instanceof Error ? reason.message : String(reason)); }
     finally { if (activeParse.current === controller) { activeParse.current = null; setBusy(false); } }
+  };
+  const importBaseline = async (file?: File) => {
+    if (!file) return;
+    if (file.size > MAX_COMMUNICATION_LOG_BYTES) { setBaselineError(`基线文件超过 ${formatBytes(MAX_COMMUNICATION_LOG_BYTES)} 上限，未读取文件内容`); return; }
+    const csvDataColumn = column(dataColumn); if (mode === 'csv' && csvDataColumn === undefined) { setBaselineError('CSV 数据列必须是大于 0 的列号'); return; }
+    activeBaselineParse.current?.abort(); const controller = new AbortController(); activeBaselineParse.current = controller; setBaselineBusy(true); setBaselineError('');
+    try {
+      const text = new TextDecoder(encoding).decode(await file.arrayBuffer()), common: PlainTextLogConfig = { name: file.name, origin: 'file', encoding, dataMode };
+      const parsed = mode === 'csv' ? await parseCommunicationLogInBackground({ mode, source: text, config: { ...common, delimiter, hasHeader, dataColumn: csvDataColumn!, timestampColumn: column(timestampColumn), directionColumn: column(directionColumn), channelColumn: column(channelColumn) } }, { signal: controller.signal }) : await parseCommunicationLogInBackground({ mode, source: text, config: common }, { signal: controller.signal });
+      setBaseline(parsed.result); setBaselineName(file.name);
+    } catch (reason) { if (!(reason instanceof DOMException && reason.name === 'AbortError')) setBaselineError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { if (activeBaselineParse.current === controller) { activeBaselineParse.current = null; setBaselineBusy(false); } }
   };
   const exportResult = (format: 'csv' | 'markdown' | 'continuous-hex' | 'line-hex') => {
     if (!result) return;
@@ -105,6 +121,7 @@ export default function CommunicationLogTool() {
       <div className="mt-2 flex flex-wrap items-center gap-2"><p className="mr-auto text-[10px] text-gray-600">{execution === 'worker' ? 'Web Worker 已完成' : execution === 'main-thread-fallback' ? '浏览器兼容模式已完成' : '通信捕获适配器已完成'} · 适配器 {result.adapterId} v{result.adapterVersion} · 原始行证据保留</p>{([['csv', 'CSV'], ['markdown', 'Markdown 报告'], ['continuous-hex', '连续 HEX'], ['line-hex', '逐行 HEX']] as const).map(([format, label]) => <button key={format} type="button" onClick={() => exportResult(format)} className="inline-flex items-center gap-1 rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-400"><Download size={10} />{label}</button>)}</div>
       <div className="mt-3 max-h-[28rem] overflow-auto rounded border border-[#30363d] scrollbar-thin"><table className="w-full min-w-[800px] text-left text-[11px]"><thead className="sticky top-0 bg-[#0d1117] text-gray-500"><tr><th className="px-3 py-2">选择</th><th>原始行</th><th>方向</th><th>时间</th><th>数据</th><th>状态 / 诊断</th><th>原文证据</th></tr></thead><tbody>{visibleRecords.map(record => <tr key={record.id} className="border-t border-[#30363d]/60 align-top"><td className="px-3 py-2"><input aria-label={`选择来源行 ${record.sourceLine}`} type="checkbox" checked={selectedIds.has(record.id)} onChange={() => toggleRecord(record.id)} /></td><td className="py-2 font-mono">{record.sourceLine}</td><td className="uppercase">{record.direction}</td><td>{record.timestamp ?? '—'}</td><td className="max-w-64 break-all font-mono text-blue-300">{record.hex ?? record.text ?? '—'}</td><td className={record.status === 'invalid' ? 'text-red-300' : 'text-green-300'}>{record.status}{record.diagnostics.length ? ` · ${record.diagnostics.map(item => item.message).join('；')}` : ''}</td><td className="max-w-96 break-all font-mono text-gray-500">{record.rawText}</td></tr>)}</tbody></table></div>
       <div className="mt-2 flex items-center justify-end gap-2 text-[11px] text-gray-500"><span>第 {displayPage + 1} / {pageCount} 页，每页最多 {PAGE_SIZE} 条</span><button disabled={displayPage === 0} onClick={() => setPage(Math.max(0, displayPage - 1))} className="rounded border border-[#30363d] px-2 py-1 disabled:opacity-30">上一页</button><button disabled={displayPage + 1 >= pageCount} onClick={() => setPage(Math.min(pageCount - 1, displayPage + 1))} className="rounded border border-[#30363d] px-2 py-1 disabled:opacity-30">下一页</button></div>
+      <div className="mt-4 border-t border-[#30363d] pt-3"><div className="flex flex-wrap items-center gap-2"><div className="mr-auto"><h3 className="text-xs font-medium text-gray-200">日志版本对比</h3><p className="mt-1 text-[10px] text-gray-600">使用当前解析配置导入基线；线性比较标准化内容和记录顺序，时间戳不参与签名。</p></div><label className="inline-flex cursor-pointer items-center gap-1 rounded border border-[#30363d] px-2 py-1.5 text-[10px] text-gray-400"><FileUp size={11} />导入基线 TXT / CSV<input aria-label="导入通信日志基线" type="file" accept=".txt,.log,.csv,text/plain,text/csv" className="hidden" disabled={baselineBusy} onChange={event => { void importBaseline(event.target.files?.[0]); event.target.value = ''; }} /></label>{baseline && <button type="button" onClick={() => { setBaseline(null); setBaselineName(''); setBaselineError(''); }} className="rounded border border-[#30363d] px-2 py-1.5 text-[10px] text-gray-500">清除基线</button>}</div>{baselineBusy && <p role="status" className="mt-2 text-[10px] text-blue-300">后台解析基线中…</p>}{baselineError && <p role="alert" className="mt-2 text-xs text-red-300">{baselineError}</p>}{comparison && <div className="mt-3"><p className="text-[10px] text-gray-500">基线 {baselineName} · 可信度 {comparison.confidence} · 位置差异 {comparison.differingPositions} 项{comparison.evidenceTruncated && '（证据仅保留前 200 项）'}</p><div className="mt-2 grid gap-2 sm:grid-cols-3 lg:grid-cols-6">{Object.entries(comparison.summary).map(([key, value]) => <div key={key} className="rounded bg-[#0d1117] px-2 py-1.5"><span className="block text-[9px] text-gray-600">{({ records: '记录', bytes: '字节', rx: 'RX', tx: 'TX', unknown: '未知方向', invalid: '无效记录' } as Record<string, string>)[key]}</span><code className={value > 0 ? 'text-red-300' : value < 0 ? 'text-green-300' : 'text-gray-400'}>{value > 0 ? '+' : ''}{value}</code></div>)}</div><div className="mt-3 grid gap-3 lg:grid-cols-2"><div><h4 className="mb-1 text-[10px] text-red-300">新增签名（{comparison.added.length}）</h4><div className="max-h-40 overflow-auto rounded border border-[#30363d]">{comparison.added.slice(0, 50).map(item => <p key={item.signature} className="border-b border-[#30363d]/50 px-2 py-1 font-mono text-[10px] text-gray-400">+{item.count} · {item.direction.toUpperCase()} · {item.data} · 行 {item.sourceLines.join(', ')}</p>)}{!comparison.added.length && <p className="p-2 text-[10px] text-gray-600">无</p>}</div></div><div><h4 className="mb-1 text-[10px] text-green-300">缺失签名（{comparison.removed.length}）</h4><div className="max-h-40 overflow-auto rounded border border-[#30363d]">{comparison.removed.slice(0, 50).map(item => <p key={item.signature} className="border-b border-[#30363d]/50 px-2 py-1 font-mono text-[10px] text-gray-400">-{item.count} · {item.direction.toUpperCase()} · {item.data} · 基线行 {item.sourceLines.join(', ')}</p>)}{!comparison.removed.length && <p className="p-2 text-[10px] text-gray-600">无</p>}</div></div></div><div className="mt-2 rounded border border-yellow-500/20 bg-yellow-500/5 p-2 text-[10px] text-yellow-200">{comparison.notes.join('；')}</div></div>}</div>
     </section>}
   </div>;
 }

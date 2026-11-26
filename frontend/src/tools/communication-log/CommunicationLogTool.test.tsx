@@ -51,4 +51,9 @@ describe('CommunicationLogTool', () => {
     render(<CommunicationLogTool />); fireEvent.click(screen.getByRole('button', { name: '导入待处理通信捕获（1 条）' }));
     expect(screen.getByText(/通信捕获适配器已完成/)).toBeVisible(); expect(screen.getAllByText('AA BB')).toHaveLength(2); expect(sessionStorage.getItem('embedkit.communication-capture.pending')).toBeNull();
   });
+  it('compares a baseline with bounded deterministic evidence', async () => {
+    render(<CommunicationLogTool />); fireEvent.change(screen.getByLabelText('通信日志原文'), { target: { value: 'RX: AA\nTX: CC' } }); fireEvent.click(screen.getByRole('button', { name: '解析日志' })); await screen.findByText('当前匹配 2 / 2 条；导出仅包含当前筛选结果');
+    const baseline = new File(['RX: AA\nTX: BB'], 'baseline.log', { type: 'text/plain' }); fireEvent.change(screen.getByLabelText('导入通信日志基线'), { target: { files: [baseline] } });
+    expect(await screen.findByText(/基线 baseline\.log · 可信度 high · 位置差异 1 项/)).toBeVisible(); expect(screen.getByText(/TX · CC/)).toBeVisible(); expect(screen.getByText(/TX · BB/)).toBeVisible();
+  });
 });
