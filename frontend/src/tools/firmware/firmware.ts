@@ -6,6 +6,10 @@ export type OverlapPolicy = 'reject' | 'keep-first' | 'keep-last';
 export interface FirmwareDifference { startAddress: number; endAddress: number; changedBytes: number }
 export interface FirmwareHole { startAddress: number; endAddress: number; bytes: number }
 export interface DecodedFirmwareArtifact { format: 'bin' | 'intel-hex' | 'motorola-srec'; segments: FirmwareSegment[]; startAddress?: number; warnings: string[] }
+export interface FirmwareArtifactInput { name: string; bytes: Uint8Array; binAddress?: number }
+export interface FirmwareArtifactBatchRow { name: string; byteLength: number; artifact: DecodedFirmwareArtifact | null; error: string }
+export const MAX_FIRMWARE_FILE_BYTES = 64 * 1024 * 1024;
+export const MAX_FIRMWARE_BATCH_BYTES = 128 * 1024 * 1024;
 function address(value: number, label: string) { if (!Number.isInteger(value) || value < 0 || value > 0xffffffff) throw new Error(`${label}必须是 0 到 0xFFFFFFFF 的整数`); return value; }
 
 export function decodeFirmwareArtifact(name: string, input: Uint8Array, binAddress = 0): DecodedFirmwareArtifact {
@@ -26,6 +30,16 @@ export function decodeFirmwareArtifact(name: string, input: Uint8Array, binAddre
   address(binAddress, 'BIN 基地址');
   if (binAddress + input.length - 1 > 0xffffffff) throw new Error('BIN 超出 32 位地址空间');
   return { format: 'bin', segments: [{ name, address: binAddress, bytes: Uint8Array.from(input) }], warnings: ['BIN 不包含加载地址，当前地址来自用户输入'] };
+}
+
+export function decodeFirmwareArtifacts(inputs: FirmwareArtifactInput[]): FirmwareArtifactBatchRow[] {
+  if (!inputs.length) throw new Error('请选择至少一个固件文件');
+  if (inputs.reduce((sum, item) => sum + item.bytes.length, 0) > MAX_FIRMWARE_BATCH_BYTES) throw new Error('批量固件总大小超过 128 MiB 上限');
+  return inputs.map(input => {
+    if (input.bytes.length > MAX_FIRMWARE_FILE_BYTES) return { name: input.name, byteLength: input.bytes.length, artifact: null, error: '单个固件文件超过 64 MiB 上限' };
+    try { return { name: input.name, byteLength: input.bytes.length, artifact: decodeFirmwareArtifact(input.name, input.bytes, input.binAddress), error: '' }; }
+    catch (reason) { return { name: input.name, byteLength: input.bytes.length, artifact: null, error: reason instanceof Error ? reason.message : String(reason) }; }
+  });
 }
 
 export function mergeFirmware(segments: FirmwareSegment[], policy: OverlapPolicy = 'reject', fill = 0xff) {
@@ -68,4 +82,12 @@ export function compareFirmware(left: Uint8Array, leftAddress: number, right: Ui
   for (let absolute = start; absolute < end; absolute += 1) { const li = absolute - leftAddress, ri = absolute - rightAddress, lv = li >= 0 && li < left.length ? left[li] : undefined, rv = ri >= 0 && ri < right.length ? right[ri] : undefined; if (lv !== rv) { changedBytes += 1; if (!current) current = { startAddress: absolute, endAddress: absolute, changedBytes: 1 }; else { current.endAddress = absolute; current.changedBytes += 1; } } else if (current) { differences.push(current); current = null; } }
   if (current) differences.push(current);
   return { identical: changedBytes === 0, changedBytes, differences, leftCrc32: crc32(left), rightCrc32: crc32(right) };
+}
+
+export function firmwareComparisonCsv(result: ReturnType<typeof compareFirmware>) {
+  return ['StartAddress,EndAddress,ChangedBytes', ...result.differences.map(item => `"0x${item.startAddress.toString(16).toUpperCase()}","0x${item.endAddress.toString(16).toUpperCase()}","${item.changedBytes}"`)].join('\r\n');
+}
+
+export function firmwareComparisonMarkdown(result: ReturnType<typeof compareFirmware>, leftName: string, rightName: string) {
+  return `# 固件差异报告\n\n- 左侧：${portableName(leftName)}\n- 右侧：${portableName(rightName)}\n- 是否一致：${result.identical ? '是' : '否'}\n- 差异字节：${result.changedBytes}\n- 差异区间：${result.differences.length}\n- 左侧 CRC32：0x${result.leftCrc32.toString(16).padStart(8, '0').toUpperCase()}\n- 右侧 CRC32：0x${result.rightCrc32.toString(16).padStart(8, '0').toUpperCase()}\n\n| 起始地址 | 结束地址 | 差异字节 |\n| --- | --- | ---: |\n${result.differences.map(item => `| 0x${item.startAddress.toString(16).toUpperCase()} | 0x${item.endAddress.toString(16).toUpperCase()} | ${item.changedBytes} |`).join('\n')}\n`;
 }

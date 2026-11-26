@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFirmwareManifest, compareFirmware, decodeFirmwareArtifact, mergeFirmware } from './firmware';
+import { buildFirmwareManifest, compareFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware } from './firmware';
 
 describe('firmware merge and compare domain', () => {
   it('merges addressed segments and fills gaps', () => {
@@ -38,5 +38,15 @@ describe('firmware merge and compare domain', () => {
     expect(manifest).toMatchObject({ schema: 'embedkit.firmware-manifest.v1', range: { dataBytes: 3, imageBytes: 5 }, segments: [{ name: 'boot.bin' }, { name: 'app.bin' }] });
     const serialized = JSON.stringify(manifest);
     expect(serialized).not.toContain('secret'); expect(serialized).not.toContain('[1,2]');
+  });
+  it('isolates damaged files in batch imports', () => {
+    const rows = decodeFirmwareArtifacts([{ name: 'app.bin', bytes: Uint8Array.of(1, 2), binAddress: 0x1000 }, { name: 'bad.hex', bytes: new TextEncoder().encode(':broken') }]);
+    expect(rows.map(row => Boolean(row.artifact))).toEqual([true, false]);
+    expect(rows[1].error).toBeTruthy();
+  });
+  it('exports deterministic comparison reports', () => {
+    const result = compareFirmware(Uint8Array.of(1, 2), 0x1000, Uint8Array.of(1, 3), 0x1000);
+    expect(firmwareComparisonCsv(result)).toContain('0x1001');
+    expect(firmwareComparisonMarkdown(result, 'old.bin', 'new.bin')).toContain('差异字节：1');
   });
 });

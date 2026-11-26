@@ -8,7 +8,8 @@ import { createFirmwareIdentityRecords } from "../../services/firmwareIdentity";
 import { saveFirmwareArtifactIdentity } from "../../services/productStorage";
 import BuildAnalysisAssociation from "../../features/project/BuildAnalysisAssociation";
 import { crc32 } from "../../utils/embeddedTools";
-import { buildFirmwareManifest, compareFirmware, decodeFirmwareArtifact, mergeFirmware, type OverlapPolicy } from "./firmware";
+import { buildFirmwareManifest, compareFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware, MAX_FIRMWARE_BATCH_BYTES, MAX_FIRMWARE_FILE_BYTES, type OverlapPolicy } from "./firmware";
+import { downloadBrowserBytes, downloadBrowserText } from '../../services/browserDownload';
 
 interface SegmentRow {
   id: number;
@@ -21,18 +22,11 @@ const parseAddress = (value: string) =>
   Number.parseInt(value.trim().replace(/^0x/i, ""), 16);
 const crc = (value: number) =>
   `0x${value.toString(16).padStart(8, "0").toUpperCase()}`;
-const MAX_BIN_BYTES = 32 * 1024 * 1024;
+const MAX_BIN_BYTES = MAX_FIRMWARE_FILE_BYTES;
 function download(bytes: Uint8Array) {
-  const url = URL.createObjectURL(
-      new Blob([Uint8Array.from(bytes)], { type: "application/octet-stream" }),
-    ),
-    link = document.createElement("a");
-  link.href = url;
-  link.download = "merged.bin";
-  link.click();
-  URL.revokeObjectURL(url);
+  downloadBrowserBytes(bytes, 'merged.bin');
 }
-function downloadManifest(content: object) { const url = URL.createObjectURL(new Blob([JSON.stringify(content, null, 2)], { type: 'application/json;charset=utf-8' })), link = document.createElement('a'); link.href = url; link.download = 'firmware-manifest.json'; link.click(); URL.revokeObjectURL(url); }
+function downloadManifest(content: object) { downloadBrowserText(JSON.stringify(content, null, 2), 'firmware-manifest.json', 'application/json;charset=utf-8'); }
 
 export default function FirmwareTool() {
   const location = useLocation(), navigate = useNavigate(), consumedIncoming = useRef(false);
@@ -139,6 +133,22 @@ export default function FirmwareTool() {
     }
     catch (reason) { setLoadError(reason instanceof Error ? reason.message : String(reason)); }
   };
+  const chooseBatch = async (files: FileList | null) => {
+    if (!files?.length) return;
+    setLoadError(''); setArtifactWarnings([]);
+    try {
+      const selected = [...files];
+      if (selected.reduce((sum, file) => sum + file.size, 0) > MAX_FIRMWARE_BATCH_BYTES) throw new Error('批量固件总大小超过 128 MiB 上限');
+      const oversized = selected.filter(file => file.size > MAX_FIRMWARE_FILE_BYTES), accepted = selected.filter(file => file.size <= MAX_FIRMWARE_FILE_BYTES);
+      const inputs = await Promise.all(accepted.map(async file => ({ name: file.name, bytes: new Uint8Array(await file.arrayBuffer()), binAddress: 0 })));
+      const rows = inputs.length ? decodeFirmwareArtifacts(inputs) : [], good = rows.filter(row => row.artifact), bad = rows.filter(row => row.error);
+      let nextId = Math.max(0, ...segments.map(item => item.id)) + 1;
+      const additions = good.flatMap(row => row.artifact!.segments.map(segment => ({ id: nextId++, name: segment.name, address: segment.address.toString(16).toUpperCase().padStart(8, '0'), bytes: segment.bytes, format: row.artifact!.format })));
+      if (additions.length) setSegments(current => [...current.filter(item => item.bytes), ...additions]);
+      setArtifactWarnings([...good.flatMap(row => row.artifact!.warnings.map(warning => `${row.name}：${warning}`)), ...bad.map(row => `${row.name}：${row.error}`), ...oversized.map(file => `${file.name}：单个固件文件超过 64 MiB 上限`)]);
+      if (!good.length) setLoadError('批量导入没有可用固件');
+    } catch (reason) { setLoadError(reason instanceof Error ? reason.message : String(reason)); }
+  };
   const add = () => {
     setSegments((current) => { const nextId = Math.max(0, ...current.map(item => item.id)) + 1; return [
       ...current, {
@@ -158,13 +168,7 @@ export default function FirmwareTool() {
         <p className="text-xs text-gray-500">
           可混合导入 BIN、Intel HEX 与 Motorola SREC；自动保留真实地址段，所有数据仅在浏览器内处理。
         </p>
-        <button
-          onClick={add}
-          className="flex items-center gap-1 rounded border border-[#30363d] px-2 py-1 text-xs text-gray-300"
-        >
-          <Plus size={13} />
-          添加分段
-        </button>
+        <div className="flex gap-2"><label className="flex cursor-pointer items-center gap-1 rounded border border-blue-500/30 px-2 py-1 text-xs text-blue-300"><FileUp size={13} />批量导入<input aria-label="批量导入固件" type="file" multiple accept=".bin,.hex,.ihx,.srec,.s19,.s28,.s37,.mot,application/octet-stream,text/plain" className="hidden" onChange={event => { void chooseBatch(event.target.files); event.currentTarget.value = ''; }} /></label><button onClick={add} className="flex items-center gap-1 rounded border border-[#30363d] px-2 py-1 text-xs text-gray-300"><Plus size={13} />添加分段</button></div>
       </div>
       {importedBuild && <p className="mb-3 rounded border border-blue-500/20 bg-blue-500/5 px-3 py-2 text-xs text-blue-300">已导入构建 BIN；BIN 不包含加载地址，请确认首个分段的基地址。</p>}
       {progress !== null && progress < 100 && <p className="mb-3 text-xs text-blue-300">正在读取构建 BIN · {progress}%</p>}
@@ -291,6 +295,7 @@ export default function FirmwareTool() {
         )}
         {comparison.value && (
           <div className="space-y-2">
+            <div className="flex justify-end gap-2"><button onClick={() => downloadBrowserText(`\uFEFF${firmwareComparisonCsv(comparison.value!)}`, `firmware-diff-${Date.now()}.csv`, 'text/csv;charset=utf-8')} className="rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-400">导出 CSV</button><button onClick={() => { const left = loaded.find(item => item.id === leftId)!, right = loaded.find(item => item.id === rightId)!; downloadBrowserText(firmwareComparisonMarkdown(comparison.value!, left.name, right.name), `firmware-diff-${Date.now()}.md`, 'text/markdown;charset=utf-8'); }} className="rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-400">导出 Markdown</button></div>
             <ToolResultRow
               label="差异字节"
               value={String(comparison.value.changedBytes)}
