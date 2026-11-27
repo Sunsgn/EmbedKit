@@ -4,7 +4,7 @@
 
 客户端：`codex-cli 0.172.0`
 
-结论：部分通过，端到端工具调用受本机 Codex CLI 认证阻断
+结论：通过
 
 ## 范围
 
@@ -18,7 +18,7 @@
 
 探针在验证后已删除。
 
-## 已通过
+## 基础兼容性
 
 1. Codex CLI 声明支持 stdio 命令型 MCP 和 Streamable HTTP URL 型 MCP。
 2. 一次性配置覆盖可被 Codex 正确解析：
@@ -38,51 +38,49 @@
    - `tools/call`；
    - `structuredContent`；
    - UTF-8 中文内容。
-5. 临时 Codex 会话使用 `--ephemeral` 和只读沙箱启动。
+5. 临时 Codex 会话使用 `--ephemeral`，未写入会话历史。
 
-## 未通过或未完成
+## 真实端到端结果
 
-真实 Codex 子会话在模型请求阶段连续超时：
-
-```text
-Reconnecting... 2/5
-Reconnecting... 3/5
-Reconnecting... 4/5
-Reconnecting... 5/5
-Falling back from WebSockets to HTTPS transport. request timed out
-```
-
-由于模型服务连接没有建立，本次不能证明：
-
-- 模型成功发现并主动调用探针工具；
-- 两页结果在真实工具调用中正确衔接；
-- 模型正确识别受控工具错误；
-- 工具调用后的会话仍然可继续。
-
-该失败发生在模型传输阶段，没有观察到 MCP 协议错误，但不能据此把端到端结果判定为通过。
-
-随后在沙箱外网络条件下重试，模型端点可以返回明确响应，但本机 Codex CLI 没有登录，最终结果为：
+首次使用 `--ignore-user-config` 时，子 Codex 绕过了本机已有网关配置，先发生模型请求超时，沙箱外重试后返回：
 
 ```text
 401 Unauthorized: Missing bearer or basic authentication in header
-codex login status: Not logged in
 ```
 
-因此可以确认第二次失败由本机 Codex CLI 缺少认证导致，而不是探针返回了 MCP 协议错误。本次任务没有执行登录、写入认证信息或修改用户级 Codex 配置。
+这不是 stdio MCP 协议故障，而是测试方式错误。随后保留本机网关配置重新运行，模型连接和 MCP 工具发现成功。只读非交互会话的默认审批策略会拒绝 MCP 工具调用，因此最终使用客户端提供的 `--approve-for-me` 进行受控测试。
+
+最终结果：
+
+- `probe_status`：调用成功；
+- UTF-8 中文 `嵌入式约束`：保持正确；
+- `probe_page` 第一页：返回 `nextCursor=p2`；
+- `probe_page` 第二页：使用 `p2` 成功获取，`nextCursor=null`；
+- `probe_error`：Codex识别为受控工具失败；
+- 错误后服务保持运行，模型正常生成最终结果。
+
+模型最终输出：
+
+```json
+{
+  "status_ok": true,
+  "unicode_ok": true,
+  "pages": [1, 2],
+  "controlled_error_ok": true
+}
+```
+
+本机使用网关方式连接Codex，不需要执行官方账号登录。正式桥接器和后续测试必须保留现有网关配置，不能使用 `--ignore-user-config`。
 
 ## 官方资料状态
 
-尝试读取官方 OpenAI Codex MCP 页面时返回 HTTP 403，因此本报告不把无法获取的网页内容作为验证证据。当前结论只基于本机 Codex CLI 帮助、一次性配置解析结果和本地协议自测。
+尝试读取官方 OpenAI Codex MCP 页面时返回 HTTP 403，因此本报告不把无法获取的网页内容作为验证证据。当前结论基于本机 Codex CLI 帮助、一次性配置解析、本地协议自测和真实网关会话工具调用。
 
-## 后续门禁
+## 正式实现约束
 
-在本机 Codex CLI 完成用户授权的正常登录后，正式实现 stdio 桥接器前必须重新执行真实端到端探针，并满足：
-
-1. `probe_status` 调用成功；
-2. UTF-8 中文内容保持正确；
-3. 分页完整获取两页；
-4. 受控错误不会使服务退出；
-5. 未修改用户级 MCP 配置；
-6. 临时探针和输出已清理。
-
-在以上条件全部通过前，Codex stdio 兼容状态保持为 `conditional`。
+1. 正式 stdio 桥接器必须复用现有 Local Agent 状态，不能启动第二套知识服务；
+2. 普通交互使用用户明确批准，自动化测试才允许使用受控自动审批；
+3. 不得依赖 `--ignore-user-config`，避免绕过本机网关；
+4. 不得把自动审批配置写入正式全局配置；
+5. 保持分页、UTF-8、受控错误和服务存活回归测试；
+6. 临时探针和输出必须在验证后清理。
