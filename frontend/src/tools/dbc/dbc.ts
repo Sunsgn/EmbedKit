@@ -10,6 +10,7 @@ export interface CanLogError { line: number; message: string; raw: string }
 export interface CanLogAnalysis { frames: CanLogFrame[]; errors: CanLogError[]; errorCount: number; ignored: number; truncated: boolean }
 export interface CanLogColumnMapping { idColumn: string; dataColumn: string; timestampColumn?: string; channelColumn?: string; timestampMultiplier: number }
 export interface DecodedCanLogRow { line: number; timestamp?: number; channel: string; id: number; extended: boolean; message: string; signal: string; raw: number; value: number; unit: string; text?: string; inRange: boolean }
+export interface CanSignalSeriesPoint { x: number; line: number; timestamp?: number; value: number; raw: number; inRange: boolean }
 
 export function parseDbc(source: string): DbcDatabase {
   if (source.length > 10 * 1024 * 1024) throw new Error('DBC 文件超过 10 MiB 浏览器解析上限');
@@ -188,4 +189,46 @@ export function decodeCanLog(database: DbcDatabase, frames: CanLogFrame[]) {
     } catch (reason) { failed += 1; if (errors.length < 1000) errors.push({ line: frame.line, message: reason instanceof Error ? reason.message : String(reason), raw: frame.raw }); }
   }
   return { rows, unmatched, failed, outOfRange, multiplexSkipped, errors, truncated };
+}
+
+export const canSignalSeriesKey = (row: Pick<DecodedCanLogRow, 'message' | 'signal'>) => `${row.message}\u0000${row.signal}`;
+
+export function buildCanSignalSeries(rows: DecodedCanLogRow[], key: string, maxPoints = 2000) {
+  if (!Number.isInteger(maxPoints) || maxPoints < 100 || maxPoints > 10000) throw new Error('曲线点数上限必须是 100 到 10000');
+  const selected = rows.filter((row) => canSignalSeriesKey(row) === key);
+  if (!selected.length) throw new Error('没有匹配的解码信号数据');
+  const timestampComplete = selected.every((row) => row.timestamp !== undefined);
+  const source: CanSignalSeriesPoint[] = selected.map((row) => ({ x: timestampComplete ? row.timestamp! : row.line, line: row.line, timestamp: row.timestamp, value: row.value, raw: row.raw, inRange: row.inRange }));
+  let points = source;
+  if (source.length > maxPoints) {
+    const buckets = Math.max(1, Math.floor(maxPoints / 4)), bucketSize = Math.ceil(source.length / buckets), sampled: CanSignalSeriesPoint[] = [];
+    for (let start = 0; start < source.length && sampled.length < maxPoints; start += bucketSize) {
+      const bucket = source.slice(start, Math.min(source.length, start + bucketSize));
+      const candidates = [bucket[0], bucket.reduce((minimum, point) => point.value < minimum.value ? point : minimum), bucket.reduce((maximum, point) => point.value > maximum.value ? point : maximum), bucket.at(-1)!];
+      for (const point of [...new Set(candidates)].sort((left, right) => bucket.indexOf(left) - bucket.indexOf(right))) {
+        if (sampled.length < maxPoints) sampled.push(point);
+      }
+    }
+    points = sampled;
+  }
+  const [message, signal] = key.split('\u0000');
+  return {
+    schema: 'embedkit.can-signal-series.v1' as const,
+    version: 1 as const,
+    message, signal, unit: selected[0].unit,
+    xSource: timestampComplete ? 'timestamp' as const : 'source-line' as const,
+    originalPoints: source.length, outputPoints: points.length, downsampled: points.length < source.length,
+    minimum: Math.min(...source.map((point) => point.value)), maximum: Math.max(...source.map((point) => point.value)),
+    outOfRangePoints: source.filter((point) => !point.inRange).length,
+    points,
+    boundary: timestampComplete ? '横轴使用日志时间戳。' : '至少一个样本缺少时间戳，横轴明确退化为原始日志行号。',
+  };
+}
+
+export function canSignalSeriesCsv(series: ReturnType<typeof buildCanSignalSeries>) {
+  const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  return [
+    ['x', 'source_line', 'timestamp', 'value', 'raw', 'in_range'],
+    ...series.points.map((point) => [point.x, point.line, point.timestamp ?? '', point.value, point.raw, point.inRange]),
+  ].map((row) => row.map(cell).join(',')).join('\n');
 }

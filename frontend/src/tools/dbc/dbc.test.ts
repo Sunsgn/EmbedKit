@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCanLog, decodeDbcMessage, filterCanLogFrames, findDbcMessage, normalizeCanLogColumnMapping, parseCanLog, parseDbc } from './dbc';
+import { buildCanSignalSeries, canSignalSeriesCsv, canSignalSeriesKey, decodeCanLog, decodeDbcMessage, filterCanLogFrames, findDbcMessage, normalizeCanLogColumnMapping, parseCanLog, parseDbc, type DecodedCanLogRow } from './dbc';
 
 const sample = `BO_ 256 Engine: 8 ECU
  SG_ Speed : 0|16@1+ (0.1,0) [0|250] "km/h" Dash
@@ -82,6 +82,18 @@ bad row`);
     expect(parsed.frames[0]).toMatchObject({ line: 2, timestamp: 1.5, channel: 'CAN_A', id: 0x100 });
     expect(() => parseCanLog('Wrong,Data Bytes\n100,E8', mapping)).toThrow('缺少 Arbitration ID');
     expect(normalizeCanLogColumnMapping({ ...mapping, timestampMultiplier: 0 })).toBeNull();
+  });
+  it('builds bounded signal series while preserving bucket extrema', () => {
+    const rows: DecodedCanLogRow[] = Array.from({ length: 1000 }, (_, index) => ({ line: index + 1, timestamp: index / 10, channel: 'can0', id: 0x100, extended: false, message: 'Engine', signal: 'Speed', raw: index === 501 ? 9999 : index % 10, value: index === 501 ? 999.9 : index % 10, unit: 'km/h', inRange: index !== 501 }));
+    const key = canSignalSeriesKey(rows[0]), series = buildCanSignalSeries(rows, key, 100);
+    expect(series).toMatchObject({ message: 'Engine', signal: 'Speed', xSource: 'timestamp', originalPoints: 1000, downsampled: true, maximum: 999.9, outOfRangePoints: 1 });
+    expect(series.outputPoints).toBeLessThanOrEqual(100);
+    expect(series.points.some((point) => point.value === 999.9)).toBe(true);
+    expect(canSignalSeriesCsv(series)).toContain('"999.9"');
+  });
+  it('falls back to source lines when timestamps are incomplete', () => {
+    const row = (line: number, timestamp?: number): DecodedCanLogRow => ({ line, timestamp, channel: '', id: 1, extended: false, message: 'M', signal: 'S', raw: line, value: line, unit: '', inRange: true });
+    expect(buildCanSignalSeries([row(2, 1), row(4)], 'M\0S')).toMatchObject({ xSource: 'source-line', points: [{ x: 2 }, { x: 4 }] });
   });
   it('enforces log size and declared DLC bounds', () => {
     expect(() => parseCanLog(`can0 100 [2] 01`)).not.toThrow();

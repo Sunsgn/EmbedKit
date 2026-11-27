@@ -24,7 +24,9 @@ describe("DBC batch log workflow", () => {
     expect(await screen.findByText("有效帧 1")).toBeVisible();
     expect(screen.getByText("坏行 1")).toBeVisible();
     expect(screen.getByText("越界信号 1")).toBeVisible();
-    expect(screen.getByText("Engine / Speed")).toBeVisible();
+    expect(screen.getAllByText("Engine / Speed").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByLabelText("CAN 信号曲线")).toBeVisible();
+    expect(screen.getByRole("button", { name: "导出曲线 CSV" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "导出全部 CSV" })).toBeEnabled();
     fireEvent.change(screen.getByLabelText("日志 CAN ID 筛选"), {
       target: { value: "123" },
@@ -57,7 +59,7 @@ describe("DBC batch log workflow", () => {
     fireEvent.click(screen.getByLabelText("启用 CAN 日志列映射"));
     fireEvent.change(screen.getByLabelText("批量 CAN 日志"), { target: { value: 'Time(ms),Bus,Arbitration ID,Data Bytes\n1500,CAN_A,100,"E8 03 00 00 00 00 00 00"' } });
     expect(await screen.findByText("有效帧 1")).toBeVisible();
-    expect(screen.getByText("Engine / Speed")).toBeVisible();
+    expect(screen.getAllByText("Engine / Speed").length).toBeGreaterThanOrEqual(2);
     fireEvent.change(screen.getByLabelText("CAN 列映射名称"), { target: { value: "Vendor A" } });
     fireEvent.click(screen.getByRole("button", { name: "保存映射" }));
     expect(screen.getByText('已保存列映射“Vendor A”')).toBeVisible();

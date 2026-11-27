@@ -1,10 +1,14 @@
 import { useMemo, useState } from "react";
 import { Download, FileUp } from "lucide-react";
 import ToolResultRow from "../../features/toolbox/ToolResultRow";
+import { downloadBrowserText } from '../../services/browserDownload';
 import { deleteToolPreset, listToolPresets, saveToolPreset } from '../../services/toolPresetStore';
 import {
   decodeCanLog,
   decodeDbcMessage,
+  buildCanSignalSeries,
+  canSignalSeriesCsv,
+  canSignalSeriesKey,
   filterCanLogFrames,
   parseCanLog,
   parseDbc,
@@ -12,6 +16,8 @@ import {
   type CanLogColumnMapping,
   type DecodedCanLogRow,
 } from "./dbc";
+
+const EMPTY_DECODED_ROWS: DecodedCanLogRow[] = [];
 
 const idText = (id: number, extended: boolean) =>
   `0x${id
@@ -93,6 +99,17 @@ function exportBatchCsv(rows: DecodedCanLogRow[]) {
   link.click();
   URL.revokeObjectURL(url);
 }
+function SignalPlot({ series }: { series: ReturnType<typeof buildCanSignalSeries> }) {
+  const width = 800, height = 180, padding = 18;
+  const minX = series.points[0]?.x ?? 0, maxX = series.points.at(-1)?.x ?? minX;
+  const spanX = Math.max(Number.EPSILON, maxX - minX), spanY = Math.max(Number.EPSILON, series.maximum - series.minimum);
+  const coordinates = series.points.map((point) => ({
+    ...point,
+    px: padding + (point.x - minX) / spanX * (width - padding * 2),
+    py: height - padding - (point.value - series.minimum) / spanY * (height - padding * 2),
+  }));
+  return <svg aria-label="CAN 信号曲线" viewBox={`0 0 ${width} ${height}`} className="mt-2 h-48 w-full rounded border border-[#30363d] bg-[#080b0f]"><polyline fill="none" stroke="#60a5fa" strokeWidth="1.5" points={coordinates.map((point) => `${point.px},${point.py}`).join(' ')} />{coordinates.filter((point) => !point.inRange).slice(0, 500).map((point) => <circle key={`${point.line}-${point.x}`} cx={point.px} cy={point.py} r="2.5" fill="#f87171" />)}</svg>;
+}
 export default function DbcTool() {
   const [source, setSource] = useState(""),
     [fileName, setFileName] = useState(""),
@@ -103,7 +120,8 @@ export default function DbcTool() {
   const [logSource, setLogSource] = useState(""),
     [logId, setLogId] = useState(""),
     [logStart, setLogStart] = useState(""),
-    [logEnd, setLogEnd] = useState("");
+    [logEnd, setLogEnd] = useState(""),
+    [curveKey, setCurveKey] = useState("");
   const [mappingEnabled, setMappingEnabled] = useState(false);
   const [mapping, setMapping] = useState<CanLogColumnMapping>({ idColumn: 'Arbitration ID', dataColumn: 'Data Bytes', timestampColumn: 'Time(ms)', channelColumn: 'Bus', timestampMultiplier: 0.001 });
   const [mappingName, setMappingName] = useState(''), [mappingPresetId, setMappingPresetId] = useState('');
@@ -180,6 +198,17 @@ export default function DbcTool() {
       };
     }
   }, [logEnd, logId, logSource, logStart, mapping, mappingEnabled, parsed.value]);
+  const decodedRows = logResult.decoded?.rows ?? EMPTY_DECODED_ROWS;
+  const curveOptions = useMemo(() => {
+    const seen = new Set<string>();
+    return decodedRows.flatMap((row) => { const key = canSignalSeriesKey(row); if (seen.has(key)) return []; seen.add(key); return [{ key, label: `${row.message} / ${row.signal}` }]; });
+  }, [decodedRows]);
+  const activeCurveKey = curveOptions.some((item) => item.key === curveKey) ? curveKey : curveOptions[0]?.key ?? '';
+  const curve = useMemo(() => {
+    if (!activeCurveKey || !decodedRows.length) return { value: null, error: '' };
+    try { return { value: buildCanSignalSeries(decodedRows, activeCurveKey), error: '' }; }
+    catch (reason) { return { value: null, error: reason instanceof Error ? reason.message : String(reason) }; }
+  }, [activeCurveKey, decodedRows]);
   const saveMapping = () => {
     try {
       const saved = saveToolPreset('dbc-log-columns', mappingName || 'CAN CSV 列映射', mapping, normalizeCanLogColumnMapping, localStorage, mappingPresetId || undefined);
@@ -475,6 +504,11 @@ export default function DbcTool() {
                     导出全部 CSV
                   </button>
                 </div>
+                {curveOptions.length > 0 && <div className="mt-3 rounded border border-[#30363d] p-3">
+                  <div className="flex flex-wrap items-center gap-2 text-[10px] text-gray-500"><select aria-label="CAN 曲线信号" value={activeCurveKey} onChange={(event) => setCurveKey(event.target.value)} className="field max-w-64">{curveOptions.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select>{curve.value && <><span>横轴：{curve.value.xSource === 'timestamp' ? '时间戳' : '原始行号'}</span><span>点 {curve.value.outputPoints}/{curve.value.originalPoints}{curve.value.downsampled ? '（已降采样）' : ''}</span><span>范围 {curve.value.minimum}–{curve.value.maximum} {curve.value.unit}</span><span className={curve.value.outOfRangePoints ? 'text-red-300' : ''}>越界点 {curve.value.outOfRangePoints}</span><button onClick={() => downloadBrowserText(`\uFEFF${canSignalSeriesCsv(curve.value!)}`, `can-signal-${Date.now()}.csv`, 'text/csv;charset=utf-8')} className="ml-auto inline-flex items-center gap-1 rounded border border-[#30363d] px-2 py-1"><Download size={10} />导出曲线 CSV</button></>}</div>
+                  {curve.error && <p role="alert" className="mt-2 text-xs text-red-300">{curve.error}</p>}
+                  {curve.value && <><SignalPlot series={curve.value} /><p className="mt-1 text-[9px] text-gray-600">{curve.value.boundary}</p></>}
+                </div>}
                 {(logResult.parsed.truncated ||
                   logResult.decoded.truncated) && (
                   <p className="mt-2 text-[11px] text-yellow-300">
