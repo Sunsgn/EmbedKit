@@ -58,8 +58,9 @@
         "kind": { "enum": ["discipline", "hazard"] },
         "discipline": { "type": "string" },
         "hazardClass": { "type": "string" },
-        "source": { "enum": ["task-text", "artifact", "closure"] },
+        "source": { "enum": ["task-text", "artifact", "closure", "risk-evidence"] },
         "artifactId": { "type": "string" },
+        "evidenceId": { "type": "string" },
         "signal": { "type": "string" },
         "confidence": { "enum": ["deterministic", "conditional"] }
       }

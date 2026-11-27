@@ -16,6 +16,7 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "riskEvidence": { "type": "array", "maxItems": 50, "items": { "$ref": "https://embedkit.local/schemas/hardware-risk-evidence.schema.json" } },
         "hazardAssessment": {
           "type": "object",
           "additionalProperties": false,

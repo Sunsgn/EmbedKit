@@ -97,6 +97,14 @@ function normalizeTask(value, routingProfile) {
   }
   const declaredClasses = boundedStrings(value.hardware?.hazardAssessment?.userDeclaredClasses || [], 'hardware.hazardAssessment.userDeclaredClasses', 20, 100).map(item => item.toLowerCase());
   if (declaredClasses.some(item => !Object.hasOwn(routingProfile.hazards, item) && item !== 'unknown')) throw new ConstraintServiceError('invalid-request', 'Unknown hardware hazard class');
+  const riskEvidence = value.hardware?.riskEvidence || [];
+  if (new Set(riskEvidence.map(evidence => evidence.id)).size !== riskEvidence.length) throw new ConstraintServiceError('invalid-request', 'hardware risk evidence ids must be unique');
+  const artifactsById = new Map(artifacts.map(artifact => [artifact.id, artifact]));
+  for (const evidence of riskEvidence) {
+    if (evidence.artifactId && (!artifactsById.has(evidence.artifactId) || artifactsById.get(evidence.artifactId).parseStatus !== 'parsed')) {
+      throw new ConstraintServiceError('invalid-request', `risk evidence ${evidence.id} references a missing or incomplete artifact`);
+    }
+  }
   const detectedClasses = [];
   for (const [hazard, definition] of Object.entries(routingProfile.hazards)) {
     const signal = definition.signals.find(candidate => signalMatches(value.task, candidate));
@@ -105,16 +113,25 @@ function normalizeTask(value, routingProfile) {
       routingEvidence.push({ kind: 'hazard', hazardClass: hazard, source: 'task-text', signal: signal.value, confidence: 'deterministic' });
     }
   }
+  for (const evidence of riskEvidence.filter(item => item.assessmentResult === 'supports')) {
+    if (!detectedClasses.includes(evidence.hazardClass)) detectedClasses.push(evidence.hazardClass);
+    routingEvidence.push({ kind: 'hazard', hazardClass: evidence.hazardClass, source: 'risk-evidence', evidenceId: evidence.id, signal: evidence.evidenceType, confidence: 'deterministic' });
+  }
   const hazardClasses = [...new Set([...detectedClasses, ...declaredClasses])];
   const severities = hazardClasses.map(item => item === 'unknown' ? 'unknown' : routingProfile.hazards[item].severity);
   const effectiveSeverity = severities.reduce((highest, severity) => SEVERITY_RANK[severity] > SEVERITY_RANK[highest] ? severity : highest, 'unknown');
-  const hardwareDetected = detectedDisciplines.has('hardware') || requestedDisciplines.some(item => ['hardware', 'pcb', 'bom'].includes(item));
-  const onlyUserLowRisk = hardwareDetected && detectedClasses.length === 0 && declaredClasses.length > 0 && declaredClasses.every(item => item === 'low-voltage');
-  const unresolvedHazard = hardwareDetected && (hazardClasses.length === 0 || onlyUserLowRisk || hazardClasses.includes('unknown'));
+  const hardwareDetected = detectedDisciplines.has('hardware') || requestedDisciplines.some(item => ['hardware', 'pcb', 'bom'].includes(item)) || riskEvidence.length > 0;
+  const completeEvidence = riskEvidence.filter(evidence => evidence.assessmentResult === 'supports' && evidence.quantities.some(quantity => Number.isFinite(quantity.minimum) && Number.isFinite(quantity.maximum)));
+  const effectiveClasses = hazardClasses.filter(item => item !== 'unknown' && (routingProfile.hazards[item]?.severity || 'unknown') === effectiveSeverity);
+  const assessmentEvidence = completeEvidence.filter(evidence => effectiveClasses.includes(evidence.hazardClass));
+  const assessmentStatus = !hardwareDetected ? 'unassessed' : assessmentEvidence.length ? `assessed-${effectiveSeverity}` : 'evidence-insufficient';
+  const unresolvedHazard = hardwareDetected && (assessmentStatus === 'evidence-insufficient' || hazardClasses.includes('unknown'));
   const hazardAssessment = {
     detectedClasses,
     userDeclaredClasses: declaredClasses,
     effectiveSeverity,
+    assessmentStatus,
+    evidenceIds: assessmentEvidence.map(evidence => evidence.id),
     triggerRuleIds: [],
     manualApprovalRequired: SEVERITY_RANK[effectiveSeverity] >= SEVERITY_RANK.high || unresolvedHazard,
     unresolved: unresolvedHazard,
@@ -125,6 +142,7 @@ function normalizeTask(value, routingProfile) {
     detectedDisciplines: [...detectedDisciplines],
     disciplines: [...new Set([...requestedDisciplines, ...detectedDisciplines])],
     artifacts,
+    riskEvidence,
     routingEvidence,
     hazardAssessment,
     platform,

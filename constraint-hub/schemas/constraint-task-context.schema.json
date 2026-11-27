@@ -38,11 +38,13 @@
     },
     "hardware": {
       "type": "object",
+      "additionalProperties": false,
       "required": ["affectedDomains", "hazardAssessment", "quantities", "irreversibleChanges"],
       "properties": {
         "affectedDomains": { "type": "array", "items": { "type": "string" } },
-        "hazardAssessment": { "type": "object" },
-        "quantities": { "type": "array", "items": { "type": "object" } },
+        "hazardAssessment": { "$ref": "https://embedkit.local/schemas/hardware-hazard-assessment.schema.json" },
+        "riskEvidence": { "type": "array", "maxItems": 50, "items": { "$ref": "https://embedkit.local/schemas/hardware-risk-evidence.schema.json" } },
+        "quantities": { "type": "array", "items": { "$ref": "https://embedkit.local/schemas/engineering-quantity-range.schema.json" } },
         "irreversibleChanges": { "type": "array", "items": { "type": "string" } }
       }
     }

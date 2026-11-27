@@ -16,8 +16,8 @@
     "evidenceReference": { "type": "object" }
   },
   "anyOf": [
-    { "required": ["minimum"] },
-    { "required": ["typical"] },
-    { "required": ["maximum"] }
+    { "required": ["minimum"], "properties": { "minimum": {} } },
+    { "required": ["typical"], "properties": { "typical": {} } },
+    { "required": ["maximum"], "properties": { "maximum": {} } }
   ]
 }

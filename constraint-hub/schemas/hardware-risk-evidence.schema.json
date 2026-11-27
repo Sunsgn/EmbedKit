@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/hardware-risk-evidence.schema.json",
+  "title": "HardwareRiskEvidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "hazardClass", "evidenceType", "assessmentResult", "quantities", "conditions", "hardwareRevision", "capturedAt", "limitations"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "hazardClass": { "enum": ["low-voltage", "high-voltage", "mains", "high-current", "battery", "thermal", "motor", "rf", "laser", "safety-critical", "unknown"] },
+    "evidenceType": { "enum": ["datasheet", "calculated", "simulated", "measured", "maintainer-reviewed"] },
+    "assessmentResult": { "enum": ["supports", "contradicts", "inconclusive"] },
+    "quantities": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "$ref": "https://embedkit.local/schemas/engineering-quantity-range.schema.json" } },
+    "conditions": { "type": "array", "minItems": 1, "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 1000 } },
+    "hardwareRevision": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "capturedAt": { "type": "string", "format": "date-time" },
+    "sourceReference": { "type": "string", "pattern": "^https://", "maxLength": 2000 },
+    "artifactId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "limitations": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 1000 } }
+  },
+  "anyOf": [
+    { "required": ["sourceReference"], "properties": { "sourceReference": {} } },
+    { "required": ["artifactId"], "properties": { "artifactId": {} } }
+  ]
+}

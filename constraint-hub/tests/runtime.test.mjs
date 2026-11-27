@@ -152,6 +152,39 @@ test('detects hyphenated high-voltage hazards and keeps user-only low voltage un
   assert.equal(low.requiredGate.type, 'manual-approval');
 });
 
+test('uses bounded engineering evidence to assess risk without treating it as approval', async () => {
+  const service = await fixtureService();
+  const evidence = {
+    id: 'risk-1',
+    hazardClass: 'low-voltage',
+    evidenceType: 'measured',
+    assessmentResult: 'supports',
+    quantities: [{ dimension: 'voltage', minimum: 0, maximum: 5.2, unitCode: 'V', conditions: ['all supported supply modes'], evidenceLevel: 'measured' }],
+    conditions: ['hardware revision A under normal and boundary supply'],
+    hardwareRevision: 'A',
+    capturedAt: '2026-11-27T00:00:00.000Z',
+    sourceReference: 'https://example.com/evidence/risk-1',
+    limitations: ['does not constitute release approval'],
+  };
+  const low = service.beginTask({ task: 'Review hardware interface', requestedDisciplines: ['hardware'], platform: 'bare-metal', hardware: { riskEvidence: [evidence] } });
+  assert.equal(low.hazardAssessment.assessmentStatus, 'assessed-low');
+  assert.equal(low.hazardAssessment.unresolved, false);
+  assert.equal(low.hazardAssessment.manualApprovalRequired, false);
+  assert.deepEqual(low.hazardAssessment.evidenceIds, ['risk-1']);
+  assert.equal(low.constraintWorkflowStatus, 'plan-required');
+
+  const highEvidence = { ...evidence, id: 'risk-2', hazardClass: 'high-voltage' };
+  const high = service.beginTask({ task: 'Review hardware interface', requestedDisciplines: ['hardware'], platform: 'bare-metal', hardware: { riskEvidence: [highEvidence] } });
+  assert.equal(high.hazardAssessment.assessmentStatus, 'assessed-high');
+  assert.equal(high.hazardAssessment.manualApprovalRequired, true);
+  assert.equal(high.requiredGate.type, 'manual-approval');
+
+  const incomplete = { ...evidence, id: 'risk-3', quantities: [{ dimension: 'voltage', typical: 5, unitCode: 'V', conditions: ['single nominal measurement'], evidenceLevel: 'measured' }] };
+  const uncertain = service.beginTask({ task: 'Review hardware interface', requestedDisciplines: ['hardware'], platform: 'bare-metal', hardware: { riskEvidence: [incomplete] } });
+  assert.equal(uncertain.hazardAssessment.assessmentStatus, 'evidence-insufficient');
+  assert.equal(uncertain.hazardAssessment.unresolved, true);
+});
+
 test('returns conflict when simultaneously selected hardware rules conflict', async () => {
   const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath });
   const knowledgeIndex = structuredClone(compiled.generated['knowledge-index.json']);

@@ -4,11 +4,13 @@
   "title": "HardwareHazardAssessment",
   "type": "object",
   "additionalProperties": false,
-  "required": ["detectedClasses", "userDeclaredClasses", "effectiveSeverity", "triggerRuleIds", "manualApprovalRequired", "unresolved"],
+  "required": ["detectedClasses", "userDeclaredClasses", "effectiveSeverity", "assessmentStatus", "evidenceIds", "triggerRuleIds", "manualApprovalRequired", "unresolved"],
   "properties": {
     "detectedClasses": { "$ref": "#/$defs/classes" },
     "userDeclaredClasses": { "$ref": "#/$defs/classes" },
     "effectiveSeverity": { "enum": ["low", "medium", "high", "critical", "unknown"] },
+    "assessmentStatus": { "enum": ["unassessed", "evidence-insufficient", "assessed-low", "assessed-medium", "assessed-high", "assessed-critical"] },
+    "evidenceIds": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
     "triggerRuleIds": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
     "manualApprovalRequired": { "type": "boolean" },
     "unresolved": { "type": "boolean" }
