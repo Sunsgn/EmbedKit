@@ -4,7 +4,7 @@
 
 客户端：`codex-cli 0.172.0`
 
-结论：部分通过，端到端工具调用待重试
+结论：部分通过，端到端工具调用受本机 Codex CLI 认证阻断
 
 ## 范围
 
@@ -61,13 +61,22 @@ Falling back from WebSockets to HTTPS transport. request timed out
 
 该失败发生在模型传输阶段，没有观察到 MCP 协议错误，但不能据此把端到端结果判定为通过。
 
+随后在沙箱外网络条件下重试，模型端点可以返回明确响应，但本机 Codex CLI 没有登录，最终结果为：
+
+```text
+401 Unauthorized: Missing bearer or basic authentication in header
+codex login status: Not logged in
+```
+
+因此可以确认第二次失败由本机 Codex CLI 缺少认证导致，而不是探针返回了 MCP 协议错误。本次任务没有执行登录、写入认证信息或修改用户级 Codex 配置。
+
 ## 官方资料状态
 
 尝试读取官方 OpenAI Codex MCP 页面时返回 HTTP 403，因此本报告不把无法获取的网页内容作为验证证据。当前结论只基于本机 Codex CLI 帮助、一次性配置解析结果和本地协议自测。
 
 ## 后续门禁
 
-在正式实现 stdio 桥接器前必须重新执行真实端到端探针，并满足：
+在本机 Codex CLI 完成用户授权的正常登录后，正式实现 stdio 桥接器前必须重新执行真实端到端探针，并满足：
 
 1. `probe_status` 调用成功；
 2. UTF-8 中文内容保持正确；
