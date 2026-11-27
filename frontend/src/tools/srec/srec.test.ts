@@ -1,32 +1,60 @@
 import { describe, expect, it } from 'vitest';
-import { parseSrec } from './srec';
+import { buildSrecLayout, createSrecBinary, parseSrec, srecEvidence } from './srec';
 
 function record(type: number, address: number, width: number, data: number[] = []) {
-  const addressData = Array.from({ length: width }, (_, index) => (address >>> ((width - index - 1) * 8)) & 0xff);
-  const count = width + data.length + 1, body = [count, ...addressData, ...data];
+  const addressData = Array.from({ length: width }, (_, index) => Math.floor(address / 2 ** ((width - index - 1) * 8)) & 0xff);
+  const count = width + data.length + 1;
+  const body = [count, ...addressData, ...data];
   const checksum = 0xff - (body.reduce((sum, byte) => sum + byte, 0) & 0xff);
-  return `S${type}${[...body, checksum].map(byte => byte.toString(16).padStart(2, '0').toUpperCase()).join('')}`;
+  return `S${type}${[...body, checksum].map((byte) => byte.toString(16).padStart(2, '0').toUpperCase()).join('')}`;
 }
-const sample = [0x7af0, 0x7b00, 0x7c00, 0x7d00].map((address, block) => record(1, address, 2, Array.from({ length: 16 }, (_, index) => block * 16 + index))).concat(record(5, 4, 2), record(9, 0, 2)).join('\n');
+
+const sparse = [record(0, 0, 2, [0x41, 0x50, 0x50]), record(1, 0x10, 2, [1, 2]), record(1, 0x14, 2, [3, 4]), record(5, 2, 2), record(9, 0x10, 2)].join('\n');
+
 describe('Motorola SREC tool domain', () => {
-  it('parses S1 data, count and termination records', () => {
-    const result = parseSrec(sample);
-    expect(result).toMatchObject({ records: 6, dataRecords: 4, dataBytes: 64, minAddress: 0x7af0, maxAddress: 0x7d0f, startAddress: 0, countRecord: 4, dataTypes: ['S1'] });
-    expect(result.binary.length).toBe(0x220);
-    expect(result.binary[0]).toBe(0);
-    expect(result.binary[16]).toBe(16);
+  it('preserves S0, count, termination, real segments and gaps', () => {
+    const result = parseSrec(sparse);
+    expect(result).toMatchObject({
+      records: 5, dataRecords: 2, dataBytes: 4, minAddress: 0x10, maxAddress: 0x15,
+      startAddress: 0x10, countRecord: 2, countRecordType: 'S5', terminationType: 'S9', dataTypes: ['S1'],
+      headers: [{ line: 1, address: 0, text: 'APP' }],
+      warnings: [],
+    });
+    expect(result.segments.map((item) => [item.address, [...item.bytes]])).toEqual([[0x10, [1, 2]], [0x14, [3, 4]]]);
+    expect(buildSrecLayout(result)).toMatchObject({ spanBytes: 6, dataBytes: 4, gapBytes: 2, gaps: [{ startAddress: 0x12, endAddress: 0x13, length: 2 }] });
   });
-  it('fills address gaps with FF', () => {
-    const result = parseSrec([record(1, 0x10, 2, [1, 2]), record(1, 0x14, 2, [3, 4]), record(5, 2, 2), record(9, 0, 2)].join('\n'));
-    expect([...result.binary]).toEqual([1, 2, 0xff, 0xff, 3, 4]);
-    expect(result.segments.map(item => [item.address, [...item.bytes]])).toEqual([[0x10, [1, 2]], [0x14, [3, 4]]]);
+
+  it('exports selected ranges and versioned evidence without counting fill as data', () => {
+    const result = parseSrec(sparse);
+    const exported = createSrecBinary(result, 0x11, 0x14, 0xaa);
+    expect([...exported.bytes]).toEqual([2, 0xaa, 0xaa, 3]);
+    expect(srecEvidence(result, exported, 'release.s19')).toMatchObject({
+      schemaVersion: 1,
+      kind: 'motorola-srec-layout',
+      sourceName: 'release.s19',
+      export: { outputBytes: 4, dataBytes: 2, fillBytes: 2, fillByte: 0xaa },
+    });
   });
-  it('rejects checksum, count and overlapping-data errors', () => {
-    expect(() => parseSrec(`${sample.slice(0, -1)}0`)).toThrow('校验和');
-    expect(() => parseSrec(sample.replace(record(5, 4, 2), record(5, 3, 2)))).toThrow('声明 3');
-    expect(() => parseSrec([record(1, 0x10, 2, [1, 2]), record(1, 0x10, 2, [0xff])].join('\n'))).toThrow('冲突');
+
+  it('reports overlap sources, conflicts and malformed format evidence', () => {
+    const repeated = parseSrec([record(1, 0x10, 2, [1, 2]), record(1, 0x11, 2, [2]), record(5, 2, 2), record(9, 0, 2)].join('\n'));
+    expect(repeated.overlaps).toEqual([{ address: 0x11, length: 1, previousLine: 1, currentLine: 2 }]);
+    expect(() => parseSrec([record(1, 0x10, 2, [1]), record(1, 0x10, 2, [2])].join('\n'))).toThrow('第 2 行与第 1 行');
+    expect(() => parseSrec(`${sparse.slice(0, -1)}0`)).toThrow('校验和');
+    expect(() => parseSrec(sparse.replace(record(5, 2, 2), record(5, 3, 2)))).toThrow('声明 3');
   });
-  it('rejects sparse images beyond the browser safety limit', () => {
+
+  it('warns rather than guessing when optional records or conventions are absent', () => {
+    const noMetadata = parseSrec(record(2, 0x100, 3, [1]));
+    expect(noMetadata.warnings).toEqual(expect.arrayContaining([expect.stringContaining('缺少 S5/S6'), expect.stringContaining('缺少 S7/S8/S9')]));
+    const mismatch = parseSrec([record(2, 0x100, 3, [1]), record(5, 1, 2), record(9, 0, 2)].join('\n'));
+    expect(mismatch.warnings).toContain('数据类型 S2 通常对应 S8 终止记录，当前为 S9');
+  });
+
+  it('rejects sparse images and invalid export boundaries', () => {
     expect(() => parseSrec([record(3, 0, 4, [1]), record(3, 0x01000001, 4, [1])].join('\n'))).toThrow('16 MiB');
+    const result = parseSrec(sparse);
+    expect(() => createSrecBinary(result, 0x0f, 0x15, 0xff)).toThrow('实际镜像地址范围');
+    expect(() => createSrecBinary(result, 0x10, 0x15, -1)).toThrow('0x00 到 0xFF');
   });
 });
