@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "capturedAt": "2026-11-27T00:00:00+08:00",
+  "sourceRoot": "docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束",
+  "fileCount": 98,
+  "markdownCount": 86,
+  "aggregateSha256": "ffcba5c53c1cebd82f5b3424237bd7305b864a6042d424672623f9298e0c59d7",
+  "representativeFiles": [
+    { "path": "00-AI嵌入式全栈约束入口.md", "sha256": "a29ef3b1059f3a0a3b15686b8ab85518059767aac2e503d533335bfcbe19bbf3", "classification": "reference-and-global-candidate" },
+    { "path": "02-约束索引与任务路由.md", "sha256": "8bdb209f8ac0cadbd65a962b29c2d1a77536bd1f28d87398671fed28fa1249fc", "classification": "routing-source" },
+    { "path": "rules/02_安全与权限约束.md", "sha256": "b05ee445b6fff438ba7b7a51520eb6c46597c13c23d2ce9251b08734fd03adcc", "classification": "structured-rule-candidate" },
+    { "path": "rules/03_证据与完成判定.md", "sha256": "68f21891cc7bb45f08c76aefe010da5b506594deebf20a25c7b23ac6fba01ad4", "classification": "structured-rule-candidate" },
+    { "path": "disciplines/嵌入式软件工程规范.md", "sha256": "09ee6d72cfa18da4370a5df070b98592965d7099542be35afd0e6266f3c6e4b8", "classification": "structured-rule-candidate" },
+    { "path": "disciplines/电子硬件工程总规范.md", "sha256": "c1e4add5686a63f296fc4625f0b52ac39af3aa0ed3aba1e1ae3777a4b3f8c128", "classification": "structured-rule-candidate" },
+    { "path": "disciplines/PCB设计与审核规范.md", "sha256": "c102cca08106467311deb62a95b1a75b63617bd4ba8ba4cca3bbb241abf96239", "classification": "structured-rule-candidate" },
+    { "path": "disciplines/BOM与器件库配置管理规范.md", "sha256": "472019179d3850519b9326a1f1e27a94f461b17212dd3e339d786c4c6982ec4b", "classification": "structured-rule-candidate" },
+    { "path": "disciplines/真实测试与交付规范.md", "sha256": "300b9eb18e75e38fc997c449122f4a3bf495294f141059306f5843ed2d178e99", "classification": "structured-rule-candidate" }
+  ],
+  "releaseChecks": {
+    "softwareErrors": 0,
+    "softwareWarnings": 0,
+    "hardwarePass": 68,
+    "hardwareFail": 0
+  }
+}
