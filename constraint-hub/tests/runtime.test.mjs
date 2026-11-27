@@ -40,6 +40,8 @@ test('marks an unclassified unknown-platform task conditional and blocked', asyn
   const result = service.beginTask({ task: '整理说明文字', platform: 'unknown', budgetProfile: 'economy' });
   assert.equal(result.coverageStatus, 'conditional');
   assert.equal(result.constraintWorkflowStatus, 'blocked');
+  assert.equal(result.requiredGate.type, 'task-clarification');
+  assert.equal(result.knowledgeAccess, 'allowed');
   assert.deepEqual(result.unknownDisciplines, ['task-classification']);
 });
 
@@ -88,7 +90,11 @@ test('forces manual approval for mains tasks and does not let a low-voltage decl
   assert.equal(result.hazardAssessment.effectiveSeverity, 'critical');
   assert.equal(result.hazardAssessment.manualApprovalRequired, true);
   assert.equal(result.constraintWorkflowStatus, 'blocked');
+  assert.equal(result.requiredGate.type, 'manual-approval');
+  assert.equal(result.knowledgeAccess, 'allowed');
   assert.ok(result.hazardAssessment.detectedClasses.includes('mains'));
+  const details = service.getRuleDetails({ sessionId: result.sessionId, ruleIds: ['TEST-HW-001'] });
+  assert.equal(details.details[0].id, 'TEST-HW-001');
 });
 
 test('uses artifact evidence additively and blocks partial parses', async () => {
@@ -120,7 +126,11 @@ test('returns conflict when simultaneously selected hardware rules conflict', as
   });
   assert.equal(result.coverageStatus, 'conflict');
   assert.equal(result.constraintWorkflowStatus, 'blocked');
+  assert.equal(result.requiredGate.type, 'conflict-resolution');
+  assert.equal(result.knowledgeAccess, 'allowed');
   assert.deepEqual(result.conflicts, [['TEST-BOM-001', 'TEST-HW-001']]);
+  const details = service.getRuleDetails({ sessionId: result.sessionId, ruleIds: result.conflicts[0] });
+  assert.equal(details.details.length, 2);
 });
 
 test('rejects invalid artifact evidence and unknown hazard classes', async () => {
@@ -189,9 +199,11 @@ test('fails closed when a task response exceeds its configured budget', async ()
   assert.equal(result.status, 'budget-insufficient');
   assert.equal(result.constraintWorkflowStatus, 'blocked');
   assert.equal(result.coverageStatus, 'insufficient');
+  assert.equal(result.requiredGate.type, 'budget-increase');
+  assert.equal(result.knowledgeAccess, 'limited');
   assert.throws(
     () => service.getRuleDetails({ sessionId: result.sessionId, ruleIds: ['TEST-CORE-001'] }),
-    error => error instanceof ConstraintServiceError && error.code === 'workflow-blocked',
+    error => error instanceof ConstraintServiceError && error.code === 'knowledge-access-limited',
   );
 });
 

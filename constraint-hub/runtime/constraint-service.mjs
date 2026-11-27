@@ -120,6 +120,20 @@ function publicRule(rule) {
   return { ...metadata, clauses, compact };
 }
 
+function workflowDecision(routed, hazardAssessment) {
+  if (routed.coverageStatus === 'conflict') {
+    return { constraintWorkflowStatus: 'blocked', requiredGate: { type: 'conflict-resolution', reasonCodes: ['constraint-rule-conflict'] }, knowledgeAccess: 'allowed' };
+  }
+  if (hazardAssessment.manualApprovalRequired) {
+    const reasonCodes = hazardAssessment.unresolved ? ['hardware-hazard-unresolved'] : ['hardware-hazard-approval-required'];
+    return { constraintWorkflowStatus: 'blocked', requiredGate: { type: 'manual-approval', reasonCodes }, knowledgeAccess: 'allowed' };
+  }
+  if (routed.coverageStatus === 'conditional') {
+    return { constraintWorkflowStatus: 'blocked', requiredGate: { type: 'task-clarification', reasonCodes: ['constraint-coverage-conditional'] }, knowledgeAccess: 'allowed' };
+  }
+  return { constraintWorkflowStatus: 'plan-required', requiredGate: { type: 'plan-review', reasonCodes: [] }, knowledgeAccess: 'allowed' };
+}
+
 export function createConstraintService({
   manifest,
   knowledgeIndex,
@@ -228,13 +242,16 @@ export function createConstraintService({
     const selectedCards = routed.ordered.map(id => cards.get(id));
     const id = createId();
     const createdAt = now();
+    const decision = workflowDecision(routed, task.hazardAssessment);
     const response = withByteLength({
       schemaVersion: 1,
       sessionId: id,
       packageId: manifest.packageId,
       packageVersion: manifest.packageVersion,
       packageSha256: manifest.packageSha256,
-      constraintWorkflowStatus: routed.coverageStatus === 'complete' && !task.hazardAssessment.manualApprovalRequired ? 'plan-required' : 'blocked',
+      constraintWorkflowStatus: decision.constraintWorkflowStatus,
+      requiredGate: decision.requiredGate,
+      knowledgeAccess: decision.knowledgeAccess,
       constraintComplianceAchieved: false,
       coverageStatus: routed.coverageStatus,
       routingCoverageStatus: routed.coverageStatus,
@@ -260,6 +277,8 @@ export function createConstraintService({
         packageVersion: manifest.packageVersion,
         packageSha256: manifest.packageSha256,
         constraintWorkflowStatus: 'blocked',
+        requiredGate: { type: 'budget-increase', reasonCodes: ['response-budget-insufficient'] },
+        knowledgeAccess: 'limited',
         constraintComplianceAchieved: false,
         coverageStatus: 'insufficient',
         status: 'budget-insufficient',
@@ -274,14 +293,14 @@ export function createConstraintService({
       return blocked;
     }
     const delivered = new Map(selectedCards.map(card => [card.ruleId, sha256(canonicalJson(card))]));
-    sessions.set(id, { id, task, state: 'plan-required', selected: new Set(routed.ordered), delivered, bytesDelivered: responseBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
+    sessions.set(id, { id, task, state: decision.constraintWorkflowStatus, knowledgeAccess: decision.knowledgeAccess, selected: new Set(routed.ordered), delivered, bytesDelivered: responseBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
     return response;
   }
 
   function getRuleDetails(input) {
     if (!input || typeof input !== 'object') throw new ConstraintServiceError('invalid-request', 'Rule detail request must be an object');
     const current = session(input.sessionId);
-    if (current.state === 'blocked') throw new ConstraintServiceError('workflow-blocked', 'Blocked task sessions cannot request rule details');
+    if (current.knowledgeAccess !== 'allowed') throw new ConstraintServiceError('knowledge-access-limited', 'This task session cannot request additional rule details');
     const requested = boundedStrings(input.ruleIds || [], 'ruleIds', 20, 100);
     if (!requested.length) throw new ConstraintServiceError('invalid-request', 'At least one rule id is required');
     for (const id of requested) if (!current.selected.has(id)) throw new ConstraintServiceError('rule-out-of-scope', `${id} is not part of this task session`);
