@@ -28,6 +28,21 @@ async function temporaryPackage() {
   return { root, source, manifest };
 }
 
+async function rewriteRuntimeJson(output, name, mutate) {
+  const target = join(output, name);
+  const value = JSON.parse(await readFile(target, 'utf8'));
+  mutate(value);
+  const content = `${JSON.stringify(value, null, 2)}\n`;
+  await writeFile(target, content, 'utf8');
+  const manifestPath = join(output, 'package-manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const entry = manifest.runtimeFiles.find(file => file.path === `generated/${name}`);
+  entry.byteLength = Buffer.byteLength(content);
+  entry.sha256 = sha256(content);
+  manifest.runtimeBundleSha256 = computeRuntimeBundleSha256(manifest, manifest.runtimeFiles);
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+}
+
 async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'));
 }
@@ -206,4 +221,21 @@ test('rejects internally inconsistent indexes even when bundle hashes are recomp
   manifest.runtimeBundleSha256 = computeRuntimeBundleSha256(manifest, manifest.runtimeFiles);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   await assert.rejects(() => loadConstraintRuntimeBundle(output), error => error instanceof ConstraintPackageLoadError && /Rule cards/.test(error.message));
+});
+
+test('rejects incompatible manifests and semantic routing cycles', async () => {
+  const incompatible = await temporaryPackage();
+  const incompatibleOutput = join(incompatible.root, 'runtime');
+  await compileKnowledgePackage({ sourceDir: incompatible.source, manifestPath: incompatible.manifest, outputDir: incompatibleOutput });
+  const manifestPath = join(incompatibleOutput, 'package-manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  manifest.compilerVersion = '9.0.0';
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await assert.rejects(() => loadConstraintRuntimeBundle(incompatibleOutput), error => error instanceof ConstraintPackageLoadError && /incompatible/.test(error.message));
+
+  const cyclic = await temporaryPackage();
+  const cyclicOutput = join(cyclic.root, 'runtime');
+  await compileKnowledgePackage({ sourceDir: cyclic.source, manifestPath: cyclic.manifest, outputDir: cyclicOutput });
+  await rewriteRuntimeJson(cyclicOutput, 'routing-profile.json', profile => { profile.closure.hardware = ['pcb']; });
+  await assert.rejects(() => loadConstraintRuntimeBundle(cyclicOutput), error => error instanceof ConstraintPackageLoadError && /semantics/.test(error.message));
 });

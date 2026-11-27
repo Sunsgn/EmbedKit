@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson, compileKnowledgePackage } from '../compiler/index.mjs';
 import { createConstraintMcpHandler } from '../mcp/handler.mjs';
-import { ConstraintServiceError, createConstraintService } from '../runtime/constraint-service.mjs';
+import { ConstraintServiceError, createConstraintServiceForTesting } from '../runtime/constraint-service.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureSource = resolve(here, 'fixtures/source');
@@ -13,7 +13,7 @@ const manifestPath = resolve(here, '../manifest.json');
 async function fixtureService(options = {}) {
   const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath });
   let id = 0;
-  return createConstraintService({
+  return createConstraintServiceForTesting({
     manifest: options.manifest || compiled.manifest,
     knowledgeIndex: compiled.generated['knowledge-index.json'],
     ruleCards: compiled.generated['rule-cards.json'],
@@ -334,7 +334,7 @@ test('rejects missing, negative, and internally inconsistent runtime budgets', a
     const manifest = structuredClone(compiled.manifest);
     mutate(manifest);
     assert.throws(
-      () => createConstraintService({ manifest, knowledgeIndex: compiled.generated['knowledge-index.json'], ruleCards: compiled.generated['rule-cards.json'] }),
+      () => createConstraintServiceForTesting({ manifest, knowledgeIndex: compiled.generated['knowledge-index.json'], ruleCards: compiled.generated['rule-cards.json'] }),
       error => error instanceof ConstraintServiceError && error.code === 'invalid-package',
     );
   }

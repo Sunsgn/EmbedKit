@@ -1,0 +1,64 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/runtime-bundle-manifest.schema.json",
+  "title": "ConstraintRuntimeBundleManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["packageId", "packageVersion", "manifestSchemaVersion", "ruleSchemaVersion", "lessonSchemaVersion", "taskContextSchemaVersion", "taskPlanSchemaVersion", "mcpProtocolVersion", "compilerVersion", "trustStatus", "budgets", "packageSha256", "sourcePackageSha256", "runtimeBundleSha256", "signatureAlgorithm", "signature", "signingKeyId", "files", "sourceFiles", "runtimeFiles"],
+  "properties": {
+    "packageId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]+$" },
+    "packageVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "manifestSchemaVersion": { "const": 1 },
+    "ruleSchemaVersion": { "const": 1 },
+    "lessonSchemaVersion": { "const": 1 },
+    "taskContextSchemaVersion": { "const": 1 },
+    "taskPlanSchemaVersion": { "const": 1 },
+    "mcpProtocolVersion": { "const": 1 },
+    "compilerVersion": { "const": "0.2.0" },
+    "trustStatus": { "enum": ["untrusted-local", "signed"] },
+    "budgets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["economy", "standard", "extended"],
+      "properties": {
+        "economy": { "$ref": "#/$defs/budget" },
+        "standard": { "$ref": "#/$defs/budget" },
+        "extended": { "$ref": "#/$defs/budget" }
+      }
+    },
+    "packageSha256": { "$ref": "#/$defs/sha256" },
+    "sourcePackageSha256": { "$ref": "#/$defs/sha256" },
+    "runtimeBundleSha256": { "$ref": "#/$defs/sha256" },
+    "signatureAlgorithm": { "type": ["string", "null"] },
+    "signature": { "type": ["string", "null"] },
+    "signingKeyId": { "type": ["string", "null"] },
+    "files": { "type": "array", "items": { "$ref": "#/$defs/file" } },
+    "sourceFiles": { "type": "array", "items": { "$ref": "#/$defs/file" } },
+    "runtimeFiles": { "type": "array", "minItems": 4, "items": { "$ref": "#/$defs/file" } }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "file": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "byteLength", "sha256"],
+      "properties": {
+        "path": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "byteLength": { "type": "integer", "minimum": 0 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "budget": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["singleResponseBytes", "sessionBytes", "maxRulesPerResponse", "maxCursorBytes", "maxErrorBytes"],
+      "properties": {
+        "singleResponseBytes": { "type": "integer", "minimum": 1 },
+        "sessionBytes": { "type": "integer", "minimum": 1 },
+        "maxRulesPerResponse": { "type": "integer", "minimum": 1 },
+        "maxCursorBytes": { "type": "integer", "minimum": 1 },
+        "maxErrorBytes": { "type": "integer", "minimum": 1 }
+      }
+    }
+  }
+}

@@ -1,28 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { validate } from '../validation/schema-validator.mjs';
+import { validateRoutingProfileSemantics } from './profile-validation.mjs';
 
 const raw = JSON.parse(readFileSync(fileURLToPath(new URL('./routing-profile.json', import.meta.url)), 'utf8'));
 const contract = validate('routing-profile.schema.json', raw);
 if (!contract.valid) throw new Error(`Invalid routing profile: ${JSON.stringify(contract.errors)}`);
 
-const disciplineSet = new Set(raw.disciplines);
-for (const [discipline, targets] of Object.entries(raw.closure)) {
-  if (!disciplineSet.has(discipline) || targets.some(target => !disciplineSet.has(target))) throw new Error(`Invalid routing closure for ${discipline}`);
-}
-for (const [type, disciplines] of Object.entries(raw.artifactDisciplines)) {
-  if (disciplines.some(discipline => !disciplineSet.has(discipline))) throw new Error(`Invalid artifact discipline mapping for ${type}`);
-}
-
-const visiting = new Set(), visited = new Set();
-function visit(discipline) {
-  if (visiting.has(discipline)) throw new Error(`Routing discipline closure cycle at ${discipline}`);
-  if (visited.has(discipline)) return;
-  visiting.add(discipline);
-  for (const target of raw.closure[discipline] || []) visit(target);
-  visiting.delete(discipline); visited.add(discipline);
-}
-for (const discipline of raw.disciplines) visit(discipline);
+const semanticErrors = validateRoutingProfileSemantics(raw);
+if (semanticErrors.length) throw new Error(`Invalid routing profile semantics: ${semanticErrors.join('; ')}`);
 
 export const routingProfile = Object.freeze(raw);
 

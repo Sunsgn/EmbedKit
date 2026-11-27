@@ -1,8 +1,9 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { canonicalJson, computeRuntimeBundleSha256, sha256 } from '../compiler/index.mjs';
-import { createConstraintService } from './constraint-service.mjs';
-import { validate } from '../validation/schema-validator.mjs';
+import { createConstraintServiceForTesting } from './constraint-service.mjs';
+import { validateRoutingProfileSemantics } from '../routing/profile-validation.mjs';
+import { schema, validate } from '../validation/schema-validator.mjs';
 
 export class ConstraintPackageLoadError extends Error {
   constructor(message, details = {}) {
@@ -27,6 +28,8 @@ export async function loadConstraintRuntimeBundle(directory) {
   let manifest;
   try { manifest = JSON.parse(await readFile(resolve(root, 'package-manifest.json'), 'utf8')); }
   catch (error) { throw new ConstraintPackageLoadError('Cannot read package manifest', { cause: error.message }); }
+  const manifestContract = validate('runtime-bundle-manifest.schema.json', manifest);
+  assert(manifestContract.valid, 'Runtime package manifest is incompatible', { errors: manifestContract.errors });
   assert(manifest && Array.isArray(manifest.runtimeFiles), 'Package manifest has no runtime file inventory');
   assert(typeof manifest.runtimeBundleSha256 === 'string', 'Package manifest has no runtime bundle hash');
   const runtimeNames = manifest.runtimeFiles.map(file => safeRuntimeName(file.path));
@@ -53,6 +56,9 @@ export async function loadConstraintRuntimeBundle(directory) {
   const relationships = values.get('relationships.json');
   const profile = values.get('routing-profile.json');
   assert(validate('routing-profile.schema.json', profile).valid, 'Runtime routing profile is invalid');
+  const artifactTypes = schema('artifact-evidence.schema.json').properties.type.enum;
+  const semanticErrors = validateRoutingProfileSemantics(profile, artifactTypes);
+  assert(!semanticErrors.length, 'Runtime routing profile semantics are invalid', { errors: semanticErrors });
   assert(Array.isArray(knowledgeIndex.rules) && Array.isArray(ruleCards.rules) && Array.isArray(relationships.rules), 'Runtime indexes are malformed');
   const ruleIds = knowledgeIndex.rules.map(rule => rule.id).sort();
   const cardIds = ruleCards.rules.map(card => card.ruleId).sort();
@@ -61,15 +67,31 @@ export async function loadConstraintRuntimeBundle(directory) {
   assert(canonicalJson(ruleIds) === canonicalJson(cardIds), 'Rule cards do not match the knowledge index');
   assert(canonicalJson(ruleIds) === canonicalJson(relationshipIds), 'Relationships do not match the knowledge index');
   const known = new Set(ruleIds);
+  const rulesById = new Map(knowledgeIndex.rules.map(rule => [rule.id, rule]));
+  for (const rule of knowledgeIndex.rules) {
+    const contract = validate('constraint-rule.schema.json', rule);
+    assert(contract.valid, `Runtime rule violates its contract: ${rule.id}`, { errors: contract.errors });
+  }
+  for (const card of ruleCards.rules) {
+    const rule = rulesById.get(card.ruleId);
+    const clauses = new Map(rule.clauses.map(clause => [clause.id, clause]));
+    const sourceClauses = card.sourceClauseIds.map(id => clauses.get(id));
+    assert(sourceClauses.every(Boolean), `Rule card references an unknown source clause: ${card.ruleId}`);
+    assert(card.sourceSha256 === sha256(canonicalJson(sourceClauses)), `Rule card source digest mismatch: ${card.ruleId}`);
+    for (const key of ['title', 'severity', 'activationScope', 'priority', 'disciplines', 'platformScope', 'trust']) {
+      assert(canonicalJson(card[key]) === canonicalJson(rule[key]), `Rule card field mismatch: ${card.ruleId}.${key}`);
+    }
+  }
   for (const relationship of relationships.rules) for (const key of ['requires', 'supersedes', 'conflictsWith']) {
     assert(Array.isArray(relationship[key]) && relationship[key].every(id => known.has(id)), `Relationship ${relationship.id}.${key} has an unknown rule`);
+    assert(canonicalJson(relationship[key]) === canonicalJson(rulesById.get(relationship.id)[key]), `Relationship index differs from rule ${relationship.id}.${key}`);
   }
   return Object.freeze({ manifest, knowledgeIndex, ruleCards, relationships, routingProfile: profile, verified: true });
 }
 
 export async function createConstraintServiceFromRuntimeBundle(directory, options = {}) {
   const bundle = await loadConstraintRuntimeBundle(directory);
-  return createConstraintService({
+  return createConstraintServiceForTesting({
     ...options,
     manifest: bundle.manifest,
     knowledgeIndex: bundle.knowledgeIndex,

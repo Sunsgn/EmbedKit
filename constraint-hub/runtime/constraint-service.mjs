@@ -157,7 +157,7 @@ function assertTaskResponse(value) {
   return value;
 }
 
-export function createConstraintService({
+export function createConstraintServiceForTesting({
   manifest,
   knowledgeIndex,
   ruleCards,
