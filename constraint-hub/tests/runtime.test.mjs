@@ -61,12 +61,25 @@ test('detects GPIO as a software and hardware co-design task', async () => {
     platform: 'bare-metal',
     hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } },
   });
-  assert.equal(result.coverageStatus, 'complete');
-  assert.equal(result.constraintWorkflowStatus, 'plan-required');
+  assert.equal(result.coverageStatus, 'conditional');
+  assert.equal(result.constraintWorkflowStatus, 'blocked');
+  assert.equal(result.requiredGate.type, 'manual-approval');
+  assert.equal(result.hazardAssessment.unresolved, true);
   assert.deepEqual(result.detectedDisciplines, ['software', 'hardware', 'verification']);
   assert.ok(result.matchedRuleIds.includes('TEST-HW-001'));
   assert.ok(result.matchedRuleIds.includes('TEST-VERIFY-001'));
   assert.equal(result.hazardAssessment.effectiveSeverity, 'low');
+  assert.ok(result.routingEvidence.some(item => item.discipline === 'hardware' && item.signal === 'gpio'));
+});
+
+test('uses word boundaries to avoid current, dashboard, and PowerShell false positives', async () => {
+  const service = await fixtureService();
+  for (const task of ['Refactor current software implementation', 'Improve dashboard code', 'Update PowerShell code']) {
+    const result = service.beginTask({ task, requestedDisciplines: ['software'], platform: 'rtos' });
+    assert.deepEqual(result.detectedDisciplines, ['software']);
+    assert.equal(result.matchedRuleIds.includes('TEST-HW-001'), false);
+    assert.equal(result.matchedRuleIds.includes('TEST-PCB-001'), false);
+  }
 });
 
 test('routes a power component replacement across hardware, PCB, BOM, and verification', async () => {
@@ -112,6 +125,29 @@ test('uses artifact evidence additively and blocks partial parses', async () => 
   assert.equal(result.coverageStatus, 'conditional');
   assert.ok(result.unknownDisciplines.includes('artifact-parsing'));
   assert.equal(result.constraintWorkflowStatus, 'blocked');
+});
+
+test('routes a parsed simulation report to hardware verification with artifact evidence', async () => {
+  const service = await fixtureService();
+  const result = service.beginTask({
+    task: 'Review imported analysis',
+    platform: 'bare-metal',
+    artifacts: [{ id: 'sim-1', type: 'simulation-report', format: 'generic', sha256: 'cd'.repeat(32), byteLength: 2048, capturedAt: '2026-11-27T00:00:00.000Z', source: 'eda-export', parseStatus: 'parsed' }],
+  });
+  assert.ok(result.detectedDisciplines.includes('hardware'));
+  assert.ok(result.detectedDisciplines.includes('verification'));
+  assert.ok(result.routingEvidence.some(item => item.artifactId === 'sim-1' && item.discipline === 'hardware'));
+});
+
+test('detects hyphenated high-voltage hazards and keeps user-only low voltage unresolved', async () => {
+  const service = await fixtureService();
+  const high = service.beginTask({ task: 'Review high-voltage isolation', platform: 'bare-metal' });
+  assert.equal(high.hazardAssessment.effectiveSeverity, 'high');
+  assert.equal(high.requiredGate.type, 'manual-approval');
+  const low = service.beginTask({ task: 'Review hardware interface', platform: 'bare-metal', hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } } });
+  assert.equal(low.hazardAssessment.effectiveSeverity, 'low');
+  assert.equal(low.hazardAssessment.unresolved, true);
+  assert.equal(low.requiredGate.type, 'manual-approval');
 });
 
 test('returns conflict when simultaneously selected hardware rules conflict', async () => {

@@ -1,25 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalJson, sha256 } from '../compiler/index.mjs';
+import { rawSignal, routingProfile, signalMatches } from '../routing/profile.mjs';
 import { validate } from '../validation/schema-validator.mjs';
 
 const BUDGET_PROFILES = new Set(['economy', 'standard', 'extended']);
 const COVERAGE = new Set(['complete', 'conditional', 'conflict', 'insufficient', 'invalid']);
 const PARSE_STATUSES = new Set(['parsed', 'partial', 'unsupported', 'invalid']);
-const ARTIFACT_TYPES = new Set(['schematic', 'pcb', 'netlist', 'bom', 'erc-report', 'drc-report', 'simulation-report', 'measurement-log', 'firmware-pin-config']);
+const ARTIFACT_TYPES = new Set(Object.keys(routingProfile.artifactDisciplines));
 const ARTIFACT_SOURCES = new Set(['user-file', 'eda-export', 'measurement', 'imported']);
-const HAZARD_CLASSES = new Set(['low-voltage', 'high-voltage', 'mains', 'high-current', 'battery', 'thermal', 'motor', 'rf', 'laser', 'safety-critical', 'unknown']);
-const DISCIPLINE_SIGNALS = Object.freeze({
-  software: ['software', 'firmware', 'driver', 'code', '软件', '固件', '驱动', 'gpio', 'adc', 'pwm'],
-  hardware: ['hardware', 'schematic', 'voltage', 'current', 'power', 'gpio', 'adc', 'pwm', '硬件', '原理图', '电压', '电流', '电源', '市电', '电池', '器件替代', '芯片替代'],
-  pcb: ['pcb', 'layout', 'routing', 'board', '布局', '布线', '电路板'],
-  bom: ['bom', 'component substitution', 'part replacement', '物料', '器件替代', '芯片替代', '替代料', '替换'],
-  verification: ['test', 'verify', 'measurement', 'bring-up', '测试', '验证', '测量', '上电', 'adc', 'pwm', '电源', '替代'],
-});
-const ARTIFACT_DISCIPLINES = Object.freeze({
-  schematic: ['hardware'], netlist: ['hardware'], 'erc-report': ['hardware', 'verification'],
-  pcb: ['pcb'], 'drc-report': ['pcb', 'verification'], bom: ['bom', 'hardware'],
-  'measurement-log': ['verification'], 'firmware-pin-config': ['software', 'hardware'],
-});
+const HAZARD_CLASSES = new Set([...Object.keys(routingProfile.hazards), 'unknown']);
+const SEVERITY_RANK = Object.freeze({ unknown: 0, low: 1, medium: 2, high: 3, critical: 4 });
 
 export class ConstraintServiceError extends Error {
   constructor(code, message, details = {}) {
@@ -87,29 +77,49 @@ function normalizeTask(value) {
   });
   if (new Set(artifacts.map(artifact => artifact.id)).size !== artifacts.length) throw new ConstraintServiceError('invalid-request', 'artifact ids must be unique');
   const detectedDisciplines = new Set();
-  const lowered = value.task.toLowerCase();
-  for (const [discipline, signals] of Object.entries(DISCIPLINE_SIGNALS)) if (signals.some(signal => lowered.includes(signal))) detectedDisciplines.add(discipline);
-  for (const artifact of artifacts) for (const discipline of ARTIFACT_DISCIPLINES[artifact.type] || []) detectedDisciplines.add(discipline);
-  if (detectedDisciplines.has('pcb') || detectedDisciplines.has('bom')) detectedDisciplines.add('hardware');
-  if (detectedDisciplines.has('hardware')) detectedDisciplines.add('verification');
+  const routingEvidence = [];
+  for (const [discipline, signals] of Object.entries(routingProfile.signals)) {
+    for (const signal of signals) if (signalMatches(value.task, signal)) {
+      detectedDisciplines.add(discipline);
+      routingEvidence.push({ kind: 'discipline', discipline, source: 'task-text', signal: signal.value, confidence: 'deterministic' });
+      break;
+    }
+  }
+  for (const artifact of artifacts) for (const discipline of routingProfile.artifactDisciplines[artifact.type] || []) {
+    detectedDisciplines.add(discipline);
+    routingEvidence.push({ kind: 'discipline', discipline, source: 'artifact', artifactId: artifact.id, signal: artifact.type, confidence: artifact.parseStatus === 'parsed' ? 'deterministic' : 'conditional' });
+  }
+  const pendingClosure = [...detectedDisciplines];
+  while (pendingClosure.length) {
+    const source = pendingClosure.shift();
+    for (const discipline of routingProfile.closure[source] || []) if (!detectedDisciplines.has(discipline)) {
+      detectedDisciplines.add(discipline); pendingClosure.push(discipline);
+      routingEvidence.push({ kind: 'discipline', discipline, source: 'closure', signal: source, confidence: 'deterministic' });
+    }
+  }
   const declaredClasses = boundedStrings(value.hardware?.hazardAssessment?.userDeclaredClasses || [], 'hardware.hazardAssessment.userDeclaredClasses', 20, 100).map(item => item.toLowerCase());
   if (declaredClasses.some(item => !HAZARD_CLASSES.has(item))) throw new ConstraintServiceError('invalid-request', 'Unknown hardware hazard class');
   const detectedClasses = [];
-  for (const [hazard, signals] of Object.entries({ mains: ['mains', '市电'], battery: ['battery', '锂电', '电池'], 'high-voltage': ['high voltage', '高压'], 'high-current': ['high current', '大电流'], thermal: ['thermal', '温升', '过热'], motor: ['motor', '电机'], rf: ['radio frequency', '射频'], laser: ['laser', '激光'] })) {
-    if (signals.some(signal => lowered.includes(signal))) detectedClasses.push(hazard);
+  for (const [hazard, definition] of Object.entries(routingProfile.hazards)) {
+    const signal = definition.signals.find(candidate => signalMatches(value.task, candidate));
+    if (signal) {
+      detectedClasses.push(hazard);
+      routingEvidence.push({ kind: 'hazard', hazardClass: hazard, source: 'task-text', signal: signal.value, confidence: 'deterministic' });
+    }
   }
   const hazardClasses = [...new Set([...detectedClasses, ...declaredClasses])];
-  const critical = hazardClasses.some(item => ['mains', 'safety-critical'].includes(item));
-  const high = hazardClasses.some(item => ['high-voltage', 'high-current', 'battery', 'thermal', 'motor', 'rf', 'laser', 'unknown'].includes(item));
+  const severities = hazardClasses.map(item => item === 'unknown' ? 'unknown' : routingProfile.hazards[item].severity);
+  const effectiveSeverity = severities.reduce((highest, severity) => SEVERITY_RANK[severity] > SEVERITY_RANK[highest] ? severity : highest, 'unknown');
   const hardwareDetected = detectedDisciplines.has('hardware') || requestedDisciplines.some(item => ['hardware', 'pcb', 'bom'].includes(item));
-  const unresolvedHazard = hardwareDetected && hazardClasses.length === 0;
+  const onlyUserLowRisk = hardwareDetected && detectedClasses.length === 0 && declaredClasses.length > 0 && declaredClasses.every(item => item === 'low-voltage');
+  const unresolvedHazard = hardwareDetected && (hazardClasses.length === 0 || onlyUserLowRisk || hazardClasses.includes('unknown'));
   const hazardAssessment = {
     detectedClasses,
     userDeclaredClasses: declaredClasses,
-    effectiveSeverity: critical ? 'critical' : high ? 'high' : hazardClasses.length ? 'low' : 'unknown',
+    effectiveSeverity,
     triggerRuleIds: [],
-    manualApprovalRequired: critical || high || unresolvedHazard,
-    unresolved: unresolvedHazard || hazardClasses.includes('unknown'),
+    manualApprovalRequired: SEVERITY_RANK[effectiveSeverity] >= SEVERITY_RANK.high || unresolvedHazard,
+    unresolved: unresolvedHazard,
   };
   return {
     task: value.task.trim(),
@@ -117,6 +127,7 @@ function normalizeTask(value) {
     detectedDisciplines: [...detectedDisciplines],
     disciplines: [...new Set([...requestedDisciplines, ...detectedDisciplines])],
     artifacts,
+    routingEvidence,
     hazardAssessment,
     platform,
     budgetProfile,
@@ -206,7 +217,7 @@ export function createConstraintService({
       const scopes = rule.platformScope.map(item => item.toLowerCase());
       const platformMatch = task.platform === 'unknown' || !scopes.length || scopes.includes('platform-independent') || scopes.includes('unknown') || scopes.includes(task.platform);
       if (!platformMatch) continue;
-      const triggerMatch = rule.triggers.some(trigger => lowered.includes(trigger.toLowerCase()));
+      const triggerMatch = rule.triggers.some(trigger => signalMatches(lowered, rawSignal(trigger)));
       const disciplineMatch = task.disciplines.some(discipline => rule.disciplines.map(item => item.toLowerCase()).includes(discipline));
       if (triggerMatch || disciplineMatch) matched.add(rule.id);
     }
@@ -252,6 +263,7 @@ export function createConstraintService({
     if (sessions.size >= maxSessions) throw new ConstraintServiceError('session-limit', `At most ${maxSessions} active sessions are allowed`);
     const task = normalizeTask(input);
     const routed = route(task);
+    task.hazardAssessment.triggerRuleIds = routed.ordered.filter(id => (rules.get(id).disciplines || []).some(discipline => ['hardware', 'pcb', 'bom'].includes(discipline.toLowerCase())));
     const budget = manifest.budgets[task.budgetProfile];
     const selectedCards = routed.ordered.map(id => cards.get(id));
     const id = createId();
@@ -278,6 +290,7 @@ export function createConstraintService({
       conflicts: routed.conflicts,
       requestedDisciplines: task.requestedDisciplines,
       detectedDisciplines: task.detectedDisciplines,
+      routingEvidence: task.routingEvidence,
       hazardAssessment: task.hazardAssessment,
       ruleCards: selectedCards,
       omittedRuleIds: [],

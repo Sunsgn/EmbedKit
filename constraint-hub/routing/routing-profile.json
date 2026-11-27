@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "profileId": "embedkit-general-embedded-v1",
+  "disciplines": ["core", "software", "hardware", "pcb", "bom", "manufacturing", "verification"],
+  "signals": {
+    "software": [
+      { "value": "software", "match": "word" }, { "value": "firmware", "match": "word" }, { "value": "driver", "match": "word" }, { "value": "code", "match": "word" },
+      { "value": "gpio", "match": "word" }, { "value": "adc", "match": "word" }, { "value": "pwm", "match": "word" },
+      { "value": "软件", "match": "phrase" }, { "value": "固件", "match": "phrase" }, { "value": "驱动", "match": "phrase" }
+    ],
+    "hardware": [
+      { "value": "hardware", "match": "word" }, { "value": "schematic", "match": "word" }, { "value": "voltage", "match": "word" }, { "value": "electric current", "match": "phrase" }, { "value": "current draw", "match": "phrase" }, { "value": "power supply", "match": "phrase" },
+      { "value": "gpio", "match": "word" }, { "value": "adc", "match": "word" }, { "value": "pwm", "match": "word" },
+      { "value": "硬件", "match": "phrase" }, { "value": "原理图", "match": "phrase" }, { "value": "电压", "match": "phrase" }, { "value": "电流", "match": "phrase" }, { "value": "电源", "match": "phrase" }, { "value": "市电", "match": "phrase" }, { "value": "电池", "match": "phrase" }, { "value": "器件替代", "match": "phrase" }, { "value": "芯片替代", "match": "phrase" }
+    ],
+    "pcb": [
+      { "value": "pcb", "match": "word" }, { "value": "layout", "match": "word" }, { "value": "routing", "match": "word" }, { "value": "circuit board", "match": "phrase" },
+      { "value": "布局", "match": "phrase" }, { "value": "布线", "match": "phrase" }, { "value": "电路板", "match": "phrase" }
+    ],
+    "bom": [
+      { "value": "bom", "match": "word" }, { "value": "component substitution", "match": "phrase" }, { "value": "part replacement", "match": "phrase" },
+      { "value": "物料", "match": "phrase" }, { "value": "器件替代", "match": "phrase" }, { "value": "芯片替代", "match": "phrase" }, { "value": "替代料", "match": "phrase" }, { "value": "替换", "match": "phrase" }
+    ],
+    "verification": [
+      { "value": "test", "match": "word" }, { "value": "verify", "match": "word" }, { "value": "measurement", "match": "word" }, { "value": "bring-up", "match": "word" },
+      { "value": "测试", "match": "phrase" }, { "value": "验证", "match": "phrase" }, { "value": "测量", "match": "phrase" }, { "value": "上电", "match": "phrase" }, { "value": "替代", "match": "phrase" }
+    ]
+  },
+  "closure": {
+    "pcb": ["hardware"],
+    "bom": ["hardware"],
+    "hardware": ["verification"]
+  },
+  "artifactDisciplines": {
+    "schematic": ["hardware"],
+    "pcb": ["pcb"],
+    "netlist": ["hardware"],
+    "bom": ["bom", "hardware"],
+    "erc-report": ["hardware", "verification"],
+    "drc-report": ["pcb", "verification"],
+    "simulation-report": ["hardware", "verification"],
+    "measurement-log": ["verification"],
+    "firmware-pin-config": ["software", "hardware"]
+  },
+  "hazards": {
+    "low-voltage": { "severity": "low", "signals": [{ "value": "low voltage", "match": "phrase" }, { "value": "低压", "match": "phrase" }] },
+    "high-voltage": { "severity": "high", "signals": [{ "value": "high voltage", "match": "phrase" }, { "value": "high-voltage", "match": "word" }, { "value": "高压", "match": "phrase" }] },
+    "mains": { "severity": "critical", "signals": [{ "value": "mains", "match": "word" }, { "value": "line voltage", "match": "phrase" }, { "value": "市电", "match": "phrase" }, { "value": "交流220v", "match": "phrase" }, { "value": "ac 220v", "match": "phrase" }] },
+    "high-current": { "severity": "high", "signals": [{ "value": "high current", "match": "phrase" }, { "value": "high-current", "match": "word" }, { "value": "大电流", "match": "phrase" }] },
+    "battery": { "severity": "high", "signals": [{ "value": "battery", "match": "word" }, { "value": "锂电", "match": "phrase" }, { "value": "电池", "match": "phrase" }] },
+    "thermal": { "severity": "high", "signals": [{ "value": "thermal", "match": "word" }, { "value": "温升", "match": "phrase" }, { "value": "过热", "match": "phrase" }] },
+    "motor": { "severity": "high", "signals": [{ "value": "motor", "match": "word" }, { "value": "电机", "match": "phrase" }] },
+    "rf": { "severity": "high", "signals": [{ "value": "radio frequency", "match": "phrase" }, { "value": "rf", "match": "word" }, { "value": "射频", "match": "phrase" }] },
+    "laser": { "severity": "high", "signals": [{ "value": "laser", "match": "word" }, { "value": "激光", "match": "phrase" }] },
+    "safety-critical": { "severity": "critical", "signals": [{ "value": "safety critical", "match": "phrase" }, { "value": "safety-critical", "match": "word" }, { "value": "安全关键", "match": "phrase" }] }
+  }
+}

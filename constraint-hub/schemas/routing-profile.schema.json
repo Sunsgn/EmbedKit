@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/routing-profile.schema.json",
+  "title": "ConstraintRoutingProfile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "profileId", "disciplines", "signals", "closure", "artifactDisciplines", "hazards"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "profileId": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "disciplines": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+    "signals": { "type": "object", "additionalProperties": { "type": "array", "items": { "$ref": "#/$defs/signal" } } },
+    "closure": { "type": "object", "additionalProperties": { "type": "array", "uniqueItems": true, "items": { "type": "string" } } },
+    "artifactDisciplines": { "type": "object", "additionalProperties": { "type": "array", "uniqueItems": true, "items": { "type": "string" } } },
+    "hazards": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["severity", "signals"],
+        "properties": {
+          "severity": { "enum": ["low", "medium", "high", "critical"] },
+          "signals": { "type": "array", "items": { "$ref": "#/$defs/signal" } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "signal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "match"],
+      "properties": {
+        "value": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "match": { "enum": ["word", "phrase"] }
+      }
+    }
+  }
+}

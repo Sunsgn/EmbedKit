@@ -26,6 +26,7 @@
     "conflicts": { "type": "array", "items": { "type": "array", "minItems": 2, "maxItems": 2, "prefixItems": [{ "type": "string" }, { "type": "string" }], "items": false } },
     "requestedDisciplines": { "type": "array", "items": { "type": "string" } },
     "detectedDisciplines": { "type": "array", "items": { "type": "string" } },
+    "routingEvidence": { "type": "array", "items": { "$ref": "#/$defs/routingEvidence" } },
     "hazardAssessment": { "$ref": "https://embedkit.local/schemas/hardware-hazard-assessment.schema.json" },
     "ruleCards": { "type": "array", "items": { "type": "object" } },
     "omittedRuleIds": { "$ref": "#/$defs/idList" },
@@ -45,6 +46,20 @@
       "properties": {
         "type": { "enum": ["plan-review", "manual-approval", "conflict-resolution", "task-clarification", "budget-increase", "invalid-package"] },
         "reasonCodes": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+      }
+    },
+    "routingEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "source", "signal", "confidence"],
+      "properties": {
+        "kind": { "enum": ["discipline", "hazard"] },
+        "discipline": { "type": "string" },
+        "hazardClass": { "type": "string" },
+        "source": { "enum": ["task-text", "artifact", "closure"] },
+        "artifactId": { "type": "string" },
+        "signal": { "type": "string" },
+        "confidence": { "enum": ["deterministic", "conditional"] }
       }
     }
   }

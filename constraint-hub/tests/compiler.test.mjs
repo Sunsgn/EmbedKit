@@ -9,7 +9,8 @@ import {
   ConstraintCompileError,
   inventoryDirectory,
 } from '../compiler/index.mjs';
-import { bundledSchema, validate } from '../validation/schema-validator.mjs';
+import { routingProfile, signalMatches } from '../routing/profile.mjs';
+import { bundledSchema, schema, validate } from '../validation/schema-validator.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureSource = resolve(here, 'fixtures/source');
@@ -148,4 +149,12 @@ test('executes task request schemas and publishes a self-contained MCP input con
   const published = JSON.stringify(bundledSchema('task-request.schema.json'));
   assert.equal(published.includes('"$ref":"https://embedkit.local/schemas/artifact-evidence.schema.json'), false);
   assert.equal(published.includes('"$ref":"https://embedkit.local/schemas/hardware-hazard-assessment.schema.json'), false);
+});
+
+test('keeps routing profiles complete and uses bounded English matching', () => {
+  const artifactTypes = schema('artifact-evidence.schema.json').properties.type.enum;
+  assert.deepEqual(Object.keys(routingProfile.artifactDisciplines).sort(), [...artifactTypes].sort());
+  assert.equal(signalMatches('current software', { value: 'current', match: 'word' }), true);
+  assert.equal(signalMatches('currently running', { value: 'current', match: 'word' }), false);
+  assert.equal(signalMatches('修改GPIO驱动', { value: 'gpio', match: 'word' }), true);
 });
