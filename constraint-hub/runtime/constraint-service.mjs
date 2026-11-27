@@ -212,7 +212,8 @@ export function createConstraintService({
     const matched = new Set();
     for (const rule of rules.values()) {
       if (rule.status !== 'published') continue;
-      if (rule.severity === 'blocking') { matched.add(rule.id); continue; }
+      if (rule.activationScope === 'global') { matched.add(rule.id); continue; }
+      if (rule.activationScope === 'dependency-only') continue;
       const scopes = rule.platformScope.map(item => item.toLowerCase());
       const platformMatch = task.platform === 'unknown' || !scopes.length || scopes.includes('platform-independent') || scopes.includes('unknown') || scopes.includes(task.platform);
       if (!platformMatch) continue;
@@ -234,7 +235,7 @@ export function createConstraintService({
         if (!conflictKeys.has(key)) { conflictKeys.add(key); conflicts.push(pair); }
       }
     }
-    const nonCoreMatches = ordered.filter(id => rules.get(id).severity !== 'blocking');
+    const nonCoreMatches = ordered.filter(id => rules.get(id).activationScope !== 'global');
     let coverageStatus = conflicts.length ? 'conflict' : task.platform === 'unknown' || !nonCoreMatches.length ? 'conditional' : 'complete';
     if (!COVERAGE.has(coverageStatus)) coverageStatus = 'invalid';
     const unknownDisciplines = !nonCoreMatches.length ? ['task-classification'] : task.platform === 'unknown' ? ['platform'] : [];

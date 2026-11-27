@@ -5,7 +5,7 @@
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "schemaVersion", "id", "title", "type", "severity", "priority", "trust", "status",
+    "schemaVersion", "id", "title", "type", "severity", "activationScope", "priority", "trust", "status",
     "disciplines", "triggers", "appliesTo", "excludes", "platformScope", "clauses", "compact",
     "verification", "requires", "supersedes", "conflictsWith", "evidenceLevel", "sourceReferences", "introducedIn"
   ],
@@ -15,6 +15,7 @@
     "title": { "type": "string", "minLength": 1, "maxLength": 300 },
     "type": { "enum": ["mandatory", "workflow", "lesson", "guidance"] },
     "severity": { "enum": ["blocking", "required", "recommended", "informational"] },
+    "activationScope": { "enum": ["global", "matched-task", "dependency-only"] },
     "priority": { "type": "integer", "minimum": 0, "maximum": 10000 },
     "trust": { "enum": ["authoritative", "maintainer-reviewed", "verified-evidence", "ai-proposed", "imported-unverified"] },
     "status": { "enum": ["draft", "candidate", "published", "deprecated"] },

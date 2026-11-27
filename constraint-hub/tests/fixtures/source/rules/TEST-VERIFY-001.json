@@ -4,6 +4,7 @@
   "title": "测试硬件验证证据",
   "type": "mandatory",
   "severity": "required",
+  "activationScope": "matched-task",
   "priority": 750,
   "trust": "maintainer-reviewed",
   "status": "published",

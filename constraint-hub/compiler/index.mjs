@@ -9,6 +9,7 @@ const TRUST = new Set(['authoritative', 'maintainer-reviewed', 'verified-evidenc
 const PUBLISHABLE_TRUST = new Set(['authoritative', 'maintainer-reviewed']);
 const RULE_TYPES = new Set(['mandatory', 'workflow', 'lesson', 'guidance']);
 const SEVERITIES = new Set(['blocking', 'required', 'recommended', 'informational']);
+const ACTIVATION_SCOPES = new Set(['global', 'matched-task', 'dependency-only']);
 const STATUSES = new Set(['draft', 'candidate', 'published', 'deprecated']);
 const EVIDENCE_LEVELS = new Set(['opinion', 'documented', 'tested', 'verified']);
 const LESSON_EVIDENCE_LEVELS = new Set(['candidate', 'documented', 'tested', 'verified']);
@@ -88,6 +89,8 @@ function validateRule(rule, file) {
   assert(isString(rule.title, 300), `${file}: title is required`, errors);
   assert(RULE_TYPES.has(rule.type), `${file}: invalid rule type`, errors);
   assert(SEVERITIES.has(rule.severity), `${file}: invalid severity`, errors);
+  assert(ACTIVATION_SCOPES.has(rule.activationScope), `${file}: invalid activationScope`, errors);
+  assert(rule.activationScope !== 'global' || rule.severity === 'blocking', `${file}: global rules must be blocking`, errors);
   assert(Number.isInteger(rule.priority) && rule.priority >= 0 && rule.priority <= 10_000, `${file}: priority must be an integer from 0 to 10000`, errors);
   assert(TRUST.has(rule.trust), `${file}: invalid trust`, errors);
   assert(STATUSES.has(rule.status), `${file}: invalid status`, errors);
@@ -288,6 +291,7 @@ function createRuleCard(rule) {
     ruleId: rule.id,
     title: rule.title,
     severity: rule.severity,
+    activationScope: rule.activationScope,
     priority: rule.priority,
     disciplines: rule.disciplines,
     platformScope: rule.platformScope,
@@ -303,7 +307,7 @@ function createRuleCard(rule) {
 }
 
 function createL0Response(manifest, cards) {
-  const mandatory = cards.filter(card => card.severity === 'blocking');
+  const mandatory = cards.filter(card => card.severity === 'blocking' && card.activationScope === 'global');
   return {
     schemaVersion: 1,
     package: { packageId: manifest.packageId, packageVersion: manifest.packageVersion, packageSha256: '0'.repeat(64) },
@@ -322,7 +326,7 @@ function validateBudgets(manifest, cards) {
   const l0 = canonicalJson(createL0Response(manifest, cards));
   const byteLength = Buffer.byteLength(l0);
   const economy = manifest.budgets.economy;
-  const mandatoryCount = cards.filter(card => card.severity === 'blocking').length;
+  const mandatoryCount = cards.filter(card => card.severity === 'blocking' && card.activationScope === 'global').length;
   if (byteLength > economy.singleResponseBytes) errors.push(`L0 response is ${byteLength} bytes, economy limit is ${economy.singleResponseBytes}`);
   if (mandatoryCount > economy.maxRulesPerResponse) errors.push(`L0 response has ${mandatoryCount} rules, economy limit is ${economy.maxRulesPerResponse}`);
   if (errors.length) throw new ConstraintCompileError('Knowledge response budget validation failed', errors);

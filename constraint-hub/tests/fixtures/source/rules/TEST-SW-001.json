@@ -4,6 +4,7 @@
   "title": "测试软件资源预算",
   "type": "mandatory",
   "severity": "required",
+  "activationScope": "matched-task",
   "priority": 900,
   "trust": "maintainer-reviewed",
   "status": "published",

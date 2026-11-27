@@ -30,6 +30,7 @@ test('routes core and software rules into a bounded complete task session', asyn
   assert.equal(result.constraintWorkflowStatus, 'plan-required');
   assert.deepEqual(result.mandatoryRuleIds, ['TEST-CORE-001']);
   assert.deepEqual(result.matchedRuleIds, ['TEST-CORE-001', 'TEST-SW-001']);
+  assert.deepEqual(result.mandatoryRuleIds, ['TEST-CORE-001']);
   assert.equal(result.ruleCards.length, 2);
   assert.ok(result.byteLength > 0);
   assert.equal(result.byteLength, Buffer.byteLength(canonicalJson(result)));
@@ -67,6 +68,7 @@ test('detects GPIO as a software and hardware co-design task', async () => {
   assert.equal(result.hazardAssessment.unresolved, true);
   assert.deepEqual(result.detectedDisciplines, ['software', 'hardware', 'verification']);
   assert.ok(result.matchedRuleIds.includes('TEST-HW-001'));
+  assert.ok(result.mandatoryRuleIds.includes('TEST-HW-001'));
   assert.ok(result.matchedRuleIds.includes('TEST-VERIFY-001'));
   assert.equal(result.hazardAssessment.effectiveSeverity, 'low');
   assert.ok(result.routingEvidence.some(item => item.discipline === 'hardware' && item.signal === 'gpio'));

@@ -74,6 +74,21 @@ test('rejects an AI-proposed published blocking rule', async () => {
   );
 });
 
+test('rejects non-blocking global rules and budgets only global blockers at L0', async () => {
+  const temporary = await temporaryPackage();
+  const rulePath = join(temporary.source, 'rules/TEST-SW-001.json');
+  const rule = JSON.parse(await readFile(rulePath, 'utf8'));
+  rule.activationScope = 'global';
+  await writeFile(rulePath, JSON.stringify(rule), 'utf8');
+  await assert.rejects(
+    () => compileKnowledgePackage({ sourceDir: temporary.source, manifestPath: temporary.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(detail => detail.includes('global rules must be blocking')),
+  );
+  const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath: rootManifest });
+  assert.equal(compiled.report.mandatoryRuleCount, 1);
+  assert.equal(compiled.generated['rule-cards.json'].rules.filter(rule => rule.severity === 'blocking').length, 2);
+});
+
 test('rejects missing rule dependencies', async () => {
   const value = await temporaryPackage();
   const path = join(value.source, 'rules', 'TEST-SW-001.json');

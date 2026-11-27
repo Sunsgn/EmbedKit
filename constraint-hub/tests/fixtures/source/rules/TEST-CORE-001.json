@@ -4,6 +4,7 @@
   "title": "测试核心方案门禁",
   "type": "mandatory",
   "severity": "blocking",
+  "activationScope": "global",
   "priority": 1000,
   "trust": "authoritative",
   "status": "published",

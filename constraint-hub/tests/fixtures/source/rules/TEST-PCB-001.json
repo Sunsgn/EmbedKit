@@ -4,6 +4,7 @@
   "title": "测试PCB影响",
   "type": "mandatory",
   "severity": "required",
+  "activationScope": "matched-task",
   "priority": 800,
   "trust": "maintainer-reviewed",
   "status": "published",
