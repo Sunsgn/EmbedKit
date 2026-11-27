@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { analyzeHardFault, extractHardFaultLog, parseRegister } from './hardfault';
+import { analyzeHardFault, extractHardFaultFrames, extractHardFaultLog, parseRegister } from './hardfault';
 
 const base = { r0: 0, r1: 0, r2: 0, r3: 0, r12: 0, lr: 0xfffffff9, pc: 0x08001234, xpsr: 0x01000000, cfsr: 0, hfsr: 0 };
 describe('Cortex-M HardFault domain', () => {
@@ -32,5 +32,17 @@ describe('Cortex-M HardFault domain', () => {
     expect(result.missing).toContain('cfsr');
     expect(result.confidence).toBe('medium');
     expect(() => extractHardFaultLog('panic without registers')).toThrow(/未识别/);
+  });
+  it('separates repeated PC records into bounded exception frames with global line evidence', () => {
+    const batch = extractHardFaultFrames('fault 1\nPC=08001001 LR=FFFFFFF9 xPSR=01000000 CFSR=00008200 HFSR=40000000\nnoise\nfault 2 PC=08002001 LR=FFFFFFFD xPSR=01000000 CFSR=02000000 HFSR=40000000');
+    expect(batch.frames).toHaveLength(2);
+    expect(batch.frames.map(frame => frame.extraction.registers.pc)).toEqual([0x08001001, 0x08002001]);
+    expect(batch.frames[1].extraction.evidence.find(item => item.register === 'pc')?.line).toBe(4);
+    expect(batch.frames[0]).toMatchObject({ startLine: 1, endLine: 3 });
+  });
+  it('reports batch truncation instead of silently dropping later exception frames', () => {
+    const batch = extractHardFaultFrames('PC=1 LR=2\nPC=3 LR=4\nPC=5 LR=6', 2);
+    expect(batch).toMatchObject({ candidateCount: 3, truncated: true });
+    expect(batch.frames).toHaveLength(2);
   });
 });

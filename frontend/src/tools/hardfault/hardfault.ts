@@ -3,6 +3,8 @@ export interface FaultFinding { register: 'CFSR' | 'HFSR'; bit: number; code: st
 export interface HardFaultAnalysis { findings: FaultFinding[]; addresses: Array<{ kind: 'PC' | 'LR' | 'MMFAR' | 'BFAR'; value: number; sourceReady: boolean }>; summary: string; warnings: string[] }
 export type HardFaultRegisterName = keyof HardFaultInput;
 export interface ExtractedHardFaultLog { registers: Partial<Record<HardFaultRegisterName, number>>; evidence: Array<{ register: HardFaultRegisterName; value: number; line: number; text: string }>; missing: HardFaultRegisterName[]; unmatchedLines: number; warnings: string[]; confidence: 'high' | 'medium' | 'low' }
+export interface ExtractedHardFaultFrame { index: number; startLine: number; endLine: number; extraction: ExtractedHardFaultLog }
+export interface HardFaultFrameBatch { frames: ExtractedHardFaultFrame[]; truncated: boolean; candidateCount: number }
 
 const registerNames: HardFaultRegisterName[] = ['r0', 'r1', 'r2', 'r3', 'r12', 'lr', 'pc', 'xpsr', 'cfsr', 'hfsr', 'mmfar', 'bfar'];
 const requiredEvidence: HardFaultRegisterName[] = ['lr', 'pc', 'xpsr', 'cfsr', 'hfsr'];
@@ -31,6 +33,27 @@ export function extractHardFaultLog(source: string): ExtractedHardFaultLog {
   if (!evidence.length) throw new Error('未识别到 Cortex-M 寄存器；请粘贴包含 PC/LR/xPSR/CFSR 等名称和值的文本日志');
   const missing = registerNames.filter(name => registers[name] === undefined), coreCount = requiredEvidence.filter(name => registers[name] !== undefined).length;
   return { registers, evidence, missing, unmatchedLines, warnings, confidence: coreCount >= 4 && registers.pc !== undefined ? 'high' : registers.pc !== undefined && registers.lr !== undefined ? 'medium' : 'low' };
+}
+
+export function extractHardFaultFrames(source: string, maxFrames = 100): HardFaultFrameBatch {
+  if (source.length > 1024 * 1024) throw new Error('故障日志超过 1 MiB 上限');
+  if (!Number.isInteger(maxFrames) || maxFrames < 1 || maxFrames > 1000) throw new Error('最大异常帧数必须是 1 到 1000');
+  const lines = source.split(/\r?\n/), ranges: Array<{ start: number; end: number }> = [];
+  let start = 0, hasPc = false, hasRegister = false;
+  const close = (end: number) => { if (hasRegister) ranges.push({ start, end }); };
+  lines.forEach((line, index) => {
+    const lineHasPc = /\b(?:(?:stacked|fault)[_-])?pc\b\s*(?:=|:)?\s*(?:0x)?[0-9a-f]{1,8}\b/i.test(line);
+    const lineHasRegister = /\b(?:(?:(?:stacked|fault)[_-])?(?:r0|r1|r2|r3|r12|lr|pc|xpsr)|(?:scb(?:->|[._-]))?(?:cfsr|hfsr|mmfar|bfar))\b\s*(?:=|:)?\s*(?:0x)?[0-9a-f]{1,8}\b/i.test(line);
+    if (lineHasPc && hasPc) { close(index - 1); start = index; hasPc = false; hasRegister = false; }
+    hasPc ||= lineHasPc; hasRegister ||= lineHasRegister;
+  });
+  close(lines.length - 1);
+  if (!ranges.length) throw new Error('未识别到 Cortex-M 寄存器；请提供至少一组带寄存器名称和值的异常日志');
+  const frames = ranges.slice(0, maxFrames).map((range, index) => {
+    const extraction = extractHardFaultLog(lines.slice(range.start, range.end + 1).join('\n'));
+    return { index: index + 1, startLine: range.start + 1, endLine: range.end + 1, extraction: { ...extraction, evidence: extraction.evidence.map(item => ({ ...item, line: item.line + range.start })) } };
+  });
+  return { frames, truncated: ranges.length > maxFrames, candidateCount: ranges.length };
 }
 
 const cfsrRules: Array<[number, string, string, string]> = [

@@ -4,9 +4,10 @@ import { ClipboardPaste } from "lucide-react";
 import ToolResultRow from "../../features/toolbox/ToolResultRow";
 import {
   analyzeHardFault,
-  extractHardFaultLog,
+  extractHardFaultFrames,
   parseRegister,
 } from "./hardfault";
+import { downloadBrowserText } from "../../services/browserDownload";
 
 const defaults = {
   r0: "0",
@@ -26,10 +27,11 @@ export default function HardFaultTool() {
   const navigate = useNavigate();
   const [registers, setRegisters] = useState(defaults);
   const [log, setLog] = useState("");
-  const extracted = useMemo(() => {
+  const [selectedFrame, setSelectedFrame] = useState(0);
+  const batch = useMemo(() => {
     if (!log.trim()) return { value: null, error: "" };
     try {
-      return { value: extractHardFaultLog(log), error: "" };
+      return { value: extractHardFaultFrames(log), error: "" };
     } catch (error) {
       return {
         value: null,
@@ -37,6 +39,7 @@ export default function HardFaultTool() {
       };
     }
   }, [log]);
+  const extracted = batch.value?.frames[Math.min(selectedFrame, batch.value.frames.length - 1)]?.extraction ?? null;
   const result = useMemo(() => {
     try {
       return {
@@ -70,16 +73,22 @@ export default function HardFaultTool() {
   const update = (name: keyof typeof defaults, value: string) =>
     setRegisters((current) => ({ ...current, [name]: value }));
   const applyLog = () => {
-    if (!extracted.value) return;
+    if (!extracted) return;
     setRegisters((current) => ({
       ...current,
       ...Object.fromEntries(
-        Object.entries(extracted.value!.registers).map(([name, value]) => [
+        Object.entries(extracted.registers).map(([name, value]) => [
           name,
           value!.toString(16).padStart(8, "0").toUpperCase(),
         ]),
       ),
     }));
+  };
+  const exportFrames = () => {
+    if (!batch.value) return;
+    const cell = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const rows = batch.value.frames.map(frame => [frame.index, frame.startLine, frame.endLine, frame.extraction.registers.pc === undefined ? "" : `0x${frame.extraction.registers.pc.toString(16).padStart(8, "0").toUpperCase()}`, frame.extraction.registers.lr === undefined ? "" : `0x${frame.extraction.registers.lr.toString(16).padStart(8, "0").toUpperCase()}`, frame.extraction.registers.cfsr === undefined ? "" : `0x${frame.extraction.registers.cfsr.toString(16).padStart(8, "0").toUpperCase()}`, frame.extraction.registers.hfsr === undefined ? "" : `0x${frame.extraction.registers.hfsr.toString(16).padStart(8, "0").toUpperCase()}`, frame.extraction.confidence, frame.extraction.missing.join(";")].map(cell).join(","));
+    downloadBrowserText(`\uFEFFframe,startLine,endLine,pc,lr,cfsr,hfsr,confidence,missing\r\n${rows.join("\r\n")}`, `hardfault-frames-${Date.now()}.csv`, "text/csv;charset=utf-8");
   };
   return (
     <>
@@ -98,39 +107,40 @@ export default function HardFaultTool() {
         <textarea
           aria-label="HardFault 原始日志"
           value={log}
-          onChange={(event) => setLog(event.target.value)}
+          onChange={(event) => { setLog(event.target.value); setSelectedFrame(0); }}
           rows={5}
           className="field resize-y font-mono text-[11px]"
           placeholder={
             "粘贴 Keil / IAR / GDB / 串口日志，例如：\nR0=00000001 LR=FFFFFFF9 PC=08001234 xPSR=01000000\nCFSR=00008200 HFSR=40000000 BFAR=20010000"
           }
         />
-        {extracted.error && (
+        {batch.value && batch.value.frames.length > 1 && <div className="mt-2 flex flex-wrap items-center gap-2 rounded border border-blue-500/20 bg-blue-500/5 p-2 text-[10px] text-blue-200"><span>识别 {batch.value.candidateCount} 个异常帧</span><select aria-label="选择异常帧" value={selectedFrame} onChange={event => setSelectedFrame(Number(event.target.value))} className="field max-w-64">{batch.value.frames.map((frame, index) => <option key={frame.index} value={index}>异常帧 {frame.index} · 日志 {frame.startLine}–{frame.endLine} 行 · PC {frame.extraction.registers.pc === undefined ? "缺失" : `0x${frame.extraction.registers.pc.toString(16).padStart(8, "0").toUpperCase()}`}</option>)}</select><button onClick={exportFrames} className="rounded border border-blue-500/30 px-2 py-1">导出异常帧 CSV</button>{batch.value.truncated && <span className="text-yellow-300">达到 100 帧上限，后续帧未载入</span>}</div>}
+        {batch.error && (
           <p role="alert" className="mt-2 text-xs text-red-400">
-            {extracted.error}
+            {batch.error}
           </p>
         )}
-        {extracted.value && (
+        {extracted && (
           <div className="mt-2">
             <div className="flex flex-wrap items-center gap-3 text-[10px] text-gray-500">
-              <span>提取 {extracted.value.evidence.length} 项</span>
+              <span>提取 {extracted.evidence.length} 项</span>
               <span>
                 置信度{" "}
                 <b
                   className={
-                    extracted.value.confidence === "low"
+                    extracted.confidence === "low"
                       ? "text-yellow-400"
                       : "text-green-400"
                   }
                 >
-                  {extracted.value.confidence === "high"
+                  {extracted.confidence === "high"
                     ? "高"
-                    : extracted.value.confidence === "medium"
+                    : extracted.confidence === "medium"
                       ? "中"
                       : "低"}
                 </b>
               </span>
-              <span>未匹配文本行 {extracted.value.unmatchedLines}</span>
+              <span>未匹配文本行 {extracted.unmatchedLines}</span>
               <button
                 onClick={applyLog}
                 className="ml-auto rounded border border-purple-500/30 px-2 py-1 text-purple-300"
@@ -138,16 +148,16 @@ export default function HardFaultTool() {
                 应用到寄存器表单
               </button>
             </div>
-            {extracted.value.missing.length > 0 && (
+            {extracted.missing.length > 0 && (
               <p className="mt-2 text-[10px] text-yellow-400">
                 日志未提取：
-                {extracted.value.missing
+                {extracted.missing
                   .map((item) => item.toUpperCase())
                   .join("、")}
                 ；应用时保留表单现值，请人工核对，系统不会猜测。
               </p>
             )}
-            {extracted.value.warnings.map((item) => (
+            {extracted.warnings.map((item) => (
               <p key={item} className="mt-1 text-[10px] text-yellow-400">
                 {item}
               </p>
@@ -163,7 +173,7 @@ export default function HardFaultTool() {
                   </tr>
                 </thead>
                 <tbody>
-                  {extracted.value.evidence.map((item, index) => (
+                  {extracted.evidence.map((item, index) => (
                     <tr
                       key={`${item.register}-${item.line}-${index}`}
                       className="border-t border-[#30363d]/60"
