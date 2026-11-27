@@ -1,6 +1,7 @@
 import { parseHexBytes } from '../../utils/embeddedTools';
 
-export interface DbcSignal { name: string; startBit: number; length: number; littleEndian: boolean; signed: boolean; factor: number; offset: number; minimum: number; maximum: number; unit: string; receivers: string[]; values: Record<string, string>; multiplex?: { role: 'multiplexor' } | { role: 'multiplexed'; value: number } }
+export interface DbcMultiplexRange { minimum: number; maximum: number }
+export interface DbcSignal { name: string; startBit: number; length: number; littleEndian: boolean; signed: boolean; factor: number; offset: number; minimum: number; maximum: number; unit: string; receivers: string[]; values: Record<string, string>; multiplex?: { role: 'multiplexor' } | { role: 'multiplexed'; value?: number; selector?: string; ranges?: DbcMultiplexRange[] } }
 export interface DbcMessage { id: number; rawId: number; extended: boolean; name: string; dlc: number; transmitter: string; signals: DbcSignal[] }
 export interface DbcDatabase { messages: DbcMessage[]; signalCount: number; warnings: string[] }
 export interface DecodedSignal { signal: DbcSignal; raw: number; value: number; text?: string; inRange: boolean }
@@ -13,6 +14,7 @@ export function parseDbc(source: string): DbcDatabase {
   if (source.length > 10 * 1024 * 1024) throw new Error('DBC 文件超过 10 MiB 浏览器解析上限');
   const messages: DbcMessage[] = [], warnings: string[] = []; let current: DbcMessage | null = null;
   const values: Array<{ id: number; signal: string; entries: Record<string, string> }> = [];
+  const multiplexRanges: Array<{ line: number; id: number; signal: string; selector: string; ranges: DbcMultiplexRange[] }> = [];
   for (const [index, rawLine] of source.split(/\r?\n/).entries()) {
     const line = rawLine.trim(); if (!line) continue;
     const message = line.match(/^BO_\s+(\d+)\s+([^:]+):\s+(\d+)\s+(\S+)/);
@@ -21,8 +23,34 @@ export function parseDbc(source: string): DbcDatabase {
     if (signal && current) { const length = Number(signal[4]), marker = signal[2]; if (length < 1 || length > 53) { warnings.push(`第 ${index + 1} 行信号 ${signal[1]} 位宽超出 1–53，已跳过`); continue; } current.signals.push({ name: signal[1], startBit: Number(signal[3]), length, littleEndian: signal[5] === '1', signed: signal[6] === '-', factor: Number(signal[7]), offset: Number(signal[8]), minimum: Number(signal[9]), maximum: Number(signal[10]), unit: signal[11], receivers: signal[12].split(',').map(item => item.trim()).filter(Boolean), values: {}, ...(marker === 'M' ? { multiplex: { role: 'multiplexor' as const } } : marker?.startsWith('m') ? { multiplex: { role: 'multiplexed' as const, value: Number(marker.slice(1)) } } : {}) }); continue; }
     const enumeration = line.match(/^VAL_\s+(\d+)\s+(\w+)\s+(.+);$/);
     if (enumeration) { const entries: Record<string, string> = {}; for (const entry of enumeration[3].matchAll(/(-?\d+)\s+"([^"]*)"/g)) entries[entry[1]] = entry[2]; values.push({ id: Number(enumeration[1]), signal: enumeration[2], entries }); }
+    const rangeDeclaration = line.match(/^SG_MUL_VAL_\s+(\d+)\s+(\w+)\s+(\w+)\s+(.+);$/);
+    if (rangeDeclaration) {
+      const ranges: DbcMultiplexRange[] = []; let invalid = false;
+      for (const token of rangeDeclaration[4].split(',')) {
+        const match = token.trim().match(/^(-?\d+)(?:\s*-\s*(-?\d+))?$/);
+        if (!match) { invalid = true; break; }
+        const minimum = Number(match[1]), maximum = match[2] === undefined ? minimum : Number(match[2]);
+        if (!Number.isSafeInteger(minimum) || !Number.isSafeInteger(maximum) || minimum > maximum) { invalid = true; break; }
+        ranges.push({ minimum, maximum });
+      }
+      if (invalid || !ranges.length) warnings.push(`第 ${index + 1} 行 SG_MUL_VAL_ 区间无效，已忽略`);
+      else multiplexRanges.push({ line: index + 1, id: Number(rangeDeclaration[1]), signal: rangeDeclaration[2], selector: rangeDeclaration[3], ranges });
+    }
   }
   for (const item of values) { const message = messages.find(candidate => candidate.rawId === item.id || candidate.id === item.id), signal = message?.signals.find(candidate => candidate.name === item.signal); if (signal) signal.values = item.entries; else warnings.push(`枚举 ${item.id}.${item.signal} 未找到对应信号`); }
+  for (const declaration of multiplexRanges) {
+    const message = messages.find((candidate) => candidate.rawId === declaration.id || candidate.id === declaration.id);
+    const signal = message?.signals.find((candidate) => candidate.name === declaration.signal);
+    const selector = message?.signals.find((candidate) => candidate.name === declaration.selector);
+    if (!message || !signal) { warnings.push(`第 ${declaration.line} 行 SG_MUL_VAL_ 未找到消息或信号 ${declaration.id}.${declaration.signal}`); continue; }
+    if (!selector || selector.multiplex?.role !== 'multiplexor') { warnings.push(`第 ${declaration.line} 行 selector ${declaration.selector} 不是消息 ${message.name} 的 multiplexor`); continue; }
+    const maximum = 2 ** selector.length - 1;
+    if (declaration.ranges.some((range) => range.minimum < 0 || range.maximum > maximum)) { warnings.push(`第 ${declaration.line} 行复用区间超出 selector ${declaration.selector} 的 0–${maximum} 范围`); continue; }
+    if (signal.multiplex?.role === 'multiplexor') { warnings.push(`第 ${declaration.line} 行不能把 multiplexor ${signal.name} 同时定义为分支信号`); continue; }
+    if (signal.multiplex?.role === 'multiplexed' && signal.multiplex.selector && signal.multiplex.selector !== selector.name) { warnings.push(`第 ${declaration.line} 行信号 ${signal.name} 引用了不同 selector，已忽略`); continue; }
+    const existing = signal.multiplex?.role === 'multiplexed' ? signal.multiplex.ranges ?? [] : [];
+    signal.multiplex = { role: 'multiplexed', value: signal.multiplex?.role === 'multiplexed' ? signal.multiplex.value : undefined, selector: selector.name, ranges: [...existing, ...declaration.ranges] };
+  }
   for (const message of messages) { const selectors = message.signals.filter(signal => signal.multiplex?.role === 'multiplexor'), multiplexed = message.signals.filter(signal => signal.multiplex?.role === 'multiplexed'); if (selectors.length > 1) warnings.push(`消息 ${message.name} 定义了 ${selectors.length} 个 multiplexor，解码将拒绝该消息`); if (multiplexed.length && !selectors.length) warnings.push(`消息 ${message.name} 包含 ${multiplexed.length} 个复用信号但没有 multiplexor，解码将拒绝该消息`); }
   if (!messages.length) throw new Error('未在 DBC 中找到有效 BO_ 消息定义');
   return { messages, signalCount: messages.reduce((sum, item) => sum + item.signals.length, 0), warnings };
@@ -42,7 +70,16 @@ export function decodeDbcMessage(message: DbcMessage, dataValue: string) {
   if (multiplexed.length && !selectors.length) throw new Error(`消息 ${message.name} 的复用信号缺少 multiplexor`);
   const selectorRaw = selectors[0] ? extractRaw(data, selectors[0]) : undefined, inactiveSignals: string[] = [];
   const signals: DecodedSignal[] = [];
-  for (const signal of message.signals) { if (signal.multiplex?.role === 'multiplexed' && signal.multiplex.value !== selectorRaw) { inactiveSignals.push(signal.name); continue; } const raw = signal === selectors[0] ? selectorRaw! : extractRaw(data, signal), value = raw * signal.factor + signal.offset; signals.push({ signal, raw, value, text: signal.values[String(raw)], inRange: value >= signal.minimum && value <= signal.maximum }); }
+  for (const signal of message.signals) {
+    if (signal.multiplex?.role === 'multiplexed') {
+      const active = signal.multiplex.ranges?.length
+        ? signal.multiplex.ranges.some((range) => selectorRaw !== undefined && selectorRaw >= range.minimum && selectorRaw <= range.maximum)
+        : signal.multiplex.value === selectorRaw;
+      if (!active) { inactiveSignals.push(signal.name); continue; }
+    }
+    const raw = signal === selectors[0] ? selectorRaw! : extractRaw(data, signal), value = raw * signal.factor + signal.offset;
+    signals.push({ signal, raw, value, text: signal.values[String(raw)], inRange: value >= signal.minimum && value <= signal.maximum });
+  }
   return { message, data, signals, multiplexor: selectors[0] ? { signal: selectors[0], raw: selectorRaw! } : null, inactiveSignals };
 }
 export function findDbcMessage(database: DbcDatabase, id: number, extended?: boolean) { return database.messages.find(item => item.id === id && (extended === undefined || item.extended === extended)) ?? null; }

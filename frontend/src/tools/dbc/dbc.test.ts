@@ -33,6 +33,27 @@ describe('CAN DBC tool domain', () => {
     const duplicate = parseDbc('BO_ 1 Bad: 1 ECU\n SG_ A M : 0|4@1+ (1,0) [0|15] "" ECU\n SG_ B M : 4|4@1+ (1,0) [0|15] "" ECU');
     expect(() => decodeDbcMessage(duplicate.messages[0], '11')).toThrow('多个 multiplexor');
   });
+  it('decodes SG_MUL_VAL_ single values and closed selector ranges', () => {
+    const database = parseDbc(`BO_ 600 ExtendedMux: 2 ECU
+ SG_ Mode M : 0|4@1+ (1,0) [0|15] "" ECU
+ SG_ Legacy m1 : 8|8@1+ (1,0) [0|255] "" ECU
+ SG_ RangeValue : 8|8@1+ (1,0) [0|255] "" ECU
+SG_MUL_VAL_ 600 RangeValue Mode 2-4, 7;`);
+    const range = database.messages[0].signals.find(signal => signal.name === 'RangeValue')!;
+    expect(range.multiplex).toEqual({ role: 'multiplexed', value: undefined, selector: 'Mode', ranges: [{ minimum: 2, maximum: 4 }, { minimum: 7, maximum: 7 }] });
+    expect(decodeDbcMessage(database.messages[0], '03 2A').signals.map(item => item.signal.name)).toEqual(['Mode', 'RangeValue']);
+    expect(decodeDbcMessage(database.messages[0], '01 2A').signals.map(item => item.signal.name)).toEqual(['Mode', 'Legacy']);
+    expect(decodeDbcMessage(database.messages[0], '07 2A').signals.map(item => item.signal.name)).toEqual(['Mode', 'RangeValue']);
+  });
+  it('warns and safely ignores invalid SG_MUL_VAL_ evidence', () => {
+    const database = parseDbc(`BO_ 601 BadRange: 1 ECU
+ SG_ Mode M : 0|2@1+ (1,0) [0|3] "" ECU
+ SG_ Value : 2|2@1+ (1,0) [0|3] "" ECU
+SG_MUL_VAL_ 601 Value Mode 2-5;
+SG_MUL_VAL_ 601 Missing Mode 1;`);
+    expect(database.warnings).toEqual(expect.arrayContaining([expect.stringContaining('超出 selector'), expect.stringContaining('未找到消息或信号')]));
+    expect(database.messages[0].signals.find(signal => signal.name === 'Value')?.multiplex).toBeUndefined();
+  });
   it('rejects invalid databases and frame lengths', () => { expect(() => parseDbc('VERSION "1"')).toThrow('BO_'); expect(() => decodeDbcMessage(parseDbc(sample).messages[0], '00')).toThrow('需要 8 字节'); });
   it('parses candump hash, bracket, and CSV logs while isolating bad rows', () => {
     const result = parseCanLog(`(1710000000.125) can0 100#E803FF0000000000

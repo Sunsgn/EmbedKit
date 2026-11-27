@@ -15,6 +15,12 @@ const idText = (id: number, extended: boolean) =>
     .toString(16)
     .toUpperCase()
     .padStart(extended ? 8 : 3, "0")}`;
+const multiplexLabel = (signal: { multiplex?: { role: 'multiplexor' } | { role: 'multiplexed'; value?: number; ranges?: Array<{ minimum: number; maximum: number }> } }) => {
+  if (signal.multiplex?.role === 'multiplexor') return 'multiplexor';
+  if (signal.multiplex?.role !== 'multiplexed') return 'always';
+  if (signal.multiplex.ranges?.length) return `active:${signal.multiplex.ranges.map(range => range.minimum === range.maximum ? range.minimum : `${range.minimum}-${range.maximum}`).join(',')}`;
+  return `active:m${signal.multiplex.value}`;
+};
 function exportCsv(result: ReturnType<typeof decodeDbcMessage>) {
   const content = [
     "Signal,Raw,Value,Unit,Enum,InRange,MultiplexStatus",
@@ -26,7 +32,7 @@ function exportCsv(result: ReturnType<typeof decodeDbcMessage>) {
         item.signal.unit,
         item.text ?? "",
         item.inRange,
-        item.signal.multiplex?.role === 'multiplexor' ? 'multiplexor' : item.signal.multiplex?.role === 'multiplexed' ? `active:m${item.signal.multiplex.value}` : 'always',
+        multiplexLabel(item.signal),
       ]
         .map((value) => `"${String(value).replaceAll('"', '""')}"`)
         .join(","),
