@@ -6,6 +6,22 @@ describe('CMSIS-SVD tool domain', () => {
   it('parses addresses, fields, masks and register arrays', () => { const result = parseSvd(sample); expect(result).toMatchObject({ name: 'DemoMCU', registerCount: 3, fieldCount: 2 }); expect(result.peripherals[0].registers.map(item => [item.name, item.address])).toEqual([['MODER', 0x40020000], ['AFRL', 0x40020020], ['AFRH', 0x40020024]]); expect(result.peripherals[0].registers[0].fields.map(item => item.mask)).toEqual([3, 12]); });
   it('searches peripheral, register, description and field text', () => { const result = parseSvd(sample); expect(searchSvd(result, 'mode').map(item => item.name)).toEqual(['MODER']); expect(searchSvd(result, 'GPIOA')).toHaveLength(3); });
   it('isolates invalid registers and reports warnings', () => { const result = parseSvd(sample.replace('<addressOffset>0x00</addressOffset>', '<addressOffset>bad</addressOffset>')); expect(result.registerCount).toBe(2); expect(result.warnings[0]).toContain('MODER'); });
+  it('resolves derived peripherals, rebases inherited registers, and applies register overrides', () => {
+    const result = parseSvd(`<device><name>D</name><peripherals>
+      <peripheral><name>TIMER0</name><baseAddress>0x40000000</baseAddress><access>read-write</access><registers><register><name>CTRL</name><addressOffset>0</addressOffset><size>32</size><resetValue>1</resetValue><fields><field><name>EN</name><bitOffset>0</bitOffset><bitWidth>1</bitWidth></field></fields></register></registers></peripheral>
+      <peripheral derivedFrom="TIMER0"><name>TIMER1</name><baseAddress>0x40001000</baseAddress></peripheral>
+      <peripheral derivedFrom="TIMER0"><name>TIMER2</name><baseAddress>0x40002000</baseAddress><registers><register derivedFrom="CTRL"><name>CONTROL</name><addressOffset>4</addressOffset><access>read-only</access><fields><field derivedFrom="EN"><name>ENABLE</name></field></fields></register></registers></peripheral>
+    </peripherals></device>`);
+    expect(result).toMatchObject({ registerCount: 4, fieldCount: 4, warnings: [] });
+    expect(result.peripherals[1]).toMatchObject({ name: 'TIMER1', derivedFrom: 'TIMER0', registers: [{ id: 'TIMER1.CTRL', address: 0x40001000, resetValue: 1 }] });
+    expect(result.peripherals[2].registers.find(item => item.name === 'CONTROL')).toMatchObject({ address: 0x40002004, access: 'read-only', derivedFrom: 'CTRL', fields: [{ name: 'ENABLE', bitOffset: 0, bitWidth: 1 }] });
+  });
+  it('isolates unresolved and cyclic derivedFrom declarations', () => {
+    const result = parseSvd(`<device><name>D</name><peripherals><peripheral derivedFrom="MISSING"><name>A</name><baseAddress>0</baseAddress></peripheral><peripheral derivedFrom="C"><name>B</name><baseAddress>0x10</baseAddress></peripheral><peripheral derivedFrom="B"><name>C</name><baseAddress>0x20</baseAddress></peripheral></peripherals></device>`);
+    expect(result.peripherals.find(item => item.name === 'A')).toMatchObject({ registers: [] });
+    expect(result.warnings.some(item => item.includes('MISSING 未解析'))).toBe(true);
+    expect(result.warnings.some(item => item.includes('循环引用'))).toBe(true);
+  });
   it('rejects malformed and non-SVD XML', () => { expect(() => parseSvd('<device>')).toThrow('XML'); expect(() => parseSvd('<root/>')).toThrow('device'); });
 });
 

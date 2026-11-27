@@ -1,6 +1,6 @@
 export interface SvdField { name: string; description: string; bitOffset: number; bitWidth: number; mask: number }
-export interface SvdRegister { id: string; peripheral: string; name: string; description: string; address: number; offset: number; size: number; access: string; resetValue?: number; fields: SvdField[] }
-export interface SvdPeripheral { name: string; description: string; baseAddress: number; registers: SvdRegister[] }
+export interface SvdRegister { id: string; peripheral: string; name: string; description: string; address: number; offset: number; size: number; access: string; resetValue?: number; fields: SvdField[]; derivedFrom?: string }
+export interface SvdPeripheral { name: string; description: string; baseAddress: number; registers: SvdRegister[]; derivedFrom?: string }
 export interface SvdDevice { name: string; description: string; peripherals: SvdPeripheral[]; registerCount: number; fieldCount: number; warnings: string[] }
 export interface SvdAddressLookup { requestedAddress: number; match: 'register' | 'peripheral' | 'unresolved'; confidence: 'high' | 'medium' | 'none'; peripheral: SvdPeripheral | null; register: SvdRegister | null; offset: number | null; note: string }
 export interface SvdDumpDiagnostic { line: number; message: string; text: string }
@@ -18,29 +18,80 @@ function fieldBits(field: Element) {
 }
 function expandIndices(register: Element) { const dim = numberValue(text(register, 'dim'), 1); if (dim > 4096) throw new Error(`寄存器 ${text(register, 'name')} 数组维度超过 4096`); const raw = text(register, 'dimIndex'); if (!raw) return Array.from({ length: dim }, (_, index) => String(index)); const range = raw.match(/^(\d+)-(\d+)$/); if (range) return Array.from({ length: Number(range[2]) - Number(range[1]) + 1 }, (_, index) => String(Number(range[1]) + index)); return raw.split(',').map(item => item.trim()).filter(Boolean); }
 
+const cloneFields = (fields: SvdField[]) => fields.map(field => ({ ...field }));
+function parseFields(register: Element, size: number, fallback: SvdField[], warnings: string[], evidenceName: string) {
+  const elements = [...register.querySelectorAll(':scope > fields > field')];
+  if (!elements.length) return cloneFields(fallback);
+  const fields: SvdField[] = [];
+  for (const item of elements) {
+    const name = text(item, 'name'), reference = item.getAttribute('derivedFrom')?.trim(), inherited = reference ? fallback.find(field => field.name === reference.split('.').at(-1)) : fallback.find(field => field.name === name);
+    try {
+      const hasBits = Boolean(text(item, 'bitOffset') || text(item, 'lsb') || text(item, 'bitRange'));
+      const bits = hasBits ? fieldBits(item) : inherited ? { bitOffset: inherited.bitOffset, bitWidth: inherited.bitWidth } : fieldBits(item);
+      if (!name) throw new Error('字段缺少名称');
+      if (reference && !inherited) throw new Error(`derivedFrom ${reference} 未解析`);
+      if (bits.bitWidth < 1 || bits.bitOffset + bits.bitWidth > size) throw new Error(`字段 ${name} 超出寄存器位宽`);
+      const mask = bits.bitWidth >= 32 ? 0xffffffff : (((2 ** bits.bitWidth - 1) * 2 ** bits.bitOffset) >>> 0);
+      fields.push({ name, description: text(item, 'description') || inherited?.description || '', ...bits, mask });
+    } catch (error) { warnings.push(`${evidenceName}.${name || '未命名字段'}: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+  return fields;
+}
+
 export function parseSvd(source: string): SvdDevice {
   if (source.length > 10 * 1024 * 1024) throw new Error('SVD 文件超过 10 MiB 浏览器解析上限');
   const document = new DOMParser().parseFromString(source, 'application/xml');
   if (document.querySelector('parsererror')) throw new Error('SVD XML 格式错误');
   const device = document.querySelector('device'); if (!device) throw new Error('未找到 CMSIS-SVD device 根节点');
-  const warnings: string[] = [], peripherals: SvdPeripheral[] = [];
-  for (const peripheral of device.querySelectorAll(':scope > peripherals > peripheral')) {
-    const name = text(peripheral, 'name'); if (!name) { warnings.push('跳过未命名外设'); continue; }
-    let baseAddress: number; try { baseAddress = numberValue(text(peripheral, 'baseAddress')); } catch { warnings.push(`${name}: baseAddress 无效，已跳过`); continue; }
-    const registers: SvdRegister[] = [];
-    for (const register of peripheral.querySelectorAll(':scope > registers > register')) {
-      const registerName = text(register, 'name'); if (!registerName) { warnings.push(`${name}: 跳过未命名寄存器`); continue; }
+  const warnings: string[] = [], peripherals: SvdPeripheral[] = [], elements = [...device.querySelectorAll(':scope > peripherals > peripheral')];
+  const byName = new Map(elements.map(element => [text(element, 'name'), element]).filter(([name]) => Boolean(name)) as Array<[string, Element]>), resolved = new Map<string, SvdPeripheral>(), resolving = new Set<string>();
+  const resolvePeripheral = (name: string): SvdPeripheral | null => {
+    if (resolved.has(name)) return resolved.get(name)!;
+    const peripheral = byName.get(name); if (!peripheral) return null;
+    if (resolving.has(name)) { warnings.push(`${name}: derivedFrom 存在循环引用，已跳过`); return null; }
+    resolving.add(name);
+    const reference = peripheral.getAttribute('derivedFrom')?.trim(), inherited = reference ? resolvePeripheral(reference) : null;
+    if (reference && !inherited) { warnings.push(`${name}: derivedFrom ${reference} 未解析，已按本地声明降级`); }
+    let baseAddress: number;
+    try { baseAddress = text(peripheral, 'baseAddress') ? numberValue(text(peripheral, 'baseAddress')) : inherited?.baseAddress ?? numberValue(''); }
+    catch { warnings.push(`${name}: baseAddress 无效，已跳过`); resolving.delete(name); return null; }
+    const registers = new Map<string, SvdRegister>();
+    for (const register of inherited?.registers ?? []) registers.set(register.name, { ...register, id: `${name}.${register.name}`, peripheral: name, address: baseAddress + register.offset, fields: cloneFields(register.fields) });
+    const registerElements = [...peripheral.querySelectorAll(':scope > registers > register')];
+    const localByName = new Map(registerElements.map(element => [text(element, 'name'), element]));
+    const registerResolving = new Set<string>();
+    const parseRegister = (register: Element): SvdRegister[] => {
+      const registerName = text(register, 'name'); if (!registerName) { warnings.push(`${name}: 跳过未命名寄存器`); return []; }
+      if (registerResolving.has(registerName)) { warnings.push(`${name}.${registerName}: derivedFrom 存在循环引用`); return []; }
+      registerResolving.add(registerName);
       try {
-        const offset = numberValue(text(register, 'addressOffset')), size = numberValue(text(register, 'size'), numberValue(text(peripheral, 'size'), 32));
-        const indices = expandIndices(register), increment = numberValue(text(register, 'dimIncrement'), 0);
+        const registerReference = register.getAttribute('derivedFrom')?.trim();
+        let fallback: SvdRegister | undefined;
+        if (registerReference) {
+          const parts = registerReference.split('.');
+          if (parts.length > 1) fallback = resolvePeripheral(parts[0])?.registers.find(item => item.name === parts.at(-1));
+          else fallback = registers.get(registerReference) ?? (localByName.get(registerReference) && parseRegister(localByName.get(registerReference)!)[0]);
+          if (!fallback) throw new Error(`derivedFrom ${registerReference} 未解析`);
+        } else fallback = registers.get(registerName);
+        const offset = text(register, 'addressOffset') ? numberValue(text(register, 'addressOffset')) : fallback?.offset ?? numberValue('');
+        const peripheralSize = text(peripheral, 'size') ? numberValue(text(peripheral, 'size')) : undefined;
+        const size = text(register, 'size') ? numberValue(text(register, 'size')) : fallback?.size ?? peripheralSize ?? 32;
+        const indices = expandIndices(register), increment = text(register, 'dimIncrement') ? numberValue(text(register, 'dimIncrement')) : 0;
         if (indices.length !== numberValue(text(register, 'dim'), 1)) throw new Error('dimIndex 数量与 dim 不一致');
-        const fields: SvdField[] = [];
-        for (const item of register.querySelectorAll(':scope > fields > field')) { const bits = fieldBits(item); if (bits.bitWidth < 1 || bits.bitOffset + bits.bitWidth > size) throw new Error(`字段 ${text(item, 'name')} 超出寄存器位宽`); const mask = bits.bitWidth >= 32 ? 0xffffffff : (((2 ** bits.bitWidth - 1) * 2 ** bits.bitOffset) >>> 0); fields.push({ name: text(item, 'name'), description: text(item, 'description'), ...bits, mask }); }
-        for (const [arrayIndex, index] of indices.entries()) { const expandedName = registerName.includes('%s') ? registerName.replace('%s', index) : indices.length > 1 ? `${registerName}${index}` : registerName, expandedOffset = offset + arrayIndex * increment; registers.push({ id: `${name}.${expandedName}`, peripheral: name, name: expandedName, description: text(register, 'description'), address: baseAddress + expandedOffset, offset: expandedOffset, size, access: accessValue(register, peripheral), resetValue: text(register, 'resetValue') ? numberValue(text(register, 'resetValue')) : undefined, fields }); }
-      } catch (error) { warnings.push(`${name}.${registerName}: ${error instanceof Error ? error.message : String(error)}`); }
-    }
-    peripherals.push({ name, description: text(peripheral, 'description'), baseAddress, registers });
-  }
+        const fields = parseFields(register, size, fallback?.fields ?? [], warnings, `${name}.${registerName}`), output: SvdRegister[] = [];
+        for (const [arrayIndex, index] of indices.entries()) {
+          const expandedName = registerName.includes('%s') ? registerName.replace('%s', index) : indices.length > 1 ? `${registerName}${index}` : registerName, expandedOffset = offset + arrayIndex * increment;
+          output.push({ id: `${name}.${expandedName}`, peripheral: name, name: expandedName, description: text(register, 'description') || fallback?.description || '', address: baseAddress + expandedOffset, offset: expandedOffset, size, access: text(register, 'access') || fallback?.access || accessValue(register, peripheral), resetValue: text(register, 'resetValue') ? numberValue(text(register, 'resetValue')) : fallback?.resetValue, fields: cloneFields(fields), derivedFrom: registerReference });
+        }
+        return output;
+      } catch (error) { warnings.push(`${name}.${registerName}: ${error instanceof Error ? error.message : String(error)}`); return []; }
+      finally { registerResolving.delete(registerName); }
+    };
+    for (const registerElement of registerElements) for (const register of parseRegister(registerElement)) registers.set(register.name, register);
+    const value = { name, description: text(peripheral, 'description') || inherited?.description || '', baseAddress, registers: [...registers.values()], derivedFrom: reference };
+    resolved.set(name, value); resolving.delete(name); return value;
+  };
+  for (const element of elements) { const name = text(element, 'name'); if (!name) warnings.push('跳过未命名外设'); else { const peripheral = resolvePeripheral(name); if (peripheral) peripherals.push(peripheral); } }
   const registerCount = peripherals.reduce((sum, item) => sum + item.registers.length, 0), fieldCount = peripherals.reduce((sum, item) => sum + item.registers.reduce((total, register) => total + register.fields.length, 0), 0);
   return { name: text(device, 'name') || '未命名设备', description: text(device, 'description'), peripherals, registerCount, fieldCount, warnings };
 }
