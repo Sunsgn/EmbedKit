@@ -143,6 +143,15 @@ test('rejects invalid artifact evidence and unknown hazard classes', async () =>
     () => service.beginTask({ task: 'Review hardware', platform: 'bare-metal', hardware: { hazardAssessment: { userDeclaredClasses: ['imaginary-hazard'] } } }),
     error => error instanceof ConstraintServiceError && error.code === 'invalid-request',
   );
+  const artifact = { id: 'same', type: 'pcb', format: 'x', sha256: 'ab'.repeat(32), byteLength: 1, capturedAt: '2026-11-27T00:00:00.000Z', source: 'eda-export', parseStatus: 'parsed' };
+  assert.throws(
+    () => service.beginTask({ task: 'Review PCB', artifacts: [artifact, artifact] }),
+    error => error instanceof ConstraintServiceError && error.code === 'invalid-request',
+  );
+  assert.throws(
+    () => service.beginTask({ task: 'Review PCB', unexpected: 'not allowed' }),
+    error => error instanceof ConstraintServiceError && error.code === 'invalid-request',
+  );
 });
 
 test('returns rule details once and deduplicates unchanged details', async () => {

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalJson, sha256 } from '../compiler/index.mjs';
+import { validate } from '../validation/schema-validator.mjs';
 
 const BUDGET_PROFILES = new Set(['economy', 'standard', 'extended']);
 const COVERAGE = new Set(['complete', 'conditional', 'conflict', 'insufficient', 'invalid']);
@@ -66,6 +67,12 @@ function boundedStrings(value, name, maxItems = 50, maxLength = 500) {
 
 function normalizeTask(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConstraintServiceError('invalid-request', 'Task request must be an object');
+  let requestBytes;
+  try { requestBytes = Buffer.byteLength(JSON.stringify(value)); }
+  catch { throw new ConstraintServiceError('invalid-request', 'Task request must be JSON serializable'); }
+  if (requestBytes > 131_072) throw new ConstraintServiceError('invalid-request', 'Task request exceeds 131072 bytes');
+  const contract = validate('task-request.schema.json', value);
+  if (!contract.valid) throw new ConstraintServiceError('invalid-request', 'Task request does not match the versioned contract', { errors: contract.errors });
   if (typeof value.task !== 'string' || !value.task.trim() || value.task.length > 20_000) throw new ConstraintServiceError('invalid-request', 'task is required and must not exceed 20000 characters');
   const budgetProfile = value.budgetProfile || 'standard';
   if (!BUDGET_PROFILES.has(budgetProfile)) throw new ConstraintServiceError('invalid-request', 'Unknown budget profile');
@@ -78,6 +85,7 @@ function normalizeTask(value) {
     if (!ARTIFACT_TYPES.has(artifact.type) || !ARTIFACT_SOURCES.has(artifact.source) || !/^[a-fA-F0-9]{64}$/.test(artifact.sha256 || '') || !Number.isSafeInteger(artifact.byteLength) || artifact.byteLength < 0 || !PARSE_STATUSES.has(artifact.parseStatus) || typeof artifact.capturedAt !== 'string' || !Number.isFinite(Date.parse(artifact.capturedAt))) throw new ConstraintServiceError('invalid-request', `artifacts[${index}] has invalid evidence metadata`);
     return { ...artifact, limitations: boundedStrings(artifact.limitations || [], `artifacts[${index}].limitations`), unknowns: boundedStrings(artifact.unknowns || [], `artifacts[${index}].unknowns`) };
   });
+  if (new Set(artifacts.map(artifact => artifact.id)).size !== artifacts.length) throw new ConstraintServiceError('invalid-request', 'artifact ids must be unique');
   const detectedDisciplines = new Set();
   const lowered = value.task.toLowerCase();
   for (const [discipline, signals] of Object.entries(DISCIPLINE_SIGNALS)) if (signals.some(signal => lowered.includes(signal))) detectedDisciplines.add(discipline);
@@ -132,6 +140,12 @@ function workflowDecision(routed, hazardAssessment) {
     return { constraintWorkflowStatus: 'blocked', requiredGate: { type: 'task-clarification', reasonCodes: ['constraint-coverage-conditional'] }, knowledgeAccess: 'allowed' };
   }
   return { constraintWorkflowStatus: 'plan-required', requiredGate: { type: 'plan-review', reasonCodes: [] }, knowledgeAccess: 'allowed' };
+}
+
+function assertTaskResponse(value) {
+  const contract = validate('task-route-response.schema.json', value);
+  if (!contract.valid) throw new ConstraintServiceError('invalid-package', 'Task route response violates its versioned contract', { errors: contract.errors });
+  return value;
 }
 
 export function createConstraintService({
@@ -290,11 +304,11 @@ export function createConstraintService({
       const blockedBytes = blocked.byteLength;
       if (blockedBytes > budget.maxErrorBytes) throw new ConstraintServiceError('invalid-package', 'Budget error response exceeds maxErrorBytes');
       sessions.set(id, { id, task, state: 'blocked', selected: new Set(routed.ordered), delivered: new Map(), bytesDelivered: blockedBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
-      return blocked;
+      return assertTaskResponse(blocked);
     }
     const delivered = new Map(selectedCards.map(card => [card.ruleId, sha256(canonicalJson(card))]));
     sessions.set(id, { id, task, state: decision.constraintWorkflowStatus, knowledgeAccess: decision.knowledgeAccess, selected: new Set(routed.ordered), delivered, bytesDelivered: responseBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
-    return response;
+    return assertTaskResponse(response);
   }
 
   function getRuleDetails(input) {

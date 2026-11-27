@@ -9,6 +9,7 @@ import {
   ConstraintCompileError,
   inventoryDirectory,
 } from '../compiler/index.mjs';
+import { bundledSchema, validate } from '../validation/schema-validator.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtureSource = resolve(here, 'fixtures/source');
@@ -133,4 +134,18 @@ test('all published JSON schemas parse and declare draft 2020-12', async () => {
     assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
     assert.equal(schema.type, 'object');
   }
+});
+
+test('executes task request schemas and publishes a self-contained MCP input contract', () => {
+  const valid = validate('task-request.schema.json', {
+    task: 'Review PCB evidence',
+    requestedDisciplines: ['pcb'],
+    artifacts: [{ id: 'pcb-1', type: 'pcb', format: 'generic', sha256: 'ab'.repeat(32), byteLength: 1, capturedAt: '2026-11-27T00:00:00.000Z', source: 'eda-export', parseStatus: 'parsed' }],
+  });
+  assert.equal(valid.valid, true);
+  const invalid = validate('task-request.schema.json', { task: 'x', unexpected: true });
+  assert.equal(invalid.valid, false);
+  const published = JSON.stringify(bundledSchema('task-request.schema.json'));
+  assert.equal(published.includes('"$ref":"https://embedkit.local/schemas/artifact-evidence.schema.json'), false);
+  assert.equal(published.includes('"$ref":"https://embedkit.local/schemas/hardware-hazard-assessment.schema.json'), false);
 });

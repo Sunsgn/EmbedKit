@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/artifact-evidence.schema.json",
+  "title": "ArtifactEvidence",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "format", "sha256", "byteLength", "capturedAt", "source", "parseStatus"],
+  "properties": {
+    "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "type": { "enum": ["schematic", "pcb", "netlist", "bom", "erc-report", "drc-report", "simulation-report", "measurement-log", "firmware-pin-config"] },
+    "format": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "revision": { "type": "string", "maxLength": 200 },
+    "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+    "byteLength": { "type": "integer", "minimum": 0 },
+    "capturedAt": { "type": "string", "format": "date-time" },
+    "source": { "enum": ["user-file", "eda-export", "measurement", "imported"] },
+    "parseStatus": { "enum": ["parsed", "partial", "unsupported", "invalid"] },
+    "limitations": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 500 } },
+    "unknowns": { "type": "array", "maxItems": 50, "items": { "type": "string", "maxLength": 500 } }
+  }
+}

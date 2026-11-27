@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/task-route-response.schema.json",
+  "title": "ConstraintTaskRouteResponse",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "sessionId", "packageVersion", "packageSha256", "constraintWorkflowStatus", "requiredGate", "knowledgeAccess", "constraintComplianceAchieved", "coverageStatus", "byteLength"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "sessionId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "packageId": { "type": "string" },
+    "packageVersion": { "type": "string" },
+    "packageSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "constraintWorkflowStatus": { "enum": ["plan-required", "blocked"] },
+    "requiredGate": { "$ref": "#/$defs/gate" },
+    "knowledgeAccess": { "enum": ["allowed", "limited", "denied"] },
+    "constraintComplianceAchieved": { "const": false },
+    "coverageStatus": { "enum": ["complete", "conditional", "conflict", "insufficient", "invalid"] },
+    "routingCoverageStatus": { "enum": ["complete", "conditional", "conflict", "insufficient", "invalid"] },
+    "routingConfidence": { "enum": ["high", "medium", "low"] },
+    "mandatoryRuleIds": { "$ref": "#/$defs/idList" },
+    "matchedRuleIds": { "$ref": "#/$defs/idList" },
+    "excludedRuleIds": { "$ref": "#/$defs/idList" },
+    "exclusionReasons": { "type": "object" },
+    "unknownDisciplines": { "type": "array", "items": { "type": "string" } },
+    "conflicts": { "type": "array", "items": { "type": "array", "minItems": 2, "maxItems": 2, "prefixItems": [{ "type": "string" }, { "type": "string" }], "items": false } },
+    "requestedDisciplines": { "type": "array", "items": { "type": "string" } },
+    "detectedDisciplines": { "type": "array", "items": { "type": "string" } },
+    "hazardAssessment": { "$ref": "https://embedkit.local/schemas/hardware-hazard-assessment.schema.json" },
+    "ruleCards": { "type": "array", "items": { "type": "object" } },
+    "omittedRuleIds": { "$ref": "#/$defs/idList" },
+    "nextCursor": { "type": ["string", "null"] },
+    "status": { "enum": ["budget-insufficient"] },
+    "requiredAction": { "type": "string" },
+    "requiredBytes": { "type": "integer", "minimum": 0 },
+    "budgetBytes": { "type": "integer", "minimum": 0 },
+    "byteLength": { "type": "integer", "minimum": 1 }
+  },
+  "$defs": {
+    "idList": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "reasonCodes"],
+      "properties": {
+        "type": { "enum": ["plan-review", "manual-approval", "conflict-resolution", "task-clarification", "budget-increase", "invalid-package"] },
+        "reasonCodes": { "type": "array", "uniqueItems": true, "items": { "type": "string" } }
+      }
+    }
+  }
+}
