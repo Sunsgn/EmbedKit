@@ -13,7 +13,7 @@
 - 无法保留条件、例外、证据等级和来源位置的条款保持 `reference-only`。
 - 代表性切片通过语义审核、预算测试和软件/硬件回归后，才允许扩展到完整包。
 
-当前首批候选只包含六条已有稳定锚点：`PLAN-GATE-001`、`AUTH-SCOPE-001`、`EVID-LEVEL-001`、`EVID-PASS-003`、`SW-RESOURCE-001` 和 `TEST-POWER-001`。每条候选同时绑定来源文件 SHA-256、锚点、标题和完整条款 SHA-256。电子硬件、PCB 和 BOM 文档本轮仅复制为只读参考，不生成规则 ID，也不参与全局阻断加载。
+当前代表性候选包含十条已有稳定锚点：`PLAN-GATE-001`、`AUTH-SCOPE-001`、`EVID-LEVEL-001`、`EVID-PASS-003`、`SW-RESOURCE-001`、`TEST-POWER-001`、`ENTRY-STATE-001`、`LOAD-RISK-001`、`LOAD-MATRIX-001` 和 `DATA-FRESH-001`。每条候选同时绑定来源文件 SHA-256、锚点、标题和完整条款 SHA-256。后四条保持条件式 `matched-task`；普通软件任务不会加载状态、风险/加载或数据新鲜度规则。电子硬件、PCB 和 BOM 文档本轮仅复制为只读参考，不生成规则 ID，也不参与全局阻断加载。
 
 电子硬件、PCB和BOM的建议ID记录在`hardware-id-proposals.json`，审核边界见`HARDWARE_ID_PROPOSAL_REVIEW.md`。这些条目是绑定原文哈希的提案，不是稳定锚点；不得由迁移构建器读取为规则。只有权威分册正式加入同名锚点并重新完成基线与回归后，才能进入代表性映射。
 

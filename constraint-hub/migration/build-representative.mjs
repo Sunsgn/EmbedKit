@@ -135,7 +135,7 @@ export async function buildRepresentativeCandidate({
         sourceSha256: source.sha256,
         quoteSha256: mapped.quoteSha256,
       }],
-      introducedIn: '0.3.0-alpha.1',
+      introducedIn: mapped.introducedIn || '0.3.0-alpha.1',
     };
     generatedRules.push(rule);
     const rulePath = inside(sourceDir, `rules/${mapped.id}.json`);
