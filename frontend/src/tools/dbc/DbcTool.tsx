@@ -17,7 +17,7 @@ const idText = (id: number, extended: boolean) =>
     .padStart(extended ? 8 : 3, "0")}`;
 function exportCsv(result: ReturnType<typeof decodeDbcMessage>) {
   const content = [
-    "Signal,Raw,Value,Unit,Enum,InRange",
+    "Signal,Raw,Value,Unit,Enum,InRange,MultiplexStatus",
     ...result.signals.map((item) =>
       [
         item.signal.name,
@@ -26,10 +26,12 @@ function exportCsv(result: ReturnType<typeof decodeDbcMessage>) {
         item.signal.unit,
         item.text ?? "",
         item.inRange,
+        item.signal.multiplex?.role === 'multiplexor' ? 'multiplexor' : item.signal.multiplex?.role === 'multiplexed' ? `active:m${item.signal.multiplex.value}` : 'always',
       ]
         .map((value) => `"${String(value).replaceAll('"', '""')}"`)
         .join(","),
     ),
+    ...result.inactiveSignals.map(name => [name, '', '', '', '', '', 'inactive'].map(value => `"${String(value).replaceAll('"', '""')}"`).join(',')),
   ].join("\r\n");
   const url = URL.createObjectURL(
       new Blob([content], { type: "text/csv;charset=utf-8" }),
@@ -282,7 +284,7 @@ export default function DbcTool() {
                 )}
                 {decoded.value && (
                   <>
-                    <div className="my-3 flex justify-end">
+                    <div className="my-3 flex flex-wrap items-center gap-2"><span className="mr-auto text-[10px] text-gray-500">{decoded.value.multiplexor ? `复用选择器 ${decoded.value.multiplexor.signal.name}=${decoded.value.multiplexor.raw}；激活 ${decoded.value.signals.length} 个，跳过 ${decoded.value.inactiveSignals.length} 个分支信号` : `解码 ${decoded.value.signals.length} 个常驻信号`}</span>
                       <button
                         onClick={() => exportCsv(decoded.value!)}
                         className="flex items-center gap-1 rounded border border-[#30363d] px-3 py-2 text-xs text-gray-300"
@@ -418,6 +420,7 @@ export default function DbcTool() {
                   <span>坏行 {logResult.parsed.errorCount}</span>
                   <span>DBC 未匹配 {logResult.decoded.unmatched}</span>
                   <span>解码失败 {logResult.decoded.failed}</span>
+                  <span>未激活复用信号 {logResult.decoded.multiplexSkipped}</span>
                   <span
                     className={
                       logResult.decoded.outOfRange ? "text-red-300" : ""

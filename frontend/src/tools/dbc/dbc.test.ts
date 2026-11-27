@@ -9,6 +9,30 @@ describe('CAN DBC tool domain', () => {
   it('parses messages, signals and value tables', () => { const db = parseDbc(sample); expect(db).toMatchObject({ signalCount: 2 }); expect(findDbcMessage(db, 256)?.signals[0].values).toEqual({ '0': 'Stopped', '1000': 'Moving' }); });
   it('decodes Intel and Motorola signals with scaling and signed values', () => { const message = parseDbc(sample).messages[0]; const result = decodeDbcMessage(message, 'E8 03 FF 00 00 00 00 00'); expect(result.signals[0]).toMatchObject({ raw: 1000, value: 100, text: 'Moving', inRange: true }); expect(result.signals[1]).toMatchObject({ raw: -1, value: -41, inRange: false }); });
   it('handles DBC extended identifiers', () => { const db = parseDbc('BO_ 2147483939 Extended: 1 ECU\n SG_ Flag : 0|1@1+ (1,0) [0|1] "" ECU'); expect(db.messages[0]).toMatchObject({ id: 291, extended: true }); });
+  it('decodes only the active standard multiplex branch', () => {
+    const database = parseDbc(`BO_ 512 Status: 3 ECU
+ SG_ Mode M : 0|8@1+ (1,0) [0|2] "" Dash
+ SG_ Voltage m1 : 8|16@1+ (0.1,0) [0|1000] "V" Dash
+ SG_ Current m2 : 8|16@1+ (0.01,0) [0|100] "A" Dash
+ SG_ Alive : 23|1@1+ (1,0) [0|1] "" Dash`), message = database.messages[0];
+    expect(message.signals.map(signal => signal.multiplex)).toEqual([{ role: 'multiplexor' }, { role: 'multiplexed', value: 1 }, { role: 'multiplexed', value: 2 }, undefined]);
+    const branch1 = decodeDbcMessage(message, '01 E8 03');
+    expect(branch1.signals.map(item => item.signal.name)).toEqual(['Mode', 'Voltage', 'Alive']);
+    expect(branch1.inactiveSignals).toEqual(['Current']);
+    expect(branch1.signals.find(item => item.signal.name === 'Voltage')?.value).toBe(100);
+    const branch2 = decodeDbcMessage(message, '02 E8 03');
+    expect(branch2.signals.map(item => item.signal.name)).toEqual(['Mode', 'Current', 'Alive']);
+    const batch = decodeCanLog(database, parseCanLog('can0 200#01E803').frames);
+    expect(batch).toMatchObject({ multiplexSkipped: 1, failed: 0 });
+    expect(batch.rows.map(row => row.signal)).toEqual(['Mode', 'Voltage', 'Alive']);
+  });
+  it('rejects ambiguous multiplex definitions instead of decoding overlapping bits', () => {
+    const missing = parseDbc('BO_ 1 Bad: 1 ECU\n SG_ Branch m1 : 0|8@1+ (1,0) [0|255] "" ECU');
+    expect(missing.warnings[0]).toContain('没有 multiplexor');
+    expect(() => decodeDbcMessage(missing.messages[0], '01')).toThrow('缺少 multiplexor');
+    const duplicate = parseDbc('BO_ 1 Bad: 1 ECU\n SG_ A M : 0|4@1+ (1,0) [0|15] "" ECU\n SG_ B M : 4|4@1+ (1,0) [0|15] "" ECU');
+    expect(() => decodeDbcMessage(duplicate.messages[0], '11')).toThrow('多个 multiplexor');
+  });
   it('rejects invalid databases and frame lengths', () => { expect(() => parseDbc('VERSION "1"')).toThrow('BO_'); expect(() => decodeDbcMessage(parseDbc(sample).messages[0], '00')).toThrow('需要 8 字节'); });
   it('parses candump hash, bracket, and CSV logs while isolating bad rows', () => {
     const result = parseCanLog(`(1710000000.125) can0 100#E803FF0000000000
