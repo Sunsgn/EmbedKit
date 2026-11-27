@@ -1,18 +1,32 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "package_version": "1.5.0-alpha.0",
-  "release_stage": "combined-hardware-software-candidate",
+  "release_stage": "candidate",
+  "production_ready": false,
   "minimum_python_version": "3.10",
+  "supported_operating_systems": [
+    "Windows",
+    "Linux",
+    "macOS"
+  ],
+  "validation_command": "python tools/validate_package.py --root .",
+  "integrity_manifest": "package_integrity.json",
+  "upgrade_policy": "backup, preview, non-destructive copy, validate, rollback on failure",
   "entry_file": "00-AI嵌入式全栈约束入口.md",
   "required_files": [
     "00-AI嵌入式全栈约束入口.md",
     "01-AI工作流与项目状态约束.md",
     "02-约束索引与任务路由.md",
     "CHANGELOG.md",
+    "package_integrity.json",
     "references/rule_migration.json",
     "references/heuristic_review.json",
     "tools/check_constraints.py",
+    "tools/validate_package.py",
+    "tools/validate_hardware_constraints.py",
+    "tools/validate_hardware_constraints.ps1",
     "tools/tests/test_check_constraints.py",
+    "tools/tests/test_validate_package.py",
     "tools/tests/fixtures/representative_scenarios.json",
     "tools/tests/fixtures/project_adaptation_scenarios.json",
     "templates/软件任务快速检查表.md"
@@ -41,7 +55,8 @@
   "text_extensions": [
     ".md",
     ".json",
-    ".py"
+    ".py",
+    ".ps1"
   ],
   "rule_id_pattern": "^(ENTRY|LOAD|AUTH|EVID|DATA|SW|TEST|WF)-[A-Z0-9]+-[0-9]{3}$",
   "migration_file": "references/rule_migration.json",
@@ -105,13 +120,15 @@
     "project_rules_unicode_chars": 14843
   },
   "merge_validation": {
-    "measured_on": "2026-11-26",
+    "measured_on": "2026-11-27",
     "markdown_files": 86,
     "software_constraint_errors": 0,
     "software_constraint_warnings": 0,
+    "legacy_checker_unit_tests": 17,
+    "total_unit_tests": 27,
     "hardware_regression_pass": 68,
     "hardware_regression_fail": 0,
+    "cross_platform_validator": "implemented; Windows verified, Linux and macOS execution pending",
     "maturity_boundary": "DRAFT; external review, tool evidence and real-project pilot remain required"
   }
 }
-

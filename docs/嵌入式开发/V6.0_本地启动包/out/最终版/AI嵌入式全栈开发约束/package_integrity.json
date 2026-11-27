@@ -1,0 +1,495 @@
+{
+  "schema_version": 1,
+  "package_version": "1.5.0-alpha.0",
+  "hash_algorithm": "SHA-256",
+  "excluded_files": [
+    "package_integrity.json"
+  ],
+  "files": [
+    {
+      "path": "00-AI嵌入式全栈约束入口.md",
+      "size": 4532,
+      "sha256": "BA6F4405D0F75F897378384ABF1743BB18059A34471012E6439EB8C219F96B78"
+    },
+    {
+      "path": "01-AI工作流与项目状态约束.md",
+      "size": 10435,
+      "sha256": "860FB333E2CA43B595D673ACF5EE9EAEF083CA7F696A351C8FE5173C05650F0F"
+    },
+    {
+      "path": "02-约束索引与任务路由.md",
+      "size": 7372,
+      "sha256": "037AB173BE591A94BA6D25745364879C9678A79416B38971B992D33EEA9BAED6"
+    },
+    {
+      "path": "CHANGELOG.md",
+      "size": 7323,
+      "sha256": "42CBAF4459D091214AE9C84067544787CB26B073A9464F735F09410B43B248D8"
+    },
+    {
+      "path": "constraints_manifest.json",
+      "size": 3831,
+      "sha256": "8C1B438AF7A6B3430900E268FCC60C5C6FF6ADAC7E6CA5D9DC07708837827CA8"
+    },
+    {
+      "path": "disciplines/BOM与器件库配置管理规范.md",
+      "size": 8466,
+      "sha256": "472019179D3850519B9326A1F1E27A94F461B17212DD3E339D786C4C6982EC4B"
+    },
+    {
+      "path": "disciplines/PCB设计与审核规范.md",
+      "size": 13873,
+      "sha256": "C102CCA08106467311DEB62A95B1A75B63617BD4BA8BA4CCA3BBB241ABF96239"
+    },
+    {
+      "path": "disciplines/供应链与现场维护规范.md",
+      "size": 3819,
+      "sha256": "6603534BC336D0A6E41D42DC0A9E341330AAFD880A172EFAFEA14C2C55E87E72"
+    },
+    {
+      "path": "disciplines/原理图审核规范.md",
+      "size": 7155,
+      "sha256": "DD38769EC489C03E9F87D708AFF1FA07E81EDE1EA7032D5BABBF2A93D944B586"
+    },
+    {
+      "path": "disciplines/安全合规与发布规范.md",
+      "size": 8316,
+      "sha256": "1FA9593553B51A56479F859BF2D4ED5C76DA1ABCE407E53532451EBC1510DFAE"
+    },
+    {
+      "path": "disciplines/嵌入式Linux工程规范.md",
+      "size": 5175,
+      "sha256": "A508B8E5B618570623B1FC640774EEBC68792159E26F3685F2EC6B292507F788"
+    },
+    {
+      "path": "disciplines/嵌入式软件工程规范.md",
+      "size": 27341,
+      "sha256": "D5012D60A6E7BF5C69DBFCAD76964A4853A69A211C92FC5E20B4697FCA0A32C9"
+    },
+    {
+      "path": "disciplines/机械热与可靠性规范.md",
+      "size": 6432,
+      "sha256": "332C28751BDB46895DFBD60D576D6C7BA087580D182F5BB944079E316F465DE2"
+    },
+    {
+      "path": "disciplines/生产制造与校准规范.md",
+      "size": 9363,
+      "sha256": "E21FAD69B8185D7571DFD10D3789024E17842226284E9CC6D33DBED629858EFF"
+    },
+    {
+      "path": "disciplines/电子硬件工程总规范.md",
+      "size": 14353,
+      "sha256": "C1E4ADD5686A63F296FC4625F0B52AC39AF3AA0ED3ABA1E1AE3777A4B3F8C128"
+    },
+    {
+      "path": "disciplines/真实测试与交付规范.md",
+      "size": 15539,
+      "sha256": "F5ECF8F74446A77D7F2325D6ABBFBC82E7945350D5AC576B1C75E28E0FB95E82"
+    },
+    {
+      "path": "disciplines/硬件专项分析触发与门禁规范.md",
+      "size": 7629,
+      "sha256": "6B146E959D447A6959D501F49012F3952714A88A94F954631C1E10C03AF7A829"
+    },
+    {
+      "path": "disciplines/硬件质量问题闭环规范.md",
+      "size": 4987,
+      "sha256": "6CD12CD96571A733A59317D8137A1E386827C3A6A41AACF81AB388FBB2659FD2"
+    },
+    {
+      "path": "disciplines/系统工程与需求规范.md",
+      "size": 3086,
+      "sha256": "1DE3B51AF66E6A06F002FE830A6B94771691F92ED9FEF74A2B2663D229499735"
+    },
+    {
+      "path": "disciplines/软硬件协同分析规范.md",
+      "size": 2978,
+      "sha256": "5E44F1044992A27AA0F8D33D4AAFB08F95A76A37D36CB4C744B687B73F3728FB"
+    },
+    {
+      "path": "examples/PCB_自动化设计案例.md",
+      "size": 2061,
+      "sha256": "852BF2658C84EB45FA319722EF0657BA5E2358B21B4E53EAFED78035EA8097B3"
+    },
+    {
+      "path": "examples/压力传感器校准案例.md",
+      "size": 1954,
+      "sha256": "D68742DACA26745DAB31F4A52791E1446F7205E8B19EB5DE5AF399C04D19C610"
+    },
+    {
+      "path": "examples/案例使用说明.md",
+      "size": 566,
+      "sha256": "809E3182C823DE93F36982CAB55586B8AA3648A26EA58153CEA8714002B4447F"
+    },
+    {
+      "path": "examples/硬件_BOM替代料ECO与材料合规案例.md",
+      "size": 2086,
+      "sha256": "86B2AB374A03BD543869EE9E95FC26E95AE88FE158F9575981184820C13595E6"
+    },
+    {
+      "path": "examples/硬件_SI_PI_DFx与EDA门禁案例.md",
+      "size": 1873,
+      "sha256": "9AB18200523D025D850044F06CD6CCFD8A159156F3374A0561C766766C3C9608"
+    },
+    {
+      "path": "examples/硬件_WCCA降额与可靠性案例.md",
+      "size": 2576,
+      "sha256": "99798BF1EDA2DDDA1275340E6034263E962F08EA281B8E9D6BFBE6D20B48002E"
+    },
+    {
+      "path": "examples/硬件_制造异常FRACAS与8D案例.md",
+      "size": 2071,
+      "sha256": "8F8297785975FB31BB593ACF48339C8A6081F99A819B90A76EAD28E8325F3151"
+    },
+    {
+      "path": "examples/硬件_功能安全与发布门禁案例.md",
+      "size": 2169,
+      "sha256": "E30BD45B537EF37F7AF380C2A07B842730E6F75B2A0CFCA12C2A1B4C4B62980E"
+    },
+    {
+      "path": "examples/软件_FreeRTOS_UART_DMA案例.md",
+      "size": 2065,
+      "sha256": "774E0B5758E70010AE004D0CFF0E2D632964219C96326632C85854972F6DC54E"
+    },
+    {
+      "path": "profiles/ENABLED_DISCIPLINES.md",
+      "size": 981,
+      "sha256": "A3F276B01BB5E846FCCBEE8DC0C0BA0860BD0E77CE7C4712097B1367DAA97FD3"
+    },
+    {
+      "path": "profiles/HARDWARE_PROFILE.md",
+      "size": 1873,
+      "sha256": "3FF1135CD99434484CCA6920E5677C4C3B7F51313C1FF1A754B19ACD9F8E74E8"
+    },
+    {
+      "path": "profiles/MANUFACTURING_PROFILE.md",
+      "size": 743,
+      "sha256": "E522B925DDF794EFA921A71C7DE837F632CBB7DBFAEEB58BA57FAB744ED4F775"
+    },
+    {
+      "path": "profiles/PROJECT_PROFILE.md",
+      "size": 1230,
+      "sha256": "15A6B1359F92DD4735D8748113D9DD1966C7D270C416D967B612BBD4D3B77E59"
+    },
+    {
+      "path": "profiles/SECURITY_PROFILE.md",
+      "size": 746,
+      "sha256": "457DFB7D62B3263574584B95A67A0FCC1EBBCAA7FB132779505C72F7266F0B3B"
+    },
+    {
+      "path": "profiles/SOFTWARE_PROFILE.md",
+      "size": 1107,
+      "sha256": "AFFF920B594144A44E7CAADA3925CD378F0943213AD369FAE6A71A6933A28109"
+    },
+    {
+      "path": "profiles/SYSTEM_PROFILE.md",
+      "size": 806,
+      "sha256": "0D7640DBC5896A2671DCFDB0734313B89C527BFC1C0B56AD7E2B374F8E30FC2B"
+    },
+    {
+      "path": "profiles/TEST_PROFILE.md",
+      "size": 947,
+      "sha256": "DA248F2F7911C5E7739B47AE2399E0030F78922418F59FA91129D756C16E442C"
+    },
+    {
+      "path": "profiles/TOOL_CAPABILITIES.md",
+      "size": 966,
+      "sha256": "FE92EE5E958872BA70F2D6A23339F8CE89051E5E0C30A69C90C188D75D3F06F1"
+    },
+    {
+      "path": "references/EDA工程源写入门禁.md",
+      "size": 4962,
+      "sha256": "9BD9955CDBAB4CADBE91B24742D063DC08E8B78D13D999279613BF7E6C161747"
+    },
+    {
+      "path": "references/heuristic_review.json",
+      "size": 94,
+      "sha256": "E6C532F9A35FA4F7AB98542499C9108A30560CD36F9BB37A77CD79B5D944AC82"
+    },
+    {
+      "path": "references/rule_migration.json",
+      "size": 12751,
+      "sha256": "53E54F2B6784EAA1BA36BA764325C406C985435B4154B61330088A34E31A38F1"
+    },
+    {
+      "path": "references/现有项目目录映射规则.md",
+      "size": 859,
+      "sha256": "1612B4336CBE6E1B04D9DCB732D816517CF94DE42BDA301A6E54DB21507C9DA0"
+    },
+    {
+      "path": "references/目录框架适用与裁剪规则.md",
+      "size": 384,
+      "sha256": "D5E213315E1529B67435B52AFFF90A002C91379E4880997D394E843ECD727806"
+    },
+    {
+      "path": "references/硬件WCCA与降额矩阵模板.md",
+      "size": 2008,
+      "sha256": "1CC34E29B72DCE4A0EF87398AC44A39F6F2B9140617BC28FC0A0B4960E0DBA68"
+    },
+    {
+      "path": "references/硬件专业规范成熟度矩阵.md",
+      "size": 6747,
+      "sha256": "EA304C23F0F09F74F50DF9AAC1661CC06EBB2300135227CECEE1C0637DEBB32C"
+    },
+    {
+      "path": "references/约束文件引用约定.md",
+      "size": 1895,
+      "sha256": "ED107A8E2F8009A11A05CA6F10074DC41DD16D9041096B723AC7ABAC52CDD477"
+    },
+    {
+      "path": "references/统一项目状态详细规则.md",
+      "size": 28207,
+      "sha256": "238C923AC88781B4B90F5DE3F337C3E1994F1EA940D0369F1BD583FE45512427"
+    },
+    {
+      "path": "rules/00_规范效力与加载规则.md",
+      "size": 3214,
+      "sha256": "732C1F09A1579919F0715013E7BB3A04B3A5DF61CA49B559095EC9BBD3CE6EB2"
+    },
+    {
+      "path": "rules/01_通用工程开发约束.md",
+      "size": 2504,
+      "sha256": "E260645465FE096AB7CC6D4D1914AD9FC530531A09F0DAFCD83AB28C53FB595E"
+    },
+    {
+      "path": "rules/02_安全与权限约束.md",
+      "size": 4135,
+      "sha256": "B05EE445B6FFF438BA7B7A51520EB6C46597C13C23D2CE9251B08734FD03ADCC"
+    },
+    {
+      "path": "rules/03_证据与完成判定.md",
+      "size": 6868,
+      "sha256": "D765CF363F305F796706F3D98E0A3010C90D8F6E5B2F6ED81BE2FC56EAFF0DEF"
+    },
+    {
+      "path": "rules/04_Git与变更管理.md",
+      "size": 949,
+      "sha256": "2940D5F90E94F648C51EDDC66C2ECD74D59D04FC4B5122A62B61A8E82106F076"
+    },
+    {
+      "path": "rules/05_数据版本与兼容性.md",
+      "size": 1909,
+      "sha256": "BEC188DB9AA5336472DE28B23144E9C419BC54B69211818EA895E9C79E0EAB56"
+    },
+    {
+      "path": "rules/09_无人值守执行权限.md",
+      "size": 1404,
+      "sha256": "A01C7B575C5BCA02DB6845618C7CE47F8258F3F609F6FD451768D7FD37891ACE"
+    },
+    {
+      "path": "rules/10_统一状态迁移与环境恢复.md",
+      "size": 2571,
+      "sha256": "7621BBBF9822193DB220E17D4BB2CE7C6907CD9792DD250E9B64C165192B223A"
+    },
+    {
+      "path": "rules/11_项目文档与报告归档.md",
+      "size": 6790,
+      "sha256": "59D25B0311B446C53326F1BB9421E45D9BEABB96D91107AA7D904B500A0E4B88"
+    },
+    {
+      "path": "rules/12_项目目录创建与资料归属.md",
+      "size": 12467,
+      "sha256": "B9F6D023FBE6F7BD783327B2C616AE62075D0F8BE705BCBC7805F4AD33B5FA90"
+    },
+    {
+      "path": "templates/ISSUE_CLOSURE_TEMPLATE.md",
+      "size": 339,
+      "sha256": "6844763541706AAA639854A7A48994457295984AE2A43D33910FCC85EF093F0F"
+    },
+    {
+      "path": "templates/MILESTONE_TEMPLATE.md",
+      "size": 280,
+      "sha256": "8465D2BCE2BEBE9F642942AF473BC16686A2A1AAD2C729696A286889AE968447"
+    },
+    {
+      "path": "templates/PCB审核报告.md",
+      "size": 658,
+      "sha256": "3A3F953D99209596143C9295503D5303F1471C34CAA8E6753AFDFFFB86256F03"
+    },
+    {
+      "path": "templates/PROJECT_DISCOVERY_REPORT.md",
+      "size": 434,
+      "sha256": "ABA4ADBC8A13FB8CB801AE84EF82757D81CF3323148665830CDA98DB1383F491"
+    },
+    {
+      "path": "templates/RETROSPECTIVE_TEMPLATE.md",
+      "size": 303,
+      "sha256": "87C54CF84B85683CD7AE80D794E3B4327C3C07F908644A2FFD063648723E3FDB"
+    },
+    {
+      "path": "templates/STAGE_SUMMARY_TEMPLATE.md",
+      "size": 411,
+      "sha256": "C83998C6816AC696564BAFCFEC9E611BAA72571BDD4E3A0EBA9B9BFB1FA7118A"
+    },
+    {
+      "path": "templates/TECHNICAL_NOTE_TEMPLATE.md",
+      "size": 388,
+      "sha256": "EFFFB583B5560C9A52583B8DA838F198CBE113D584D057A863B5C8B398268CCC"
+    },
+    {
+      "path": "templates/TOOL_PROBE_REPORT.md",
+      "size": 376,
+      "sha256": "A6028ACA4C2D8FC10B8D08879A4BA62100544EDF2B9D19F060607018DF20A22B"
+    },
+    {
+      "path": "templates/交付检查表.md",
+      "size": 646,
+      "sha256": "6D41882E2DD41233265B81BE5E23FB3FDB926AF519E393D0FACFBAAA275A98DA"
+    },
+    {
+      "path": "templates/原理图审核报告.md",
+      "size": 504,
+      "sha256": "0BF6189CDF26AE933BE952D10D3EEA0B76E82C9513F4F00272C4AB5BC1175E71"
+    },
+    {
+      "path": "templates/测试记录.md",
+      "size": 450,
+      "sha256": "A4774BBAE80A0AF264C89FACD2D208835506A0E74D6ACF7FB99EBA737FEEFDC7"
+    },
+    {
+      "path": "templates/软件任务快速检查表.md",
+      "size": 1823,
+      "sha256": "71F972A191F80CE62BD6BE88FCC85ECF5986BAC0C75E09E8405743FF9BFA3453"
+    },
+    {
+      "path": "templates/软件分析报告.md",
+      "size": 535,
+      "sha256": "64EB82DD137F2CE16386A0BCB2F8790F8B3D87BB9DE2B436EE0F67273BE5E9F7"
+    },
+    {
+      "path": "templates/软硬件协同问题单.md",
+      "size": 483,
+      "sha256": "74A83883235C751C863987CBC2775AE46ADD4065967EAC6EAC4AC647294EC8F0"
+    },
+    {
+      "path": "templates/问题整改闭环.md",
+      "size": 367,
+      "sha256": "245C2A30A1BDE223B323E6424FED74B202B99EC04C7299BB0FD6DF1E652A9200"
+    },
+    {
+      "path": "tools/check_constraints.py",
+      "size": 32365,
+      "sha256": "3D07DB4212C93C88D9D74F7EEA4A02CAD1E4DB91D4B3858D36516B6A0F017572"
+    },
+    {
+      "path": "tools/tests/fixtures/project_adaptation_scenarios.json",
+      "size": 2032,
+      "sha256": "CFE3B589B614BFB34013107F42E6DC66AAA42F26DCBDBFFC3443798E95BD1DC7"
+    },
+    {
+      "path": "tools/tests/fixtures/representative_scenarios.json",
+      "size": 11717,
+      "sha256": "434BB4BBBF590F99B6718B634164E631ABBBB13035D2D6BEDF204159C69D0DE9"
+    },
+    {
+      "path": "tools/tests/test_check_constraints.py",
+      "size": 11506,
+      "sha256": "E28E226DAE84E107C92B6ED963E5CD1372F676E7AED939ADEC45796D1542053D"
+    },
+    {
+      "path": "tools/tests/test_validate_package.py",
+      "size": 5447,
+      "sha256": "740223B7F681CDE86723049717E7F6D5F45A86DA31E171AE184F30994D39D6CF"
+    },
+    {
+      "path": "tools/validate_hardware_constraints.ps1",
+      "size": 1104,
+      "sha256": "33EE5AE3C28639072D14DBFFA143975E9709825589F60D71571E920160995BEE"
+    },
+    {
+      "path": "tools/validate_hardware_constraints.py",
+      "size": 14811,
+      "sha256": "40EF19BA42357B48919F0215B017FA7CBDF8E05BEC452F829437253580FAAD77"
+    },
+    {
+      "path": "tools/validate_package.py",
+      "size": 14148,
+      "sha256": "A76565B295E91E9780B75991A9BF449E8489454A88E7AB35EE43DB116E108AB1"
+    },
+    {
+      "path": "workflows/EDA工具能力探测工作流.md",
+      "size": 4057,
+      "sha256": "30E9EF3888DE04E5ABBCA332514B162620421A467E086420242C89CB7AE22024"
+    },
+    {
+      "path": "workflows/L0认知连续性与研发知识沉淀工作流.md",
+      "size": 2690,
+      "sha256": "E8AA212521A4E437BE17796460D949863829AB43B00E04D488A274D837599717"
+    },
+    {
+      "path": "workflows/PCB设计工作流.md",
+      "size": 8476,
+      "sha256": "3B802E2876C03B2476E59C6E1E9BEBA4385FFFFA324D60016D660802AB9A4B96"
+    },
+    {
+      "path": "workflows/专业规范完成度验收.md",
+      "size": 2956,
+      "sha256": "7264E930ACF5E40C80A3BE4193FBDAC7AB949BA973C8F9F2B8A3D353ABF90141"
+    },
+    {
+      "path": "workflows/原理图审核工作流.md",
+      "size": 885,
+      "sha256": "FE6FEFEF7D9B27B475D101E5E4BBC841FA9F1090B20725320A991320F5637214"
+    },
+    {
+      "path": "workflows/原理图设计工作流.md",
+      "size": 3415,
+      "sha256": "A0BDD79DD7648EA41349842311C2CCD972AF2184E0384091B6A4AA3E1F5AEA82"
+    },
+    {
+      "path": "workflows/发布交付工作流.md",
+      "size": 1102,
+      "sha256": "9A4177CED551C8C384A4B74762992FCB8F73DE8719A5DEF8E0FF23DF361C28C3"
+    },
+    {
+      "path": "workflows/安全合规工作流.md",
+      "size": 1233,
+      "sha256": "156465062B8AF6B1D0A4CE662D53AD5587E19EBB1C1B07470203EDC09135531A"
+    },
+    {
+      "path": "workflows/测试与问题整改工作流.md",
+      "size": 1182,
+      "sha256": "1856EEBEFAB3ABF9DA20ED9E16704015D100181843D43016957983A87B07C6D4"
+    },
+    {
+      "path": "workflows/生产交付工作流.md",
+      "size": 1021,
+      "sha256": "08EADF3E13114251E783D7090F6F360E1CC1E52C439069FE8448FC08084356B1"
+    },
+    {
+      "path": "workflows/生产校准工作流.md",
+      "size": 1762,
+      "sha256": "29C1C5F082EF49456ACDBCAA9975CB66A40016AA20FA49839F035F0610CB7637"
+    },
+    {
+      "path": "workflows/硬件配置与发布工作流.md",
+      "size": 3433,
+      "sha256": "FF69C096E0B063F90482FF964510BEE8D9566286E8508F0715C0C9CB7866E28E"
+    },
+    {
+      "path": "workflows/系统工程工作流.md",
+      "size": 812,
+      "sha256": "536F0257EDB58FA3D740202A72913E9E772E03619700AE30FB43F38F53A29880"
+    },
+    {
+      "path": "workflows/软件任务工作流.md",
+      "size": 3352,
+      "sha256": "54F3A1334CFB88CFE880EEC6BC3261F179E90DF0F2EF8178C323C5C76B966C5D"
+    },
+    {
+      "path": "workflows/软硬件协同分析工作流.md",
+      "size": 742,
+      "sha256": "BAF5FFCCE6486713FD227340729810557F378E79E686E42F88481CC0D29710CE"
+    },
+    {
+      "path": "workflows/项目识别与事实提取工作流.md",
+      "size": 1908,
+      "sha256": "428ACF9CD6A19C059C11C3EE118188EC5D9012A58BA1C8DA9B4B28B7458C4B85"
+    },
+    {
+      "path": "使用与接入说明.md",
+      "size": 4959,
+      "sha256": "ECBB3CF101FCCBECE0A1239E20C5EA01E15DC0C01C3BBD27DD89DE0C745F3500"
+    }
+  ]
+}
