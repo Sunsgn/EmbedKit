@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import FirmwareTool from './FirmwareTool';
@@ -44,5 +44,18 @@ describe('FirmwareTool authorized build artifact workflow', () => {
     expect(screen.getByText('当前产物分析失败')).toBeVisible();
     expect(saveFirmwareArtifactIdentity).not.toHaveBeenCalled();
     await waitFor(() => expect(revokeLocalPath).toHaveBeenCalledWith('selection-bin'));
+  });
+
+  it('compares all segments assigned to baseline and current release groups', async () => {
+    const { container } = render(<MemoryRouter><FirmwareTool /></MemoryRouter>);
+    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="file"]');
+    fireEvent.change(inputs[1], { target: { files: [new File([Uint8Array.of(1, 2)], 'old.bin')] } });
+    fireEvent.change(inputs[2], { target: { files: [new File([Uint8Array.of(1, 9)], 'new.bin')] } });
+    await screen.findByText(/old\.bin（2 B/); await screen.findByText(/new\.bin（2 B/);
+    fireEvent.change(screen.getByDisplayValue('08010000'), { target: { value: '08000000' } });
+    fireEvent.change(screen.getByLabelText('old.bin 比较分组'), { target: { value: 'baseline' } });
+    fireEvent.change(screen.getByLabelText('new.bin 比较分组'), { target: { value: 'current' } });
+    expect(screen.getByRole('button', { name: '导出整组差异 CSV' })).toBeEnabled();
+    expect(screen.getByText('CHANGED · 0x8000001–0x8000001 · 1 B')).toBeVisible();
   });
 });

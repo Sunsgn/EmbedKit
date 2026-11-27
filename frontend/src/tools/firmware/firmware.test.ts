@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildFirmwareManifest, compareFirmware, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware, splitFirmware } from './firmware';
+import { buildFirmwareManifest, compareFirmware, compareFirmwareSegmentSets, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, firmwareSetComparisonCsv, mergeFirmware, splitFirmware } from './firmware';
 
 describe('firmware merge and compare domain', () => {
   it('merges addressed segments and fills gaps', () => {
@@ -16,6 +16,24 @@ describe('firmware merge and compare domain', () => {
   it('reports continuous absolute difference ranges', () => {
     const result = compareFirmware(Uint8Array.of(1, 2, 3, 4), 0x1000, Uint8Array.of(1, 9, 8, 4, 5), 0x1000);
     expect(result).toMatchObject({ identical: false, changedBytes: 3, differences: [{ startAddress: 0x1001, endAddress: 0x1002, changedBytes: 2 }, { startAddress: 0x1004, endAddress: 0x1004, changedBytes: 1 }] });
+  });
+  it('compares complete sparse release images without treating address holes as firmware bytes', () => {
+    const baseline = [{ name: 'boot-old.bin', address: 0x1000, bytes: Uint8Array.of(1, 2) }, { name: 'app-old.hex', address: 0x2000, bytes: Uint8Array.of(3, 4) }];
+    const current = [{ name: 'boot-new.bin', address: 0x1000, bytes: Uint8Array.of(1, 9) }, { name: 'config-new.srec', address: 0x1800, bytes: Uint8Array.of(7) }, { name: 'app-new.hex', address: 0x2000, bytes: Uint8Array.of(3) }];
+    const result = compareFirmwareSegmentSets(baseline, current);
+    expect(result).toMatchObject({ identical: false, changedBytes: 3, differenceRangeCount: 3, differences: [
+      { kind: 'changed', startAddress: 0x1001, endAddress: 0x1001 },
+      { kind: 'added', startAddress: 0x1800, endAddress: 0x1800 },
+      { kind: 'removed', startAddress: 0x2001, endAddress: 0x2001 },
+    ], baseline: { dataBytes: 4 }, current: { dataBytes: 4 } });
+    expect(firmwareSetComparisonCsv(result)).toContain('"difference","added","","0x1800"');
+    expect(firmwareSetComparisonCsv(result)).toContain('"segment","baseline","boot-old.bin"');
+  });
+  it('rejects ambiguous overlaps inside either release image and bounds range evidence', () => {
+    expect(() => compareFirmwareSegmentSets([{ name: 'a', address: 0, bytes: Uint8Array.of(1, 2) }, { name: 'b', address: 1, bytes: Uint8Array.of(2) }], [{ name: 'c', address: 0, bytes: Uint8Array.of(1) }])).toThrow('地址重叠');
+    const result = compareFirmwareSegmentSets([{ name: 'a', address: 0, bytes: Uint8Array.of(0, 0, 0) }], [{ name: 'b', address: 0, bytes: Uint8Array.of(1, 0, 1) }], 1);
+    expect(result).toMatchObject({ differenceRangeCount: 2, evidenceTruncated: true });
+    expect(result.differences).toHaveLength(1);
   });
   it('recognizes identical inputs and limits sparse merges', () => {
     expect(compareFirmware(Uint8Array.of(1), 4, Uint8Array.of(1), 4).identical).toBe(true);

@@ -8,7 +8,7 @@ import { createFirmwareIdentityRecords } from "../../services/firmwareIdentity";
 import { saveFirmwareArtifactIdentity } from "../../services/productStorage";
 import BuildAnalysisAssociation from "../../features/project/BuildAnalysisAssociation";
 import { crc32 } from "../../utils/embeddedTools";
-import { buildFirmwareManifest, compareFirmware, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, mergeFirmware, MAX_FIRMWARE_BATCH_BYTES, MAX_FIRMWARE_FILE_BYTES, splitFirmware, type OverlapPolicy } from "./firmware";
+import { buildFirmwareManifest, compareFirmware, compareFirmwareSegmentSets, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, firmwareSetComparisonCsv, mergeFirmware, MAX_FIRMWARE_BATCH_BYTES, MAX_FIRMWARE_FILE_BYTES, splitFirmware, type OverlapPolicy } from "./firmware";
 import { downloadBrowserBytes, downloadBrowserText } from '../../services/browserDownload';
 
 interface SegmentRow {
@@ -17,6 +17,7 @@ interface SegmentRow {
   address: string;
   bytes: Uint8Array | null;
   format?: string;
+  compareGroup?: 'baseline' | 'current';
 }
 const parseAddress = (value: string) =>
   Number.parseInt(value.trim().replace(/^0x/i, ""), 16);
@@ -94,6 +95,12 @@ export default function FirmwareTool() {
       };
     }
   }, [leftId, loaded, rightId]);
+  const releaseComparison = useMemo(() => {
+    const baseline = loaded.filter(item => item.compareGroup === 'baseline'), current = loaded.filter(item => item.compareGroup === 'current');
+    if (!baseline.length || !current.length) return { value: null, error: '' };
+    try { return { value: compareFirmwareSegmentSets(baseline.map(item => ({ name: item.name, address: parseAddress(item.address), bytes: item.bytes })), current.map(item => ({ name: item.name, address: parseAddress(item.address), bytes: item.bytes }))), error: '' }; }
+    catch (reason) { return { value: null, error: reason instanceof Error ? reason.message : String(reason) }; }
+  }, [loaded]);
   const processed = useMemo(() => {
     if (!merge.value) return { crop: null, chunks: [], error: '' };
     try { const start = cropStart.trim() ? parseAddress(cropStart) : merge.value.baseAddress, end = cropEnd.trim() ? parseAddress(cropEnd) : merge.value.endAddress, crop = cropFirmware(merge.value.bytes, merge.value.baseAddress, start, end); return { crop, chunks: splitFirmware(crop.bytes, crop.address, Number(chunkSize)), error: '' }; }
@@ -186,7 +193,7 @@ export default function FirmwareTool() {
         {segments.map((item) => (
           <div
             key={item.id}
-            className="grid items-end gap-2 rounded border border-[#30363d] p-3 sm:grid-cols-[1fr_150px_auto]"
+            className="grid items-end gap-2 rounded border border-[#30363d] p-3 sm:grid-cols-[1fr_150px_130px_auto]"
           >
             <label className="text-[11px] text-gray-500">
               固件文件
@@ -213,6 +220,7 @@ export default function FirmwareTool() {
                 className="field mt-1 font-mono"
               />
             </label>
+            <label className="text-[11px] text-gray-500">版本比较分组<select aria-label={`${item.name} 比较分组`} value={item.compareGroup ?? ''} onChange={event => update(item.id, { compareGroup: event.target.value ? event.target.value as 'baseline' | 'current' : undefined })} className="field mt-1"><option value="">不参与</option><option value="baseline">基线版本</option><option value="current">当前版本</option></select></label>
             <button
               onClick={() => remove(item.id)}
               title="删除分段"
@@ -269,6 +277,11 @@ export default function FirmwareTool() {
           <div className="rounded border border-[#30363d] p-3"><h3 className="mb-2 text-xs font-medium text-gray-300">裁剪、分割与格式转换</h3><div className="grid gap-2 sm:grid-cols-3"><label className="text-[10px] text-gray-500">起始地址 HEX<input aria-label="裁剪起始地址" value={cropStart} onChange={event => setCropStart(event.target.value)} placeholder={merge.value.baseAddress.toString(16).toUpperCase()} className="field mt-1 font-mono" /></label><label className="text-[10px] text-gray-500">结束地址 HEX（包含）<input aria-label="裁剪结束地址" value={cropEnd} onChange={event => setCropEnd(event.target.value)} placeholder={merge.value.endAddress.toString(16).toUpperCase()} className="field mt-1 font-mono" /></label><label className="text-[10px] text-gray-500">分割大小（字节）<input aria-label="固件分割大小" type="number" min="1" value={chunkSize} onChange={event => setChunkSize(event.target.value)} className="field mt-1" /></label></div>{processed.error && <p role="alert" className="mt-2 text-xs text-red-400">{processed.error}</p>}{processed.crop && <><p className="mt-2 text-[10px] text-gray-500">输出 0x{processed.crop.address.toString(16).toUpperCase()} · {processed.crop.bytes.length} B · {processed.chunks.length} 个分片</p><div className="mt-2 flex flex-wrap gap-2"><button onClick={() => downloadBrowserBytes(processed.crop!.bytes, 'firmware-cropped.bin')} className="rounded border border-[#30363d] px-2 py-1 text-[10px]">BIN</button><button onClick={() => downloadBrowserText(encodeIntelHex(processed.crop!), 'firmware-cropped.hex', 'text/plain;charset=utf-8')} className="rounded border border-[#30363d] px-2 py-1 text-[10px]">Intel HEX</button><button onClick={() => downloadBrowserText(encodeSrec(processed.crop!), 'firmware-cropped.srec', 'text/plain;charset=utf-8')} className="rounded border border-[#30363d] px-2 py-1 text-[10px]">SREC</button></div><div className="mt-2 max-h-32 overflow-auto">{processed.chunks.map(item => <button key={item.address} onClick={() => downloadBrowserBytes(item.bytes, item.name)} className="mr-2 mt-1 rounded border border-[#30363d] px-2 py-1 font-mono text-[9px] text-gray-400">{item.name} @0x{item.address.toString(16).toUpperCase()} · {item.bytes.length} B</button>)}</div></>}</div>
         </div>
       )}
+      <div className="border-t border-[#30363d] py-3">
+        <div className="mb-2 flex flex-wrap items-center gap-2"><div className="mr-auto"><p className="text-xs text-gray-300">完整发布镜像比较</p><p className="mt-1 text-[10px] text-gray-600">在上方把多个地址段分到“基线版本”和“当前版本”；地址空洞不当作固件字节，组内重叠会拒绝。</p></div>{releaseComparison.value && <button onClick={() => downloadBrowserText(`\uFEFF${firmwareSetComparisonCsv(releaseComparison.value!)}`, `firmware-release-diff-${Date.now()}.csv`, 'text/csv;charset=utf-8')} className="rounded border border-[#30363d] px-3 py-1.5 text-[10px] text-gray-400">导出整组差异 CSV</button>}</div>
+        {releaseComparison.error && <p role="alert" className="text-xs text-red-300">{releaseComparison.error}</p>}
+        {releaseComparison.value ? <div className="space-y-2"><div className="grid gap-2 sm:grid-cols-4"><ToolResultRow label="基线分段 / 数据" value={`${releaseComparison.value.baseline.segments.length} / ${releaseComparison.value.baseline.dataBytes} B`} /><ToolResultRow label="当前分段 / 数据" value={`${releaseComparison.value.current.segments.length} / ${releaseComparison.value.current.dataBytes} B`} /><ToolResultRow label="差异字节" value={String(releaseComparison.value.changedBytes)} /><ToolResultRow label="差异区间" value={`${releaseComparison.value.differenceRangeCount}${releaseComparison.value.evidenceTruncated ? '（证据已截断）' : ''}`} /></div><div className="max-h-40 overflow-auto rounded border border-[#30363d] p-2 font-mono text-[10px]">{releaseComparison.value.differences.slice(0, 100).map(item => <div key={`${item.kind}-${item.startAddress}`} className={item.kind === 'added' ? 'text-green-300' : item.kind === 'removed' ? 'text-red-300' : 'text-yellow-300'}>{item.kind.toUpperCase()} · 0x{item.startAddress.toString(16).toUpperCase()}–0x{item.endAddress.toString(16).toUpperCase()} · {item.changedBytes} B</div>)}</div></div> : <p className="text-[10px] text-gray-600">至少各选择一个已加载分段后生成整组比较；单分段快速比较仍保留在下方。</p>}
+      </div>
       <div className="border-t border-[#30363d] pt-3">
         <p className="mb-2 text-xs text-gray-400">
           选择任意两个已导入分段进行地址感知比较

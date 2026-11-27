@@ -4,6 +4,7 @@ import { parseSrec } from '../srec/srec';
 export interface FirmwareSegment { name: string; address: number; bytes: Uint8Array }
 export type OverlapPolicy = 'reject' | 'keep-first' | 'keep-last';
 export interface FirmwareDifference { startAddress: number; endAddress: number; changedBytes: number }
+export interface FirmwareSetDifference extends FirmwareDifference { kind: 'added' | 'removed' | 'changed' }
 export interface FirmwareHole { startAddress: number; endAddress: number; bytes: number }
 export interface DecodedFirmwareArtifact { format: 'bin' | 'intel-hex' | 'motorola-srec'; segments: FirmwareSegment[]; startAddress?: number; warnings: string[] }
 export interface FirmwareArtifactInput { name: string; bytes: Uint8Array; binAddress?: number }
@@ -82,6 +83,50 @@ export function compareFirmware(left: Uint8Array, leftAddress: number, right: Ui
   for (let absolute = start; absolute < end; absolute += 1) { const li = absolute - leftAddress, ri = absolute - rightAddress, lv = li >= 0 && li < left.length ? left[li] : undefined, rv = ri >= 0 && ri < right.length ? right[ri] : undefined; if (lv !== rv) { changedBytes += 1; if (!current) current = { startAddress: absolute, endAddress: absolute, changedBytes: 1 }; else { current.endAddress = absolute; current.changedBytes += 1; } } else if (current) { differences.push(current); current = null; } }
   if (current) differences.push(current);
   return { identical: changedBytes === 0, changedBytes, differences, leftCrc32: crc32(left), rightCrc32: crc32(right) };
+}
+
+function normalizedSegmentSet(segments: FirmwareSegment[], label: string) {
+  const normalized = segments.filter(item => item.bytes.length).map(item => ({ ...item, address: address(item.address, `${label}分段基地址`) })).sort((a, b) => a.address - b.address);
+  const dataBytes = normalized.reduce((sum, item) => sum + item.bytes.length, 0);
+  if (!normalized.length) throw new Error(`${label}至少需要一个非空分段`);
+  if (dataBytes > 64 * 1024 * 1024) throw new Error(`${label}真实数据超过 64 MiB 上限`);
+  for (let index = 0; index < normalized.length; index += 1) {
+    const item = normalized[index]; if (item.address + item.bytes.length - 1 > 0xffffffff) throw new Error(`${label}分段 ${item.name} 超出 32 位地址空间`);
+    if (index && normalized[index - 1].address + normalized[index - 1].bytes.length > item.address) throw new Error(`${label}分段 ${normalized[index - 1].name} 与 ${item.name} 地址重叠，请先解决组内归属冲突`);
+  }
+  return { segments: normalized, dataBytes };
+}
+
+export function compareFirmwareSegmentSets(baselineInput: FirmwareSegment[], currentInput: FirmwareSegment[], maxEvidence = 10000) {
+  if (!Number.isInteger(maxEvidence) || maxEvidence < 1 || maxEvidence > 100000) throw new Error('差异证据上限必须是 1 到 100000');
+  const baseline = normalizedSegmentSet(baselineInput, '基线组'), current = normalizedSegmentSet(currentInput, '当前组');
+  const boundaries = [...new Set([...baseline.segments, ...current.segments].flatMap(item => [item.address, item.address + item.bytes.length]))].sort((a, b) => a - b);
+  const differences: FirmwareSetDifference[] = []; let currentDifference: FirmwareSetDifference | null = null, changedBytes = 0, differenceRangeCount = 0;
+  const finish = () => { if (!currentDifference) return; differenceRangeCount += 1; if (differences.length < maxEvidence) differences.push(currentDifference); currentDifference = null; };
+  let baselineIndex = 0, currentIndex = 0;
+  for (let boundary = 0; boundary + 1 < boundaries.length; boundary += 1) {
+    const start = boundaries[boundary], end = boundaries[boundary + 1];
+    while (baselineIndex < baseline.segments.length && baseline.segments[baselineIndex].address + baseline.segments[baselineIndex].bytes.length <= start) baselineIndex += 1;
+    while (currentIndex < current.segments.length && current.segments[currentIndex].address + current.segments[currentIndex].bytes.length <= start) currentIndex += 1;
+    const left = baseline.segments[baselineIndex], right = current.segments[currentIndex], leftActive = left && left.address <= start && left.address + left.bytes.length >= end, rightActive = right && right.address <= start && right.address + right.bytes.length >= end;
+    if (!leftActive && !rightActive) { finish(); continue; }
+    for (let absolute = start; absolute < end; absolute += 1) {
+      const leftValue = leftActive ? left.bytes[absolute - left.address] : undefined, rightValue = rightActive ? right.bytes[absolute - right.address] : undefined;
+      const kind: FirmwareSetDifference['kind'] | null = leftValue === rightValue ? null : leftValue === undefined ? 'added' : rightValue === undefined ? 'removed' : 'changed';
+      if (!kind) { finish(); continue; }
+      changedBytes += 1;
+      if (currentDifference && currentDifference.kind === kind && currentDifference.endAddress + 1 === absolute) { currentDifference.endAddress = absolute; currentDifference.changedBytes += 1; }
+      else { finish(); currentDifference = { kind, startAddress: absolute, endAddress: absolute, changedBytes: 1 }; }
+    }
+  }
+  finish();
+  const manifest = (value: ReturnType<typeof normalizedSegmentSet>) => value.segments.map(item => ({ name: portableName(item.name), startAddress: item.address, endAddress: item.address + item.bytes.length - 1, bytes: item.bytes.length, crc32: crc32(item.bytes) }));
+  return { identical: changedBytes === 0, changedBytes, differenceRangeCount, differences, evidenceTruncated: differenceRangeCount > differences.length, baseline: { dataBytes: baseline.dataBytes, segments: manifest(baseline) }, current: { dataBytes: current.dataBytes, segments: manifest(current) } };
+}
+
+export function firmwareSetComparisonCsv(result: ReturnType<typeof compareFirmwareSegmentSets>) {
+  const segmentRows = (side: 'baseline' | 'current', items: typeof result.baseline.segments) => items.map(item => `"segment","${side}","${item.name.replaceAll('"', '""')}","0x${item.startAddress.toString(16).toUpperCase()}","0x${item.endAddress.toString(16).toUpperCase()}","${item.bytes}","0x${item.crc32.toString(16).padStart(8, '0').toUpperCase()}"`);
+  return ['Record,SideOrKind,Name,StartAddress,EndAddress,Bytes,CRC32', ...segmentRows('baseline', result.baseline.segments), ...segmentRows('current', result.current.segments), ...result.differences.map(item => `"difference","${item.kind}","","0x${item.startAddress.toString(16).toUpperCase()}","0x${item.endAddress.toString(16).toUpperCase()}","${item.changedBytes}",""`)].join('\r\n');
 }
 
 export function firmwareComparisonCsv(result: ReturnType<typeof compareFirmware>) {
