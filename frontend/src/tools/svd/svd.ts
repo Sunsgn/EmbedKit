@@ -3,6 +3,8 @@ export interface SvdRegister { id: string; peripheral: string; name: string; des
 export interface SvdPeripheral { name: string; description: string; baseAddress: number; registers: SvdRegister[] }
 export interface SvdDevice { name: string; description: string; peripherals: SvdPeripheral[]; registerCount: number; fieldCount: number; warnings: string[] }
 export interface SvdAddressLookup { requestedAddress: number; match: 'register' | 'peripheral' | 'unresolved'; confidence: 'high' | 'medium' | 'none'; peripheral: SvdPeripheral | null; register: SvdRegister | null; offset: number | null; note: string }
+export interface SvdDumpDiagnostic { line: number; message: string; text: string }
+export interface DecodedSvdDumpRow { line: number; address: number; value: number; register: SvdRegister; fields: Array<{ name: string; value: number; mask: number }>; reservedMask: number; reservedValue: number; resetChanged: boolean | null }
 
 const text = (node: Element, selector: string) => node.querySelector(`:scope > ${selector}`)?.textContent?.trim() ?? '';
 function numberValue(value: string, fallback?: number) { if (!value) { if (fallback !== undefined) return fallback; throw new Error('缺少数值字段'); } const normalized = value.replaceAll('_', '').replace(/^#/, '0b'); const parsed = Number(normalized); if (!Number.isFinite(parsed) || parsed < 0 || !Number.isInteger(parsed)) throw new Error(`无效数值 ${value}`); return parsed; }
@@ -60,4 +62,37 @@ export function lookupSvdAddress(device: SvdDevice, input: string | number): Svd
     }
   }
   return { requestedAddress, match: 'unresolved', confidence: 'none', peripheral: null, register: null, offset: null, note: 'SVD 中没有覆盖该地址的外设或寄存器。' };
+}
+
+function dumpNumber(value: string) { const clean = value.trim().replaceAll('_', ''); if (!/^(?:0x[\da-f]+|[\da-f]{8}|\d+)$/i.test(clean)) return null; const parsed = /^0x/i.test(clean) || /[a-f]/i.test(clean) || /^[\da-f]{8}$/i.test(clean) ? Number.parseInt(clean.replace(/^0x/i, ''), 16) : Number(clean); return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 0xffffffff ? parsed >>> 0 : null; }
+
+export function decodeSvdRegisterDump(device: SvdDevice, source: string, maxRows = 10000) {
+  if (new TextEncoder().encode(source).length > 1024 * 1024) throw new Error('寄存器转储超过 1 MiB 上限');
+  if (!Number.isInteger(maxRows) || maxRows < 1 || maxRows > 100000) throw new Error('最大转储行数必须是 1 到 100000');
+  const rows: DecodedSvdDumpRow[] = [], diagnostics: SvdDumpDiagnostic[] = []; let header: { address: number; value: number } | null = null, truncated = false;
+  for (const [index, raw] of source.split(/\r?\n/).entries()) {
+    const text = raw.trim(); if (!text || text.startsWith('#') || text.startsWith('//')) continue;
+    if (rows.length >= maxRows) { truncated = true; break; }
+    const csv = raw.split(',').map(item => item.trim());
+    if (!header && csv.length > 1) { const lower = csv.map(item => item.toLowerCase()), addressIndex = lower.findIndex(item => ['address', 'addr', '地址'].includes(item)), valueIndex = lower.findIndex(item => ['value', 'val', '值'].includes(item)); if (addressIndex >= 0 && valueIndex >= 0) { header = { address: addressIndex, value: valueIndex }; continue; } }
+    const csvMatch = header && csv[header.address]?.trim() && csv[header.value]?.trim() ? [raw, csv[header.address], csv[header.value]] : null;
+    const match = csvMatch ?? text.match(/^\s*((?:0x)?[\da-f_]+)\s*(?:=|:|,|\s)\s*((?:0x)?[\da-f_]+)\s*$/i);
+    if (!match) { diagnostics.push({ line: index + 1, message: '无法识别地址和值', text: text.slice(0, 300) }); continue; }
+    const address = dumpNumber(match[1]), value = dumpNumber(match[2]);
+    if (address === null || value === null) { diagnostics.push({ line: index + 1, message: '地址或值不是 32 位整数', text: text.slice(0, 300) }); continue; }
+    const lookup = lookupSvdAddress(device, address);
+    if (!lookup.register || lookup.offset !== 0) { diagnostics.push({ line: index + 1, message: lookup.register ? `地址位于 ${lookup.register.id} 内但不是寄存器起始地址` : 'SVD 中未匹配寄存器起始地址', text: text.slice(0, 300) }); continue; }
+    const register = lookup.register;
+    if (register.size > 32) { diagnostics.push({ line: index + 1, message: `${register.id} 为 ${register.size} 位，当前批量解码仅支持最多 32 位`, text: text.slice(0, 300) }); continue; }
+    const fullMask = register.size === 32 ? 0xffffffff : (2 ** register.size - 1) >>> 0;
+    if (register.size < 32 && value > fullMask) { diagnostics.push({ line: index + 1, message: `值超出 ${register.size} 位寄存器范围`, text: text.slice(0, 300) }); continue; }
+    const knownMask = register.fields.reduce((mask, field) => (mask | field.mask) >>> 0, 0), reservedMask = (fullMask & ~knownMask) >>> 0;
+    rows.push({ line: index + 1, address, value, register, fields: register.fields.map(field => ({ name: field.name, value: Math.floor((value & field.mask) / 2 ** field.bitOffset), mask: field.mask })), reservedMask, reservedValue: (value & reservedMask) >>> 0, resetChanged: register.resetValue === undefined ? null : (register.resetValue >>> 0) !== value });
+  }
+  return { rows, diagnostics, truncated };
+}
+
+export function svdDumpCsv(result: ReturnType<typeof decodeSvdRegisterDump>) {
+  const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  return ['Line,Address,Value,Peripheral,Register,Access,ResetChanged,ReservedMask,ReservedValue,Fields', ...result.rows.map(row => [row.line, `0x${row.address.toString(16).padStart(8, '0').toUpperCase()}`, `0x${row.value.toString(16).padStart(8, '0').toUpperCase()}`, row.register.peripheral, row.register.name, row.register.access, row.resetChanged, `0x${row.reservedMask.toString(16).padStart(8, '0').toUpperCase()}`, `0x${row.reservedValue.toString(16).padStart(8, '0').toUpperCase()}`, row.fields.map(field => `${field.name}=${field.value}`).join(';')].map(cell).join(','))].join('\r\n');
 }
