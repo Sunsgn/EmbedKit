@@ -91,11 +91,15 @@ interface ParsedMap extends Omit<MapAnalysis, 'format' | 'formatLabel' | 'covera
 const EMPTY_TOTALS = { flash: 0, ram: 0, code: 0, roData: 0, rwData: 0, ziData: 0 };
 const hex = (value: string) => Number.parseInt(value.replace(/^0x/i, '').replace(/h$/i, ''), 16) || 0;
 const numeric = (value: string) => /^(?:0x[\da-f]+|[\da-f]+h)$/i.test(value.trim()) ? hex(value.trim()) : Number.parseInt(value.replace(/[,']/g, ''), 10) || 0;
-const basename = (value: string) => {
+export const normalizeMapModuleName = (value: string) => {
   const normalized = value.trim().replace(/\\/g, '/').replace(/^LOAD\s+/i, '');
-  const archive = normalized.match(/([^/\s]+\.(?:a|lib))\(([^()]+\.(?:o|obj))\)/i);
-  return archive ? `${archive[1]}(${archive[2]})` : normalized.split('/').pop() || normalized;
+  const archiveFirst = normalized.match(/([^/\s()[\]:]+\.(?:a|lib))\s*(?:\(|\[|:)\s*([^/\s()[\]:]+\.(?:o|obj))\s*[\])]?/i);
+  if (archiveFirst) return `${archiveFirst[1]}(${archiveFirst[2]})`;
+  const memberFirst = normalized.match(/([^/\s()[\]:]+\.(?:o|obj))\s*\(\s*([^/\s()[\]:]+\.(?:a|lib))\s*\)/i);
+  if (memberFirst) return `${memberFirst[2]}(${memberFirst[1]})`;
+  return normalized.split('/').pop()?.trim() || normalized;
 };
+const basename = normalizeMapModuleName;
 const unique = <T>(items: T[], key: (item: T) => string) => [...new Map(items.map(item => [key(item), item])).values()];
 const sectionKind = (name: string) => {
   const value = name.toLowerCase();
