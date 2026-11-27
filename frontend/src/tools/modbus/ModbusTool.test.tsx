@@ -1,6 +1,13 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as browserDownload from '../../services/browserDownload';
+import * as documentAdapter from './documentRegisterMap';
 import ModbusTool from './ModbusTool';
+
+vi.mock('./documentRegisterMap', async () => {
+  const actual = await vi.importActual<typeof import('./documentRegisterMap')>('./documentRegisterMap');
+  return { ...actual, extractModbusRegisterDocument: vi.fn() };
+});
 
 describe('ModbusTool protocol-table workflow', () => {
   it('decodes a real response using a pasted vendor register table', () => {
@@ -28,5 +35,23 @@ describe('ModbusTool protocol-table workflow', () => {
     fireEvent.change(screen.getByLabelText('映射单位列'), { target: { value: '3' } });
 
     expect(screen.getByText(/已载入/)).toBeVisible();
+  });
+
+  it('extracts a local document and waits for the user to choose a table', async () => {
+    const download = vi.spyOn(browserDownload, 'downloadBrowserText').mockReturnValue({ fileName: 'model.json' });
+    vi.mocked(documentAdapter.extractModbusRegisterDocument).mockResolvedValue({
+      extraction: { schema: 'embedkit.document-extraction', version: 1, fileName: 'meter.docx', kind: 'docx', fileBytes: 100, extractedAt: '2026-11-26T00:00:00.000Z', text: '', units: 2, unitLabel: '段落/表格行', warnings: [] },
+      candidates: [{ id: 'docx-table-1', label: 'DOCX 表格 1', source: '名称\t地址\t类型\n温度\t40001\ti16', locations: ['DOCX 表格 1 行 1'], preview: { headers: ['名称', '地址', '类型'], rows: [['温度', '40001', 'i16']], suggestedMapping: { name: 0, address: 1, type: 2 }, matchedColumns: 3, confidence: 'high', separator: 'tab' }, error: '' }],
+      warnings: [],
+    });
+    render(<ModbusTool />);
+    fireEvent.change(screen.getByLabelText('导入 Modbus 协议表'), { target: { files: [new File(['docx'], 'meter.docx')] } });
+    expect(await screen.findByText(/请选择实际寄存器表/)).toBeVisible();
+    expect(screen.queryByText(/已载入/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /DOCX 表格 1/ }));
+    expect(screen.getByText(/已载入/)).toBeVisible();
+    expect(screen.getAllByText('温度').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: '导出寄存器模型 JSON' }));
+    expect(JSON.parse(download.mock.calls[0][0])).toMatchObject({ schema: 'embedkit.modbus-register-model', version: 1, source: { fileName: 'meter.docx', candidateId: 'docx-table-1', locations: ['DOCX 表格 1 行 1'] }, definitions: [{ name: '温度', address: 0 }] });
   });
 });
