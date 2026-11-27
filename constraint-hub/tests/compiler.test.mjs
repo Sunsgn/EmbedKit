@@ -6,9 +6,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   compileKnowledgePackage,
+  computeRuntimeBundleSha256,
   ConstraintCompileError,
   inventoryDirectory,
+  sha256,
 } from '../compiler/index.mjs';
+import { ConstraintPackageLoadError, loadConstraintRuntimeBundle } from '../runtime/package-loader.mjs';
 import { routingProfile, signalMatches } from '../routing/profile.mjs';
 import { bundledSchema, schema, validate } from '../validation/schema-validator.mjs';
 
@@ -157,4 +160,35 @@ test('keeps routing profiles complete and uses bounded English matching', () => 
   assert.equal(signalMatches('current software', { value: 'current', match: 'word' }), true);
   assert.equal(signalMatches('currently running', { value: 'current', match: 'word' }), false);
   assert.equal(signalMatches('修改GPIO驱动', { value: 'gpio', match: 'word' }), true);
+});
+
+test('loads a verified runtime bundle and rejects file tampering', async () => {
+  const temporary = await temporaryPackage();
+  const output = join(temporary.root, 'runtime');
+  const compiled = await compileKnowledgePackage({ sourceDir: temporary.source, manifestPath: temporary.manifest, outputDir: output });
+  const loaded = await loadConstraintRuntimeBundle(output);
+  assert.equal(loaded.verified, true);
+  assert.equal(loaded.manifest.sourcePackageSha256, compiled.manifest.sourcePackageSha256);
+  assert.equal(loaded.manifest.runtimeBundleSha256, compiled.manifest.runtimeBundleSha256);
+  await writeFile(join(output, 'knowledge-index.json'), `${await readFile(join(output, 'knowledge-index.json'), 'utf8')} `, 'utf8');
+  await assert.rejects(() => loadConstraintRuntimeBundle(output), error => error instanceof ConstraintPackageLoadError && error.code === 'invalid-package');
+});
+
+test('rejects internally inconsistent indexes even when bundle hashes are recomputed', async () => {
+  const temporary = await temporaryPackage();
+  const output = join(temporary.root, 'runtime');
+  await compileKnowledgePackage({ sourceDir: temporary.source, manifestPath: temporary.manifest, outputDir: output });
+  const cardsPath = join(output, 'rule-cards.json');
+  const cards = JSON.parse(await readFile(cardsPath, 'utf8'));
+  cards.rules.pop();
+  const content = `${JSON.stringify(cards, null, 2)}\n`;
+  await writeFile(cardsPath, content, 'utf8');
+  const manifestPath = join(output, 'package-manifest.json');
+  const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+  const entry = manifest.runtimeFiles.find(file => file.path === 'generated/rule-cards.json');
+  entry.byteLength = Buffer.byteLength(content);
+  entry.sha256 = sha256(content);
+  manifest.runtimeBundleSha256 = computeRuntimeBundleSha256(manifest, manifest.runtimeFiles);
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+  await assert.rejects(() => loadConstraintRuntimeBundle(output), error => error instanceof ConstraintPackageLoadError && /Rule cards/.test(error.message));
 });

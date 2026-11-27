@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { canonicalJson, sha256 } from '../compiler/index.mjs';
-import { rawSignal, routingProfile, signalMatches } from '../routing/profile.mjs';
+import { rawSignal, routingProfile as defaultRoutingProfile, signalMatches } from '../routing/profile.mjs';
 import { validate } from '../validation/schema-validator.mjs';
 
 const BUDGET_PROFILES = new Set(['economy', 'standard', 'extended']);
 const COVERAGE = new Set(['complete', 'conditional', 'conflict', 'insufficient', 'invalid']);
 const PARSE_STATUSES = new Set(['parsed', 'partial', 'unsupported', 'invalid']);
-const ARTIFACT_TYPES = new Set(Object.keys(routingProfile.artifactDisciplines));
 const ARTIFACT_SOURCES = new Set(['user-file', 'eda-export', 'measurement', 'imported']);
-const HAZARD_CLASSES = new Set([...Object.keys(routingProfile.hazards), 'unknown']);
 const SEVERITY_RANK = Object.freeze({ unknown: 0, low: 1, medium: 2, high: 3, critical: 4 });
 
 export class ConstraintServiceError extends Error {
@@ -55,7 +53,7 @@ function boundedStrings(value, name, maxItems = 50, maxLength = 500) {
   return [...new Set(value.map(item => item.trim()).filter(Boolean))];
 }
 
-function normalizeTask(value) {
+function normalizeTask(value, routingProfile) {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new ConstraintServiceError('invalid-request', 'Task request must be an object');
   let requestBytes;
   try { requestBytes = Buffer.byteLength(JSON.stringify(value)); }
@@ -72,7 +70,7 @@ function normalizeTask(value) {
   if (!Array.isArray(value.artifacts || [] ) || (value.artifacts || []).length > 50) throw new ConstraintServiceError('invalid-request', 'artifacts must be a bounded array');
   const artifacts = (value.artifacts || []).map((artifact, index) => {
     if (!artifact || typeof artifact !== 'object' || typeof artifact.id !== 'string' || typeof artifact.type !== 'string' || typeof artifact.format !== 'string') throw new ConstraintServiceError('invalid-request', `artifacts[${index}] is invalid`);
-    if (!ARTIFACT_TYPES.has(artifact.type) || !ARTIFACT_SOURCES.has(artifact.source) || !/^[a-fA-F0-9]{64}$/.test(artifact.sha256 || '') || !Number.isSafeInteger(artifact.byteLength) || artifact.byteLength < 0 || !PARSE_STATUSES.has(artifact.parseStatus) || typeof artifact.capturedAt !== 'string' || !Number.isFinite(Date.parse(artifact.capturedAt))) throw new ConstraintServiceError('invalid-request', `artifacts[${index}] has invalid evidence metadata`);
+    if (!Object.hasOwn(routingProfile.artifactDisciplines, artifact.type) || !ARTIFACT_SOURCES.has(artifact.source) || !/^[a-fA-F0-9]{64}$/.test(artifact.sha256 || '') || !Number.isSafeInteger(artifact.byteLength) || artifact.byteLength < 0 || !PARSE_STATUSES.has(artifact.parseStatus) || typeof artifact.capturedAt !== 'string' || !Number.isFinite(Date.parse(artifact.capturedAt))) throw new ConstraintServiceError('invalid-request', `artifacts[${index}] has invalid evidence metadata`);
     return { ...artifact, limitations: boundedStrings(artifact.limitations || [], `artifacts[${index}].limitations`), unknowns: boundedStrings(artifact.unknowns || [], `artifacts[${index}].unknowns`) };
   });
   if (new Set(artifacts.map(artifact => artifact.id)).size !== artifacts.length) throw new ConstraintServiceError('invalid-request', 'artifact ids must be unique');
@@ -98,7 +96,7 @@ function normalizeTask(value) {
     }
   }
   const declaredClasses = boundedStrings(value.hardware?.hazardAssessment?.userDeclaredClasses || [], 'hardware.hazardAssessment.userDeclaredClasses', 20, 100).map(item => item.toLowerCase());
-  if (declaredClasses.some(item => !HAZARD_CLASSES.has(item))) throw new ConstraintServiceError('invalid-request', 'Unknown hardware hazard class');
+  if (declaredClasses.some(item => !Object.hasOwn(routingProfile.hazards, item) && item !== 'unknown')) throw new ConstraintServiceError('invalid-request', 'Unknown hardware hazard class');
   const detectedClasses = [];
   for (const [hazard, definition] of Object.entries(routingProfile.hazards)) {
     const signal = definition.signals.find(candidate => signalMatches(value.task, candidate));
@@ -163,6 +161,7 @@ export function createConstraintService({
   manifest,
   knowledgeIndex,
   ruleCards,
+  routingProfile = defaultRoutingProfile,
   now = Date.now,
   createId = randomUUID,
   maxSessions = 32,
@@ -251,6 +250,8 @@ export function createConstraintService({
       packageId: manifest.packageId,
       packageVersion: manifest.packageVersion,
       packageSha256: manifest.packageSha256,
+      sourcePackageSha256: manifest.sourcePackageSha256 || null,
+      runtimeBundleSha256: manifest.runtimeBundleSha256 || null,
       trustStatus: manifest.trustStatus,
       ruleCount: rules.size,
       lessonCount: knowledgeIndex.lessons?.length || 0,
@@ -261,7 +262,7 @@ export function createConstraintService({
   function beginTask(input) {
     expireSessions();
     if (sessions.size >= maxSessions) throw new ConstraintServiceError('session-limit', `At most ${maxSessions} active sessions are allowed`);
-    const task = normalizeTask(input);
+    const task = normalizeTask(input, routingProfile);
     const routed = route(task);
     task.hazardAssessment.triggerRuleIds = routed.ordered.filter(id => (rules.get(id).disciplines || []).some(discipline => ['hardware', 'pcb', 'bom'].includes(discipline.toLowerCase())));
     const budget = manifest.budgets[task.budgetProfile];
@@ -275,6 +276,8 @@ export function createConstraintService({
       packageId: manifest.packageId,
       packageVersion: manifest.packageVersion,
       packageSha256: manifest.packageSha256,
+      sourcePackageSha256: manifest.sourcePackageSha256 || null,
+      runtimeBundleSha256: manifest.runtimeBundleSha256 || null,
       constraintWorkflowStatus: decision.constraintWorkflowStatus,
       requiredGate: decision.requiredGate,
       knowledgeAccess: decision.knowledgeAccess,
@@ -303,6 +306,8 @@ export function createConstraintService({
         sessionId: id,
         packageVersion: manifest.packageVersion,
         packageSha256: manifest.packageSha256,
+        sourcePackageSha256: manifest.sourcePackageSha256 || null,
+        runtimeBundleSha256: manifest.runtimeBundleSha256 || null,
         constraintWorkflowStatus: 'blocked',
         requiredGate: { type: 'budget-increase', reasonCodes: ['response-budget-insufficient'] },
         knowledgeAccess: 'limited',

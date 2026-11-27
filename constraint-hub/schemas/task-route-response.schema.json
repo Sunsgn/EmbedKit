@@ -11,6 +11,8 @@
     "packageId": { "type": "string" },
     "packageVersion": { "type": "string" },
     "packageSha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "sourcePackageSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
+    "runtimeBundleSha256": { "type": ["string", "null"], "pattern": "^[a-f0-9]{64}$" },
     "constraintWorkflowStatus": { "enum": ["plan-required", "blocked"] },
     "requiredGate": { "$ref": "#/$defs/gate" },
     "knowledgeAccess": { "enum": ["allowed", "limited", "denied"] },

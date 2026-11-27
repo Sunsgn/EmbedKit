@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
+import { routingProfile } from '../routing/profile.mjs';
 
 const RULE_ID = /^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$/;
 const LESSON_ID = /^LESSON-[A-Z0-9]+-[0-9]{3,}$/;
@@ -45,6 +46,16 @@ export function canonicalJson(value, pretty = false) {
 
 export function sha256(value) {
   return createHash('sha256').update(value).digest('hex');
+}
+
+export function computeRuntimeBundleSha256(manifest, runtimeFiles) {
+  return sha256(canonicalJson({
+    packageId: manifest.packageId,
+    packageVersion: manifest.packageVersion,
+    mcpProtocolVersion: manifest.mcpProtocolVersion,
+    compilerVersion: manifest.compilerVersion,
+    files: runtimeFiles.map(({ path, byteLength, sha256: digest }) => ({ path, byteLength, sha256: digest })).sort((a, b) => compareText(a.path, b.path)),
+  }));
 }
 
 function assert(condition, message, errors) {
@@ -343,6 +354,7 @@ export async function compileKnowledgePackage({ sourceDir, manifestPath, outputD
     'rule-cards.json': { schemaVersion: 1, rules: cards },
     'relationships.json': { schemaVersion: 1, rules: relationships },
     'knowledge-index.json': { schemaVersion: 1, rules: publicRules, lessons: publicLessons },
+    'routing-profile.json': routingProfile,
   };
   const generatedFiles = Object.entries(generatedValues).map(([path, value]) => {
     const content = canonicalJson(value, true);
@@ -350,6 +362,15 @@ export async function compileKnowledgePackage({ sourceDir, manifestPath, outputD
   });
   const files = [...sourceFiles.map(file => ({ ...file, path: `source/${file.path}` })), ...generatedFiles.map(({ content, ...file }) => file)]
     .sort((a, b) => compareText(a.path, b.path));
+  const sourceManifestFiles = sourceFiles.map(file => ({ ...file, path: `source/${file.path}` })).sort((a, b) => compareText(a.path, b.path));
+  const runtimeFiles = generatedFiles.map(({ content, ...file }) => file).sort((a, b) => compareText(a.path, b.path));
+  const sourcePackageSha256 = sha256(canonicalJson({
+    packageId: manifest.packageId,
+    packageVersion: manifest.packageVersion,
+    compilerVersion: manifest.compilerVersion,
+    files: sourceManifestFiles,
+  }));
+  const runtimeBundleSha256 = computeRuntimeBundleSha256(manifest, runtimeFiles);
   const packageSha256 = sha256(canonicalJson({
     packageId: manifest.packageId,
     packageVersion: manifest.packageVersion,
@@ -364,16 +385,22 @@ export async function compileKnowledgePackage({ sourceDir, manifestPath, outputD
   const packageManifest = {
     ...manifest,
     packageSha256,
+    sourcePackageSha256,
+    runtimeBundleSha256,
     signatureAlgorithm: manifest.trustStatus === 'signed' ? 'Ed25519' : null,
     signature: null,
     signingKeyId: null,
     files,
+    sourceFiles: sourceManifestFiles,
+    runtimeFiles,
   };
   const report = {
     schemaVersion: 1,
     packageId: manifest.packageId,
     packageVersion: manifest.packageVersion,
     packageSha256,
+    sourcePackageSha256,
+    runtimeBundleSha256,
     sourceFileCount: sourceFiles.length,
     ruleCount: rules.length,
     lessonCount: lessons.length,
