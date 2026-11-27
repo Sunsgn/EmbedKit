@@ -57,4 +57,12 @@ describe('CrcTool engineering workflow', () => {
     expect(screen.getByLabelText('CRC 多项式')).toHaveValue('0x1021');
     expect(screen.getByText(/请用 check 向量验证/)).toBeVisible();
   });
+
+  it('marks imported parameters verified only after declared catalogue vectors pass', () => {
+    render(<CrcTool />);
+    fireEvent.click(screen.getByText('从参数文本建立候选模型'));
+    fireEvent.change(screen.getByLabelText('CRC 参数文本'), { target: { value: 'Name=MODBUS\nWidth=16\nPoly=8005\nInit=FFFF\nRefIn=true\nRefOut=true\nXorOut=0000\nCheck=4B37\nResidue=0000' } });
+    expect(screen.getByText('CRC 参数已通过目录向量验证')).toBeVisible();
+    expect(screen.getByText(/期望 0x4B37 \/ 实际 0x4B37 \/ 通过/)).toBeVisible();
+  });
 });

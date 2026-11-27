@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { appendCrc, calculateCrcBatch, calculateCrcRange, calculateCrcSummary, crcBatchCsv, crcBatchMarkdown, CRC_PRESETS, generateCrcC, parseCrcParameterText, processCrcBatch, verifyTrailingCrc } from './crc';
+import { appendCrc, calculateCrcBatch, calculateCrcRange, calculateCrcSummary, crcBatchCsv, crcBatchMarkdown, CRC_PRESETS, generateCrcC, parseCrcParameterText, processCrcBatch, verifyCrcCatalogueVectors, verifyTrailingCrc } from './crc';
 
 describe('CRC tool domain', () => {
   it('matches the standard 123456789 check vectors', () => {
@@ -54,6 +54,23 @@ XorOut = 0000`);
     expect(candidate.parameters).toEqual(CRC_PRESETS['crc16-modbus']);
     expect(candidate.evidence).toEqual(expect.arrayContaining([{ field: 'polynomial', line: 3, text: 'Poly = 0x8005' }]));
     expect(candidate.unknowns).toEqual([]);
+  });
+
+  it('extracts and deterministically verifies catalogue check and residue vectors', () => {
+    const candidate = parseCrcParameterText(`Name: CRC-16/MODBUS
+Width: 16
+Poly: 8005
+Init: FFFF
+RefIn: true
+RefOut: true
+XorOut: 0000
+Check: 4B37
+Residue: 0000`);
+    expect(candidate).toMatchObject({ check: 0x4b37, residue: 0, evidence: expect.arrayContaining([{ field: 'check', line: 8, text: 'Check: 4B37' }]) });
+    expect(verifyCrcCatalogueVectors(candidate.parameters as typeof CRC_PRESETS['crc16-modbus'], candidate.check, candidate.residue)).toMatchObject({ verified: true, check: { valid: true }, residue: { valid: true } });
+    expect(verifyCrcCatalogueVectors(CRC_PRESETS['crc32-iso-hdlc'], 0xcbf43926, 0xdebb20e3).verified).toBe(true);
+    expect(verifyCrcCatalogueVectors(CRC_PRESETS['crc16-modbus'], 0x1234, 0).verified).toBe(false);
+    expect(() => verifyCrcCatalogueVectors(CRC_PRESETS['crc16-modbus'], undefined, 0)).toThrow('必须明确声明 check');
   });
 
   it('retains missing CRC parameters as unknown instead of guessing', () => {

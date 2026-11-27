@@ -16,7 +16,9 @@ export interface CrcParameters {
 
 export interface CrcParameterTextCandidate {
   parameters: Partial<CrcParameters>;
-  evidence: Array<{ field: keyof CrcParameters; line: number; text: string }>;
+  check?: number;
+  residue?: number;
+  evidence: Array<{ field: keyof CrcParameters | 'check' | 'residue'; line: number; text: string }>;
   unknowns: string[];
 }
 
@@ -63,6 +65,7 @@ export function parseCrcParameterText(source: string): CrcParameterTextCandidate
   if (source.length > CRC_PARAMETER_TEXT_MAX_CHARS) throw new Error('CRC 参数文本超过 64 KiB 上限');
   if (!source.trim()) throw new Error('CRC 参数文本为空');
   const parameters: Partial<CrcParameters> = {}, evidence: CrcParameterTextCandidate['evidence'] = [], lines = source.split(/\r?\n/);
+  let check: number | undefined, residue: number | undefined;
   const rules: Array<{ field: keyof CrcParameters; pattern: RegExp; parse: (value: string) => string | number | boolean }> = [
     { field: 'name', pattern: /^\s*(?:name|model|模型|名称)\s*[:=]\s*(.+?)\s*$/i, parse: value => value.trim().slice(0, 80) },
     { field: 'width', pattern: /^\s*(?:width|位宽)\s*[:=]\s*(\d+)\s*$/i, parse: value => Number(value) },
@@ -73,6 +76,16 @@ export function parseCrcParameterText(source: string): CrcParameterTextCandidate
     { field: 'xorOutput', pattern: /^\s*(?:xorout|xor\s*output|结果异或)\s*[:=]\s*(0x[\da-f]+|[\da-f]+)\s*$/i, parse: value => parseCrcParameter(value, '结果异或') },
   ];
   lines.forEach((text, index) => {
+    const vector = text.match(/^\s*(check|residue|校验向量|余数)\s*[:=]\s*(0x[\da-f]+|[\da-f]+)\s*$/i);
+    if (vector) {
+      const field = /residue|余数/i.test(vector[1]) ? 'residue' : 'check';
+      if (field === 'check' ? check !== undefined : residue !== undefined) throw new Error(`第 ${index + 1} 行重复声明 ${field}`);
+      const parsed = parseCrcParameter(vector[2], field);
+      if (field === 'check') check = parsed;
+      else residue = parsed;
+      evidence.push({ field, line: index + 1, text: text.trim().slice(0, 300) });
+      return;
+    }
     for (const rule of rules) {
       const match = text.match(rule.pattern);
       if (!match) continue;
@@ -83,7 +96,7 @@ export function parseCrcParameterText(source: string): CrcParameterTextCandidate
   const required: Array<keyof CrcParameters> = ['width', 'polynomial', 'initial', 'reflectInput', 'reflectOutput', 'xorOutput'], unknowns = required.filter(field => parameters[field] === undefined).map(field => `未找到 ${field}`);
   if (!parameters.name) parameters.name = '导入的 CRC 参数候选';
   if (!unknowns.length && !normalizeCrcParameters(parameters)) throw new Error('提取出的 CRC 参数超出声明位宽或范围无效');
-  return { parameters, evidence, unknowns };
+  return { parameters, check, residue, evidence, unknowns };
 }
 
 export function calculateParameterizedCrc(bytes: Uint8Array, parameters: CrcParameters): number {
@@ -108,6 +121,22 @@ function inputBytes(value: string, mode: CrcInputMode) { return mode === 'hex' ?
 function resultBytes(result: number, width: number, order: CrcByteOrder) {
   const length = Math.ceil(width / 8), bytes = Uint8Array.from({ length }, (_, index) => result >>> ((length - index - 1) * 8) & 0xff);
   return order === 'little' ? Uint8Array.from(bytes).reverse() : bytes;
+}
+
+export function verifyCrcCatalogueVectors(parameters: CrcParameters, check?: number, residue?: number) {
+  const mask = widthMask(parameters.width), message = new TextEncoder().encode('123456789');
+  const actualCheck = calculateParameterizedCrc(message, parameters);
+  const checkResult = check === undefined ? null : { expected: check, actual: actualCheck, valid: check === actualCheck };
+  let residueResult: { expected: number; actual: number; valid: boolean } | null = null;
+  if (residue !== undefined) {
+    if (check === undefined) throw new Error('验证 residue 前必须明确声明 check 向量');
+    const order: CrcByteOrder = parameters.reflectOutput ? 'little' : 'big';
+    const codeword = Uint8Array.from([...message, ...resultBytes(actualCheck, parameters.width, order)]);
+    const residueValue = (calculateParameterizedCrc(codeword, parameters) ^ parameters.xorOutput) >>> 0;
+    const actualResidue = parameters.width === 32 ? residueValue : residueValue & mask;
+    residueResult = { expected: residue, actual: actualResidue, valid: residue === actualResidue };
+  }
+  return { vector: '123456789', check: checkResult, residue: residueResult, verified: Boolean(checkResult?.valid && (!residueResult || residueResult.valid)) };
 }
 export function calculateCrcRange(value: string, mode: CrcInputMode, parameters: CrcParameters, start = 0, end?: number) {
   const allBytes = inputBytes(value, mode);
