@@ -59,6 +59,22 @@ describe('FrameTool stream workflow', () => {
     expect(screen.getByText(/长度值固定表示“命令 \+ 负载”/)).toBeVisible();
   });
 
+  it('configures byte stuffing and exposes the escaped wire frame', () => {
+    render(<FrameTool />);
+    fireEvent.click(screen.getByLabelText('启用字节转义'));
+    fireEvent.change(screen.getByLabelText('负载 HEX'), { target: { value: 'AA 7D' } });
+    expect(screen.getByText('AA 55 03 10 7D 8A 7D 5D 39')).toBeVisible();
+    expect(screen.getByText(/长度和校验均基于转义前逻辑帧/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('帧模板名称'), { target: { value: '带转义模板' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存帧模板' }));
+    fireEvent.click(screen.getByLabelText('启用字节转义'));
+    const presets = screen.getByLabelText('已保存帧模板') as HTMLSelectElement;
+    const saved = Array.from(presets.options).find(option => option.textContent === '带转义模板');
+    fireEvent.change(presets, { target: { value: saved?.value } });
+    expect(screen.getByLabelText('启用字节转义')).toBeChecked();
+    expect(screen.getByLabelText('转义保留字节')).toHaveValue('7D AA 55');
+  });
+
   it('extracts evidence from pasted protocol text and requires confirmation before saving', () => {
     render(<FrameTool />);
     fireEvent.change(screen.getByLabelText('协议资料原文'), { target: { value: '# 温控协议\n帧头：5A A5\n命令码宽度：2 字节\n长度字段：1 字节\n校验：CRC16-Modbus' } });

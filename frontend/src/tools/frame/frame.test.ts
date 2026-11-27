@@ -37,6 +37,22 @@ describe('custom protocol frame domain', () => {
     expect(() => buildCustomFrame(template, 0x10, payload)).toThrow('1 字节长度字段不能表示超过 255 字节');
     expect(buildCustomFrame({ ...template, lengthBytes: 2, checksum: 'none' }, 0x10, payload).payload).toHaveLength(255);
   });
+  it('escapes reserved bytes after the header and parses their logical frame', () => {
+    const escaped = { ...template, checksum: 'none' as const, escape: { escapeByte: 0x7d, xorMask: 0x20, reservedBytes: [0xaa, 0x55, 0x7d] } };
+    const built = buildCustomFrame(escaped, 0x10, 'AA 7D 55 01');
+    expect(built.hex).toBe('AA 55 05 10 7D 8A 7D 5D 7D 75 01');
+    expect(built.logicalHex).toBe('AA 55 05 10 AA 7D 55 01');
+    expect(parseCustomFrame(escaped, built.hex).payload).toEqual(Uint8Array.of(0xaa, 0x7d, 0x55, 1));
+    const second = buildCustomFrame(escaped, 0x11, 'AA').hex;
+    expect(parseFrameStream(escaped, `00 ${built.hex} ${second}`).frames.map(frame => frame.result?.command)).toEqual([0x10, 0x11]);
+    expect(() => parseCustomFrame(escaped, 'AA 55 02 10 AA')).toThrow('保留字节未转义');
+  });
+  it('preserves an incomplete escape sequence as a trailing stream fragment', () => {
+    const escaped = { ...template, checksum: 'none' as const, escape: { escapeByte: 0x7d, xorMask: 0x20, reservedBytes: [0x7d] } };
+    const result = parseFrameStream(escaped, 'AA 55 02 10 7D');
+    expect(result.frames).toHaveLength(0);
+    expect(result.trailing).toEqual(Uint8Array.of(0xaa, 0x55, 2, 0x10, 0x7d));
+  });
   it('locates header, length and checksum failures by byte offset', () => {
     expect(() => parseCustomFrame(template, 'AB 55 03 10 01 02 15')).toThrow('字节偏移 0');
     expect(() => parseCustomFrame(template, 'AA 55 04 10 01 02 16')).toThrow('字节偏移 2');
@@ -66,6 +82,7 @@ describe('custom protocol frame domain', () => {
     expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'frame' })).toEqual(template);
     expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'payload' })).toEqual({ ...template, checksumCoverage: 'payload' });
     expect(normalizeFrameTemplate({ ...template, lengthBytes: 2, lengthEndian: 'little' })).toEqual({ ...template, lengthBytes: 2, lengthEndian: 'little' });
+    expect(normalizeFrameTemplate({ ...template, escape: { escapeByte: 0x7d, xorMask: 0x20, reservedBytes: [0xaa, 0x7d, 0xaa] } })).toEqual({ ...template, escape: { escapeByte: 0x7d, xorMask: 0x20, reservedBytes: [0x7d, 0xaa] } });
     expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'unknown' })).toBeNull();
     expect(normalizeFrameTemplate({ ...template, header: 'not-hex' })).toBeNull();
     const result = parseFrameStream(template, buildCustomFrame(template, 0x10, '01').hex);
