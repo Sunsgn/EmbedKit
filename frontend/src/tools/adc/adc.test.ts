@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateAdc } from './adc';
+import { adcEngineeringCsv, analyzeAdcMeasurement, calculateAdc } from './adc';
 
 describe('ADC and divider tool domain', () => {
   it('calculates quantization and divider source voltage', () => {
@@ -20,5 +20,19 @@ describe('ADC and divider tool domain', () => {
     expect(() => calculateAdc(12, 0, 0)).toThrow('大于 0');
     expect(() => calculateAdc(12, 3.3, 4096)).toThrow('0 到 4095');
     expect(() => calculateAdc(12, 3.3, 0, 1, 0)).toThrow('下拉电阻大于 0');
+  });
+
+  it('calculates tolerance bounds, settling evidence, calibration and power', () => {
+    const result = analyzeAdcMeasurement({ bits: 12, referenceVoltage: 3.3, referenceTolerancePercent: 1, raw: 2048, resistorTop: 10_000, resistorBottom: 10_000, resistorTolerancePercent: 1, samplingCapacitancePf: 10, sampleTimeNs: 1000, calibration: { lowCode: 0, lowVoltage: 0, highCode: 4095, highVoltage: 3.28 } });
+    expect(result.pinVoltageRange.minimum).toBeLessThan(result.nominal.pinVoltage);
+    expect(result.sourceVoltageRange.maximum).toBeGreaterThan(result.nominal.sourceVoltage);
+    expect(result).toMatchObject({ theveninOhms: 5000, settling: { settled: true }, calibratedVoltage: expect.any(Number) });
+    expect(adcEngineeringCsv(result)).toContain('settling_residual');
+  });
+
+  it('rejects incomplete sampling evidence and invalid calibration', () => {
+    const base = { bits: 12, referenceVoltage: 3.3, referenceTolerancePercent: 1, raw: 1, resistorTop: 10_000, resistorBottom: 10_000, resistorTolerancePercent: 1 };
+    expect(() => analyzeAdcMeasurement({ ...base, samplingCapacitancePf: 10 })).toThrow('必须同时');
+    expect(() => analyzeAdcMeasurement({ ...base, calibration: { lowCode: 100, lowVoltage: 0, highCode: 10, highVoltage: 1 } })).toThrow('递增');
   });
 });
