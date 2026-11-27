@@ -162,7 +162,7 @@ function validateManifest(manifest) {
   if (errors.length) return errors;
   assert(/^[a-z0-9][a-z0-9._-]+$/.test(manifest.packageId || ''), 'manifest.packageId is invalid', errors);
   for (const key of ['packageVersion', 'compilerVersion']) assert(isString(manifest[key], 100), `manifest.${key} is required`, errors);
-  for (const key of ['manifestSchemaVersion', 'ruleSchemaVersion', 'lessonSchemaVersion', 'taskPlanSchemaVersion', 'mcpProtocolVersion']) {
+  for (const key of ['manifestSchemaVersion', 'ruleSchemaVersion', 'lessonSchemaVersion', 'taskContextSchemaVersion', 'taskPlanSchemaVersion', 'mcpProtocolVersion']) {
     assert(Number.isInteger(manifest[key]) && manifest[key] >= 1, `manifest.${key} must be a positive integer`, errors);
   }
   assert(['untrusted-local', 'signed'].includes(manifest.trustStatus), 'manifest.trustStatus is invalid', errors);
@@ -356,6 +356,7 @@ export async function compileKnowledgePackage({ sourceDir, manifestPath, outputD
     manifestSchemaVersion: manifest.manifestSchemaVersion,
     ruleSchemaVersion: manifest.ruleSchemaVersion,
     lessonSchemaVersion: manifest.lessonSchemaVersion,
+    taskContextSchemaVersion: manifest.taskContextSchemaVersion,
     taskPlanSchemaVersion: manifest.taskPlanSchemaVersion,
     compilerVersion: manifest.compilerVersion,
     files,

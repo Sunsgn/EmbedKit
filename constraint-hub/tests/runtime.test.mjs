@@ -43,6 +43,98 @@ test('marks an unclassified unknown-platform task conditional and blocked', asyn
   assert.deepEqual(result.unknownDisciplines, ['task-classification']);
 });
 
+test('keeps a pure software task free of unrelated hardware, PCB, and BOM rules', async () => {
+  const service = await fixtureService();
+  const result = service.beginTask({ task: 'Refactor software driver error handling', requestedDisciplines: ['software'], platform: 'rtos' });
+  assert.equal(result.coverageStatus, 'complete');
+  assert.deepEqual(result.matchedRuleIds, ['TEST-CORE-001', 'TEST-SW-001']);
+  assert.deepEqual(result.detectedDisciplines, ['software']);
+});
+
+test('detects GPIO as a software and hardware co-design task', async () => {
+  const service = await fixtureService();
+  const result = service.beginTask({
+    task: '修改GPIO驱动和引脚配置',
+    requestedDisciplines: ['software'],
+    platform: 'bare-metal',
+    hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } },
+  });
+  assert.equal(result.coverageStatus, 'complete');
+  assert.equal(result.constraintWorkflowStatus, 'plan-required');
+  assert.deepEqual(result.detectedDisciplines, ['software', 'hardware', 'verification']);
+  assert.ok(result.matchedRuleIds.includes('TEST-HW-001'));
+  assert.ok(result.matchedRuleIds.includes('TEST-VERIFY-001'));
+  assert.equal(result.hazardAssessment.effectiveSeverity, 'low');
+});
+
+test('routes a power component replacement across hardware, PCB, BOM, and verification', async () => {
+  const service = await fixtureService();
+  const result = service.beginTask({
+    task: '替换电源芯片并审核PCB布局和验证测量结果',
+    platform: 'bare-metal',
+    hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } },
+  });
+  for (const discipline of ['hardware', 'pcb', 'bom', 'verification']) assert.ok(result.detectedDisciplines.includes(discipline));
+  for (const id of ['TEST-HW-001', 'TEST-PCB-001', 'TEST-BOM-001', 'TEST-VERIFY-001']) assert.ok(result.matchedRuleIds.includes(id));
+});
+
+test('forces manual approval for mains tasks and does not let a low-voltage declaration lower detected risk', async () => {
+  const service = await fixtureService();
+  const result = service.beginTask({
+    task: '修改市电电源输入和测量方案',
+    platform: 'bare-metal',
+    hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } },
+  });
+  assert.equal(result.hazardAssessment.effectiveSeverity, 'critical');
+  assert.equal(result.hazardAssessment.manualApprovalRequired, true);
+  assert.equal(result.constraintWorkflowStatus, 'blocked');
+  assert.ok(result.hazardAssessment.detectedClasses.includes('mains'));
+});
+
+test('uses artifact evidence additively and blocks partial parses', async () => {
+  const service = await fixtureService();
+  const result = service.beginTask({
+    task: 'Review generated board output',
+    requestedDisciplines: ['software'],
+    platform: 'bare-metal',
+    artifacts: [{ id: 'pcb-1', type: 'pcb', format: 'generic-pcb', sha256: 'ab'.repeat(32), byteLength: 1024, capturedAt: '2026-11-27T00:00:00.000Z', source: 'eda-export', parseStatus: 'partial', limitations: ['net classes unavailable'], unknowns: ['stackup'] }],
+  });
+  assert.ok(result.detectedDisciplines.includes('pcb'));
+  assert.ok(result.detectedDisciplines.includes('hardware'));
+  assert.ok(result.detectedDisciplines.includes('verification'));
+  assert.ok(result.matchedRuleIds.includes('TEST-PCB-001'));
+  assert.equal(result.coverageStatus, 'conditional');
+  assert.ok(result.unknownDisciplines.includes('artifact-parsing'));
+  assert.equal(result.constraintWorkflowStatus, 'blocked');
+});
+
+test('returns conflict when simultaneously selected hardware rules conflict', async () => {
+  const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath });
+  const knowledgeIndex = structuredClone(compiled.generated['knowledge-index.json']);
+  knowledgeIndex.rules.find(rule => rule.id === 'TEST-HW-001').conflictsWith = ['TEST-BOM-001'];
+  const service = await fixtureService({ knowledgeIndex });
+  const result = service.beginTask({
+    task: '器件替代和硬件审核',
+    platform: 'bare-metal',
+    hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } },
+  });
+  assert.equal(result.coverageStatus, 'conflict');
+  assert.equal(result.constraintWorkflowStatus, 'blocked');
+  assert.deepEqual(result.conflicts, [['TEST-BOM-001', 'TEST-HW-001']]);
+});
+
+test('rejects invalid artifact evidence and unknown hazard classes', async () => {
+  const service = await fixtureService();
+  assert.throws(
+    () => service.beginTask({ task: 'Review PCB', platform: 'bare-metal', artifacts: [{ id: 'bad', type: 'pcb', format: 'x', sha256: 'bad', byteLength: 1, parseStatus: 'parsed' }] }),
+    error => error instanceof ConstraintServiceError && error.code === 'invalid-request',
+  );
+  assert.throws(
+    () => service.beginTask({ task: 'Review hardware', platform: 'bare-metal', hardware: { hazardAssessment: { userDeclaredClasses: ['imaginary-hazard'] } } }),
+    error => error instanceof ConstraintServiceError && error.code === 'invalid-request',
+  );
+});
+
 test('returns rule details once and deduplicates unchanged details', async () => {
   const service = await fixtureService();
   const task = service.beginTask({ task: 'driver update', disciplines: ['software'], platform: 'rtos' });

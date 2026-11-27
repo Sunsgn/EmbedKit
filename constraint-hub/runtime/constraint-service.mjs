@@ -3,6 +3,22 @@ import { canonicalJson, sha256 } from '../compiler/index.mjs';
 
 const BUDGET_PROFILES = new Set(['economy', 'standard', 'extended']);
 const COVERAGE = new Set(['complete', 'conditional', 'conflict', 'insufficient', 'invalid']);
+const PARSE_STATUSES = new Set(['parsed', 'partial', 'unsupported', 'invalid']);
+const ARTIFACT_TYPES = new Set(['schematic', 'pcb', 'netlist', 'bom', 'erc-report', 'drc-report', 'simulation-report', 'measurement-log', 'firmware-pin-config']);
+const ARTIFACT_SOURCES = new Set(['user-file', 'eda-export', 'measurement', 'imported']);
+const HAZARD_CLASSES = new Set(['low-voltage', 'high-voltage', 'mains', 'high-current', 'battery', 'thermal', 'motor', 'rf', 'laser', 'safety-critical', 'unknown']);
+const DISCIPLINE_SIGNALS = Object.freeze({
+  software: ['software', 'firmware', 'driver', 'code', '软件', '固件', '驱动', 'gpio', 'adc', 'pwm'],
+  hardware: ['hardware', 'schematic', 'voltage', 'current', 'power', 'gpio', 'adc', 'pwm', '硬件', '原理图', '电压', '电流', '电源', '市电', '电池', '器件替代', '芯片替代'],
+  pcb: ['pcb', 'layout', 'routing', 'board', '布局', '布线', '电路板'],
+  bom: ['bom', 'component substitution', 'part replacement', '物料', '器件替代', '芯片替代', '替代料', '替换'],
+  verification: ['test', 'verify', 'measurement', 'bring-up', '测试', '验证', '测量', '上电', 'adc', 'pwm', '电源', '替代'],
+});
+const ARTIFACT_DISCIPLINES = Object.freeze({
+  schematic: ['hardware'], netlist: ['hardware'], 'erc-report': ['hardware', 'verification'],
+  pcb: ['pcb'], 'drc-report': ['pcb', 'verification'], bom: ['bom', 'hardware'],
+  'measurement-log': ['verification'], 'firmware-pin-config': ['software', 'hardware'],
+});
 
 export class ConstraintServiceError extends Error {
   constructor(code, message, details = {}) {
@@ -54,9 +70,46 @@ function normalizeTask(value) {
   const budgetProfile = value.budgetProfile || 'standard';
   if (!BUDGET_PROFILES.has(budgetProfile)) throw new ConstraintServiceError('invalid-request', 'Unknown budget profile');
   const platform = typeof value.platform === 'string' && value.platform.trim() ? value.platform.trim().toLowerCase() : 'unknown';
+  const requestedDisciplines = boundedStrings(value.requestedDisciplines || value.disciplines || [], 'requestedDisciplines', 20, 100).map(item => item.toLowerCase());
+  if (value.hardware !== undefined && (!value.hardware || typeof value.hardware !== 'object' || Array.isArray(value.hardware))) throw new ConstraintServiceError('invalid-request', 'hardware must be an object');
+  if (!Array.isArray(value.artifacts || [] ) || (value.artifacts || []).length > 50) throw new ConstraintServiceError('invalid-request', 'artifacts must be a bounded array');
+  const artifacts = (value.artifacts || []).map((artifact, index) => {
+    if (!artifact || typeof artifact !== 'object' || typeof artifact.id !== 'string' || typeof artifact.type !== 'string' || typeof artifact.format !== 'string') throw new ConstraintServiceError('invalid-request', `artifacts[${index}] is invalid`);
+    if (!ARTIFACT_TYPES.has(artifact.type) || !ARTIFACT_SOURCES.has(artifact.source) || !/^[a-fA-F0-9]{64}$/.test(artifact.sha256 || '') || !Number.isSafeInteger(artifact.byteLength) || artifact.byteLength < 0 || !PARSE_STATUSES.has(artifact.parseStatus) || typeof artifact.capturedAt !== 'string' || !Number.isFinite(Date.parse(artifact.capturedAt))) throw new ConstraintServiceError('invalid-request', `artifacts[${index}] has invalid evidence metadata`);
+    return { ...artifact, limitations: boundedStrings(artifact.limitations || [], `artifacts[${index}].limitations`), unknowns: boundedStrings(artifact.unknowns || [], `artifacts[${index}].unknowns`) };
+  });
+  const detectedDisciplines = new Set();
+  const lowered = value.task.toLowerCase();
+  for (const [discipline, signals] of Object.entries(DISCIPLINE_SIGNALS)) if (signals.some(signal => lowered.includes(signal))) detectedDisciplines.add(discipline);
+  for (const artifact of artifacts) for (const discipline of ARTIFACT_DISCIPLINES[artifact.type] || []) detectedDisciplines.add(discipline);
+  if (detectedDisciplines.has('pcb') || detectedDisciplines.has('bom')) detectedDisciplines.add('hardware');
+  if (detectedDisciplines.has('hardware')) detectedDisciplines.add('verification');
+  const declaredClasses = boundedStrings(value.hardware?.hazardAssessment?.userDeclaredClasses || [], 'hardware.hazardAssessment.userDeclaredClasses', 20, 100).map(item => item.toLowerCase());
+  if (declaredClasses.some(item => !HAZARD_CLASSES.has(item))) throw new ConstraintServiceError('invalid-request', 'Unknown hardware hazard class');
+  const detectedClasses = [];
+  for (const [hazard, signals] of Object.entries({ mains: ['mains', '市电'], battery: ['battery', '锂电', '电池'], 'high-voltage': ['high voltage', '高压'], 'high-current': ['high current', '大电流'], thermal: ['thermal', '温升', '过热'], motor: ['motor', '电机'], rf: ['radio frequency', '射频'], laser: ['laser', '激光'] })) {
+    if (signals.some(signal => lowered.includes(signal))) detectedClasses.push(hazard);
+  }
+  const hazardClasses = [...new Set([...detectedClasses, ...declaredClasses])];
+  const critical = hazardClasses.some(item => ['mains', 'safety-critical'].includes(item));
+  const high = hazardClasses.some(item => ['high-voltage', 'high-current', 'battery', 'thermal', 'motor', 'rf', 'laser', 'unknown'].includes(item));
+  const hardwareDetected = detectedDisciplines.has('hardware') || requestedDisciplines.some(item => ['hardware', 'pcb', 'bom'].includes(item));
+  const unresolvedHazard = hardwareDetected && hazardClasses.length === 0;
+  const hazardAssessment = {
+    detectedClasses,
+    userDeclaredClasses: declaredClasses,
+    effectiveSeverity: critical ? 'critical' : high ? 'high' : hazardClasses.length ? 'low' : 'unknown',
+    triggerRuleIds: [],
+    manualApprovalRequired: critical || high || unresolvedHazard,
+    unresolved: unresolvedHazard || hazardClasses.includes('unknown'),
+  };
   return {
     task: value.task.trim(),
-    disciplines: boundedStrings(value.disciplines || [], 'disciplines', 20, 100).map(item => item.toLowerCase()),
+    requestedDisciplines,
+    detectedDisciplines: [...detectedDisciplines],
+    disciplines: [...new Set([...requestedDisciplines, ...detectedDisciplines])],
+    artifacts,
+    hazardAssessment,
     platform,
     budgetProfile,
   };
@@ -134,14 +187,23 @@ export function createConstraintService({
       const priority = (rules.get(right)?.priority || 0) - (rules.get(left)?.priority || 0);
       return priority || (left < right ? -1 : left > right ? 1 : 0);
     });
-    const conflicts = [];
+    const conflicts = [], conflictKeys = new Set();
     for (const id of ordered) {
-      for (const other of rules.get(id).conflictsWith || []) if (selected.has(other) && id < other) conflicts.push([id, other]);
+      for (const other of rules.get(id).conflictsWith || []) {
+        if (!selected.has(other)) continue;
+        const pair = [id, other].sort();
+        const key = pair.join('\0');
+        if (!conflictKeys.has(key)) { conflictKeys.add(key); conflicts.push(pair); }
+      }
     }
     const nonCoreMatches = ordered.filter(id => rules.get(id).severity !== 'blocking');
     let coverageStatus = conflicts.length ? 'conflict' : task.platform === 'unknown' || !nonCoreMatches.length ? 'conditional' : 'complete';
     if (!COVERAGE.has(coverageStatus)) coverageStatus = 'invalid';
-    return { ordered, conflicts, coverageStatus, unknownDisciplines: !nonCoreMatches.length ? ['task-classification'] : task.platform === 'unknown' ? ['platform'] : [] };
+    const unknownDisciplines = !nonCoreMatches.length ? ['task-classification'] : task.platform === 'unknown' ? ['platform'] : [];
+    if (task.artifacts.some(artifact => artifact.parseStatus !== 'parsed')) unknownDisciplines.push('artifact-parsing');
+    if (task.hazardAssessment.unresolved) unknownDisciplines.push('hardware-hazard');
+    if (unknownDisciplines.length && coverageStatus === 'complete') coverageStatus = 'conditional';
+    return { ordered, conflicts, coverageStatus, unknownDisciplines: [...new Set(unknownDisciplines)] };
   }
 
   function packageStatus() {
@@ -172,9 +234,10 @@ export function createConstraintService({
       packageId: manifest.packageId,
       packageVersion: manifest.packageVersion,
       packageSha256: manifest.packageSha256,
-      constraintWorkflowStatus: routed.coverageStatus === 'complete' ? 'plan-required' : 'blocked',
+      constraintWorkflowStatus: routed.coverageStatus === 'complete' && !task.hazardAssessment.manualApprovalRequired ? 'plan-required' : 'blocked',
       constraintComplianceAchieved: false,
       coverageStatus: routed.coverageStatus,
+      routingCoverageStatus: routed.coverageStatus,
       routingConfidence: routed.coverageStatus === 'complete' ? 'high' : routed.coverageStatus === 'conditional' ? 'medium' : 'low',
       mandatoryRuleIds: routed.ordered.filter(ruleId => rules.get(ruleId).severity === 'blocking'),
       matchedRuleIds: routed.ordered,
@@ -182,6 +245,9 @@ export function createConstraintService({
       exclusionReasons: {},
       unknownDisciplines: routed.unknownDisciplines,
       conflicts: routed.conflicts,
+      requestedDisciplines: task.requestedDisciplines,
+      detectedDisciplines: task.detectedDisciplines,
+      hazardAssessment: task.hazardAssessment,
       ruleCards: selectedCards,
       omittedRuleIds: [],
       nextCursor: null,

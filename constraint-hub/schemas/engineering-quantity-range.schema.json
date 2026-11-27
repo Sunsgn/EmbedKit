@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/engineering-quantity-range.schema.json",
+  "title": "EngineeringQuantityRange",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["dimension", "unitCode", "conditions", "evidenceLevel"],
+  "properties": {
+    "dimension": { "enum": ["voltage", "current", "power", "resistance", "capacitance", "inductance", "frequency", "temperature", "time", "distance", "energy", "other"] },
+    "minimum": { "type": "number" },
+    "typical": { "type": "number" },
+    "maximum": { "type": "number" },
+    "unitCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+    "conditions": { "type": "array", "maxItems": 100, "items": { "type": "string", "maxLength": 1000 } },
+    "evidenceLevel": { "enum": ["declared", "datasheet", "calculated", "simulated", "measured"] },
+    "evidenceReference": { "type": "object" }
+  },
+  "anyOf": [
+    { "required": ["minimum"] },
+    { "required": ["typical"] },
+    { "required": ["maximum"] }
+  ]
+}

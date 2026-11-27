@@ -4,6 +4,7 @@
   "manifestSchemaVersion": 1,
   "ruleSchemaVersion": 1,
   "lessonSchemaVersion": 1,
+  "taskContextSchemaVersion": 1,
   "taskPlanSchemaVersion": 1,
   "mcpProtocolVersion": 1,
   "compilerVersion": "0.1.0",

@@ -35,7 +35,7 @@ test('compiles deterministic indexes and package hashes', async () => {
   const resultA = await compileKnowledgePackage({ sourceDir: first.source, manifestPath: first.manifest, outputDir: outputA });
   const resultB = await compileKnowledgePackage({ sourceDir: second.source, manifestPath: second.manifest, outputDir: outputB });
 
-  assert.equal(resultA.report.ruleCount, 2);
+  assert.equal(resultA.report.ruleCount, 6);
   assert.equal(resultA.report.lessonCount, 1);
   assert.equal(resultA.report.mandatoryRuleCount, 1);
   assert.equal(resultA.report.packageSha256, resultB.report.packageSha256);
@@ -117,10 +117,10 @@ test('fails closed when the complete L0 response exceeds the economy budget', as
 test('creates a stable read-only directory inventory', async () => {
   const first = await inventoryDirectory(fixtureSource);
   const second = await inventoryDirectory(fixtureSource);
-  assert.equal(first.fileCount, 4);
+  assert.equal(first.fileCount, 8);
   assert.equal(first.markdownCount, 1);
   assert.equal(first.aggregateSha256, second.aggregateSha256);
-  assert.equal(first.files.length, 4);
+  assert.equal(first.files.length, 8);
   assert.ok(first.files.every(file => /^[a-f0-9]{64}$/.test(file.sha256)));
 });
 

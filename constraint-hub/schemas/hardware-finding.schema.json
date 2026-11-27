@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/hardware-finding.schema.json",
+  "title": "HardwareFinding",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "category", "severity", "conclusionType", "verificationStatus", "title", "description", "artifactIds", "sourceLocations", "evidenceCompleteness", "unknowns", "requiredVerification"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "category": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "severity": { "enum": ["info", "warning", "error", "critical"] },
+    "conclusionType": { "enum": ["deterministic", "heuristic", "ai-suggestion"] },
+    "verificationStatus": { "enum": ["not-started", "evidence-insufficient", "partially-verified", "verified", "failed"] },
+    "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "description": { "type": "string", "minLength": 1, "maxLength": 10000 },
+    "artifactIds": { "type": "array", "maxItems": 100, "items": { "type": "string" } },
+    "sourceLocations": { "type": "array", "maxItems": 200, "items": { "type": "object" } },
+    "calculationEvidence": { "type": "object" },
+    "evidenceCompleteness": { "enum": ["complete", "partial", "missing"] },
+    "unknowns": { "type": "array", "items": { "type": "string" } },
+    "requiredVerification": { "type": "array", "items": { "type": "string" } }
+  }
+}

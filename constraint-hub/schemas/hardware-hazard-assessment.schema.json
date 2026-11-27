@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/hardware-hazard-assessment.schema.json",
+  "title": "HardwareHazardAssessment",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["detectedClasses", "userDeclaredClasses", "effectiveSeverity", "triggerRuleIds", "manualApprovalRequired", "unresolved"],
+  "properties": {
+    "detectedClasses": { "$ref": "#/$defs/classes" },
+    "userDeclaredClasses": { "$ref": "#/$defs/classes" },
+    "effectiveSeverity": { "enum": ["low", "medium", "high", "critical", "unknown"] },
+    "triggerRuleIds": { "type": "array", "uniqueItems": true, "items": { "type": "string" } },
+    "manualApprovalRequired": { "type": "boolean" },
+    "unresolved": { "type": "boolean" }
+  },
+  "$defs": {
+    "classes": { "type": "array", "uniqueItems": true, "items": { "enum": ["low-voltage", "high-voltage", "mains", "high-current", "battery", "thermal", "motor", "rf", "laser", "safety-critical", "unknown"] } }
+  }
+}

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/constraint-task-context.schema.json",
+  "title": "ConstraintTaskContext",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "taskId", "objective", "operation", "requestedDisciplines", "detectedDisciplines", "artifacts", "risk", "unknowns"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "objective": { "type": "string", "minLength": 1, "maxLength": 20000 },
+    "operation": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "requestedDisciplines": { "$ref": "#/$defs/disciplines" },
+    "detectedDisciplines": { "$ref": "#/$defs/disciplines" },
+    "artifacts": { "type": "array", "maxItems": 50, "items": { "$ref": "#/$defs/artifact" } },
+    "hardware": { "$ref": "#/$defs/hardware" },
+    "risk": { "type": "object" },
+    "unknowns": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 2000 } }
+  },
+  "$defs": {
+    "disciplines": { "type": "array", "uniqueItems": true, "items": { "enum": ["core", "software", "hardware", "pcb", "bom", "manufacturing", "verification"] } },
+    "artifact": {
+      "type": "object",
+      "required": ["id", "type", "format", "sha256", "byteLength", "capturedAt", "source", "parseStatus", "limitations", "unknowns"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "type": { "enum": ["schematic", "pcb", "netlist", "bom", "erc-report", "drc-report", "simulation-report", "measurement-log", "firmware-pin-config"] },
+        "format": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "revision": { "type": "string", "maxLength": 200 },
+        "sha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+        "byteLength": { "type": "integer", "minimum": 0 },
+        "capturedAt": { "type": "string", "format": "date-time" },
+        "source": { "enum": ["user-file", "eda-export", "measurement", "imported"] },
+        "parseStatus": { "enum": ["parsed", "partial", "unsupported", "invalid"] },
+        "limitations": { "type": "array", "items": { "type": "string" } },
+        "unknowns": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "required": ["affectedDomains", "hazardAssessment", "quantities", "irreversibleChanges"],
+      "properties": {
+        "affectedDomains": { "type": "array", "items": { "type": "string" } },
+        "hazardAssessment": { "type": "object" },
+        "quantities": { "type": "array", "items": { "type": "object" } },
+        "irreversibleChanges": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}
