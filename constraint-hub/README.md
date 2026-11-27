@@ -1,6 +1,6 @@
 # EmbedKit Constraint Hub
 
-Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶段只包含独立的知识契约、确定性编译器、只读基线盘点和测试，不接入前端、Local Agent、MCP 或工程模型。
+Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶段包含独立知识契约、确定性编译器、可信运行包加载器、只读任务运行时和内部 MCP 工具合同，不接入前端、Local Agent、MCP 传输或工程模型。
 
 ## 边界
 
@@ -15,7 +15,8 @@ Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶
 运行独立测试：
 
 ```powershell
-node --test constraint-hub/tests/*.test.mjs
+npm --prefix constraint-hub ci
+npm --prefix constraint-hub test
 ```
 
 只读盘点一个目录：
@@ -45,8 +46,12 @@ node constraint-hub/compiler/compile.mjs --source <source目录> --manifest <man
 - 同一输入重复构建哈希一致性测试；
 - 目录文件数、Markdown 数、逐文件 SHA-256 和聚合哈希的只读盘点；
 - 只读任务路由、内存会话、响应预算、规则详情去重和会话关闭；
-- 四项 MCP 工具的内部合同与受控错误映射；
+- 五项只读 MCP 工具的内部合同、分页读取、受控错误映射和兼容模式传输度量；
 - 软件、硬件、PCB、BOM和验证的统一任务路由扩展；
 - 硬件产物、危险评估、工程量和发现的数据合同。
+- 可执行 JSON Schema 请求与响应校验；
+- 版本化证据路由注册表、中英文边界匹配和匹配证据；
+- 知识源、兼容包和运行包三类哈希，以及逐文件校验的只读运行包加载器；
+- 阻断规则完整首发、非阻断规则稳定分页和一次性会话游标。
 
-尚未实现的能力不会被声明为完成，包括正式约束迁移、MCP 传输与 Local Agent 注册、网页管理、提案写入、签名发布和 Git/CI 门禁。
+尚未实现的能力不会被声明为完成，包括正式约束迁移、MCP 传输与 Local Agent 注册、网页管理、提案写入、签名发布、实际修改/执行门禁和 Git/CI 门禁。`requiredGate` 只声明调用方必须满足的门禁，不代表只读 Constraint Hub 已执行批准或硬件操作。

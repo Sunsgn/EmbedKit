@@ -269,19 +269,54 @@ test('does not mark rule details delivered when the response budget rejects them
   }
 });
 
-test('exposes four read-only MCP tools and structured controlled errors', async () => {
+test('paginates optional compact rules with one-use session-bound cursors', async () => {
+  const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath });
+  const manifest = structuredClone(compiled.manifest);
+  manifest.budgets.standard.maxRulesPerResponse = 2;
+  const service = await fixtureService({ manifest });
+  const first = service.beginTask({ task: '替换电源芯片并审核PCB布局和验证测量结果', platform: 'bare-metal', hardware: { hazardAssessment: { userDeclaredClasses: ['low-voltage'] } } });
+  assert.equal(first.ruleCards.length, 2);
+  assert.ok(first.nextCursor);
+  const firstCursor = first.nextCursor;
+  const other = service.beginTask({ task: 'Refactor software driver', platform: 'rtos' });
+  assert.throws(
+    () => service.getTaskPage({ sessionId: other.sessionId, cursor: firstCursor }),
+    error => error instanceof ConstraintServiceError && error.code === 'cursor-invalid',
+  );
+  const delivered = [...first.ruleCards.map(card => card.ruleId)];
+  let cursor = first.nextCursor;
+  let consumedCursor;
+  while (cursor) {
+    consumedCursor = cursor;
+    const page = service.getTaskPage({ sessionId: first.sessionId, cursor });
+    assert.ok(page.ruleCards.length <= 2);
+    delivered.push(...page.ruleIds);
+    cursor = page.nextCursor;
+  }
+  assert.deepEqual(new Set(delivered), new Set(first.matchedRuleIds));
+  assert.throws(
+    () => service.getTaskPage({ sessionId: first.sessionId, cursor: consumedCursor }),
+    error => error instanceof ConstraintServiceError && error.code === 'cursor-invalid',
+  );
+});
+
+test('exposes five read-only MCP tools and structured controlled errors', async () => {
   const service = await fixtureService();
   const handler = createConstraintMcpHandler(service);
   assert.deepEqual(handler.listTools().tools.map(tool => tool.name), [
     'constraints_package_status',
     'constraints_begin_task',
     'constraints_get_rule_details',
+    'constraints_get_task_page',
     'constraints_close_task',
   ]);
   const status = await handler.callTool('constraints_package_status', {});
   assert.equal(status.structuredContent.packageId, 'embedkit.ai-embedded-constraint-hub');
   assert.deepEqual(status.structuredContent.capabilities, ['constraints.read']);
   assert.equal(status.isError, undefined);
+  assert.equal(status._meta.constraintHubTransport.mode, 'compatibility');
+  assert.ok(status._meta.constraintHubTransport.transportByteLength >= status._meta.constraintHubTransport.contentBytes);
+  assert.ok(status._meta.constraintHubTransport.estimatedModelTokensCeiling > 0);
   const failure = await handler.callTool('missing_tool', {});
   assert.equal(failure.isError, true);
   assert.equal(failure.structuredContent.code, 'unknown-tool');

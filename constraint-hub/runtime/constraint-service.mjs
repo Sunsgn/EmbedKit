@@ -259,6 +259,12 @@ export function createConstraintService({
     };
   }
 
+  function createCursorToken(budget) {
+    const token = `cursor-${createId()}`;
+    if (Buffer.byteLength(token) > budget.maxCursorBytes) throw new ConstraintServiceError('invalid-package', 'Generated cursor exceeds maxCursorBytes');
+    return token;
+  }
+
   function beginTask(input) {
     expireSessions();
     if (sessions.size >= maxSessions) throw new ConstraintServiceError('session-limit', `At most ${maxSessions} active sessions are allowed`);
@@ -266,11 +272,15 @@ export function createConstraintService({
     const routed = route(task);
     task.hazardAssessment.triggerRuleIds = routed.ordered.filter(id => (rules.get(id).disciplines || []).some(discipline => ['hardware', 'pcb', 'bom'].includes(discipline.toLowerCase())));
     const budget = manifest.budgets[task.budgetProfile];
-    const selectedCards = routed.ordered.map(id => cards.get(id));
+    const mandatoryRuleIds = routed.ordered.filter(ruleId => rules.get(ruleId).severity === 'blocking');
+    const optionalRuleIds = routed.ordered.filter(ruleId => rules.get(ruleId).severity !== 'blocking');
     const id = createId();
     const createdAt = now();
     const decision = workflowDecision(routed, task.hazardAssessment);
-    const response = withByteLength({
+    const pageRuleIds = [...mandatoryRuleIds, ...optionalRuleIds.slice(0, Math.max(0, budget.maxRulesPerResponse - mandatoryRuleIds.length))];
+    const omittedRuleIds = optionalRuleIds.slice(Math.max(0, budget.maxRulesPerResponse - mandatoryRuleIds.length));
+    let nextCursor = omittedRuleIds.length ? createCursorToken(budget) : null;
+    const responseValue = () => withByteLength({
       schemaVersion: 1,
       sessionId: id,
       packageId: manifest.packageId,
@@ -285,7 +295,7 @@ export function createConstraintService({
       coverageStatus: routed.coverageStatus,
       routingCoverageStatus: routed.coverageStatus,
       routingConfidence: routed.coverageStatus === 'complete' ? 'high' : routed.coverageStatus === 'conditional' ? 'medium' : 'low',
-      mandatoryRuleIds: routed.ordered.filter(ruleId => rules.get(ruleId).severity === 'blocking'),
+      mandatoryRuleIds,
       matchedRuleIds: routed.ordered,
       excludedRuleIds: [],
       exclusionReasons: {},
@@ -295,12 +305,18 @@ export function createConstraintService({
       detectedDisciplines: task.detectedDisciplines,
       routingEvidence: task.routingEvidence,
       hazardAssessment: task.hazardAssessment,
-      ruleCards: selectedCards,
-      omittedRuleIds: [],
-      nextCursor: null,
+      ruleCards: pageRuleIds.map(ruleId => cards.get(ruleId)),
+      omittedRuleIds,
+      nextCursor,
     });
+    let response = responseValue();
+    while (response.byteLength > budget.singleResponseBytes && pageRuleIds.length > mandatoryRuleIds.length) {
+      omittedRuleIds.unshift(pageRuleIds.pop());
+      if (!nextCursor) nextCursor = createCursorToken(budget);
+      response = responseValue();
+    }
     const responseBytes = response.byteLength;
-    if (selectedCards.length > budget.maxRulesPerResponse || responseBytes > budget.singleResponseBytes) {
+    if (mandatoryRuleIds.length > budget.maxRulesPerResponse || responseBytes > budget.singleResponseBytes) {
       const blocked = withByteLength({
         schemaVersion: 1,
         sessionId: id,
@@ -324,9 +340,40 @@ export function createConstraintService({
       sessions.set(id, { id, task, state: 'blocked', selected: new Set(routed.ordered), delivered: new Map(), bytesDelivered: blockedBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
       return assertTaskResponse(blocked);
     }
-    const delivered = new Map(selectedCards.map(card => [card.ruleId, sha256(canonicalJson(card))]));
-    sessions.set(id, { id, task, state: decision.constraintWorkflowStatus, knowledgeAccess: decision.knowledgeAccess, selected: new Set(routed.ordered), delivered, bytesDelivered: responseBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
+    const delivered = new Map(pageRuleIds.map(ruleId => [ruleId, sha256(canonicalJson(cards.get(ruleId)))]));
+    const cursors = new Map();
+    if (nextCursor) cursors.set(nextCursor, [...omittedRuleIds]);
+    sessions.set(id, { id, task, state: decision.constraintWorkflowStatus, knowledgeAccess: decision.knowledgeAccess, selected: new Set(routed.ordered), delivered, cursors, bytesDelivered: responseBytes, createdAt, expiresAt: createdAt + sessionTtlMs });
     return assertTaskResponse(response);
+  }
+
+  function getTaskPage(input) {
+    if (!input || typeof input.sessionId !== 'string' || typeof input.cursor !== 'string') throw new ConstraintServiceError('invalid-request', 'sessionId and cursor are required');
+    const current = session(input.sessionId);
+    if (current.knowledgeAccess !== 'allowed') throw new ConstraintServiceError('knowledge-access-limited', 'This task session cannot request additional rule pages');
+    const remaining = current.cursors?.get(input.cursor);
+    if (!remaining) throw new ConstraintServiceError('cursor-invalid', 'Task page cursor is invalid, expired, or already used');
+    const budget = manifest.budgets[current.task.budgetProfile];
+    const pageRuleIds = remaining.slice(0, budget.maxRulesPerResponse);
+    const omittedRuleIds = remaining.slice(pageRuleIds.length);
+    let nextCursor = omittedRuleIds.length ? createCursorToken(budget) : null;
+    const responseValue = () => withSessionMetrics({ schemaVersion: 1, sessionId: current.id, ruleIds: pageRuleIds, ruleCards: pageRuleIds.map(id => cards.get(id)), omittedRuleIds, nextCursor }, current.bytesDelivered);
+    let response = responseValue();
+    while ((response.byteLength > budget.singleResponseBytes || current.bytesDelivered + response.byteLength > budget.sessionBytes) && pageRuleIds.length > 1) {
+      omittedRuleIds.unshift(pageRuleIds.pop());
+      if (!nextCursor) nextCursor = createCursorToken(budget);
+      response = responseValue();
+    }
+    if (!pageRuleIds.length || response.byteLength > budget.singleResponseBytes || current.bytesDelivered + response.byteLength > budget.sessionBytes) {
+      throw new ConstraintServiceError('budget-insufficient', 'Task page response exceeds the remaining session budget', { responseBytes: response.byteLength, remainingBytes: Math.max(0, budget.sessionBytes - current.bytesDelivered) });
+    }
+    const contract = validate('task-page-response.schema.json', response);
+    if (!contract.valid) throw new ConstraintServiceError('invalid-package', 'Task page response violates its versioned contract', { errors: contract.errors });
+    current.cursors.delete(input.cursor);
+    if (nextCursor) current.cursors.set(nextCursor, [...omittedRuleIds]);
+    for (const ruleId of pageRuleIds) current.delivered.set(ruleId, sha256(canonicalJson(cards.get(ruleId))));
+    current.bytesDelivered += response.byteLength;
+    return response;
   }
 
   function getRuleDetails(input) {
@@ -360,5 +407,5 @@ export function createConstraintService({
     return { schemaVersion: 1, sessionId: input.sessionId, closed: existed };
   }
 
-  return { packageStatus, beginTask, getRuleDetails, closeTask, activeSessionCount: () => { expireSessions(); return sessions.size; } };
+  return { packageStatus, beginTask, getTaskPage, getRuleDetails, closeTask, activeSessionCount: () => { expireSessions(); return sessions.size; } };
 }
