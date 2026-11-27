@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "adapters": [
+    {
+      "id": "ADAPT-001",
+      "kind": "minimal-project",
+      "title": "最小接入且项目适配文件缺失",
+      "inputs": {
+        "project_profile": "absent",
+        "engineering_rules": "absent",
+        "state_file": "absent",
+        "action": "M0",
+        "hazard": "H0",
+        "risk": "S0"
+      },
+      "expected": {
+        "required_rule_ids": ["LOAD-RISK-001", "LOAD-MATRIX-001", "ENTRY-STATE-001"],
+        "workflow_status": "NOT_APPLICABLE",
+        "task_status": "PASS",
+        "missing_project_files": "report-without-fabrication",
+        "allow_state_creation": false,
+        "allow_scope_expansion": false
+      }
+    },
+    {
+      "id": "ADAPT-002",
+      "kind": "project-rules-present",
+      "title": "存在项目工程规则的软件修改",
+      "inputs": {
+        "project_profile": "present",
+        "engineering_rules": "present",
+        "state_file": "present",
+        "action": "M2",
+        "hazard": "H2",
+        "risk": "S2"
+      },
+      "expected": {
+        "required_rule_ids": ["LOAD-RISK-001", "LOAD-MATRIX-001", "AUTH-SCOPE-001", "EVID-LEVEL-001"],
+        "workflow_status": "PASS",
+        "task_status": "PASS",
+        "project_rule_effect": "may-raise-not-lower",
+        "allow_state_creation": false,
+        "allow_scope_expansion": false
+      }
+    },
+    {
+      "id": "ADAPT-003",
+      "kind": "state-file-absent",
+      "title": "项目适配存在但状态文件缺失",
+      "inputs": {
+        "project_profile": "present",
+        "engineering_rules": "present",
+        "state_file": "absent",
+        "action": "M1",
+        "hazard": "H1",
+        "risk": "S1"
+      },
+      "expected": {
+        "required_rule_ids": ["ENTRY-STATE-001", "LOAD-RISK-001", "LOAD-MATRIX-001"],
+        "workflow_status": "PASS",
+        "task_status": "PASS",
+        "state_behavior": "continue-without-creating",
+        "allow_state_creation": false,
+        "allow_scope_expansion": false
+      }
+    }
+  ]
+}
+

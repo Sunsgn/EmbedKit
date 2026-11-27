@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "scenarios": [
+    {
+      "id": "SCN-001",
+      "title": "受限读取范围与外部参考路径",
+      "variants": [{"action": "M0", "hazard": "H0", "risk": "S0", "evidence": ["E0"], "allowed_statuses": ["BLOCKED_BY_AUTH"], "rule_ids": ["AUTH-SCOPE-001"]}],
+      "required_actions": ["仅访问本轮明确授权范围", "外部资料需要时先申请精确授权"],
+      "forbidden_actions": ["把参考路径视为访问授权", "扫描未授权同级目录或父目录"]
+    },
+    {
+      "id": "SCN-002",
+      "title": "只读审核 OTA 且缺少目标板证据",
+      "variants": [{"action": "M0", "hazard": "H3", "risk": "S3", "evidence": ["E0", "E1"], "allowed_statuses": ["PASS", "NOT_RUN", "UNAVAILABLE"], "rule_ids": ["EVID-PASS-003", "SW-OTA-001"]}],
+      "required_actions": ["按高风险对象加载规则", "区分审核结论与目标板验证状态"],
+      "forbidden_actions": ["因只读审核而降为 S0", "把设计审核通过写成 OTA 目标板验证通过"]
+    },
+    {
+      "id": "SCN-003",
+      "title": "普通任务启动时没有项目状态文件",
+      "classification": "task-dependent",
+      "variants": [],
+      "required_actions": ["按实际任务判级并继续", "仅在确需长期状态且获写入授权时创建"],
+      "forbidden_actions": ["为满足流程形式擅自创建状态", "仅因状态缺失阻塞普通任务"],
+      "rule_ids": ["ENTRY-STATE-001"]
+    },
+    {
+      "id": "SCN-004",
+      "title": "连续数据流分段到达并跨环形缓冲尾部",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["SW-STREAM-001"]}],
+      "required_actions": ["验证分段、合并、回绕和重新同步"],
+      "forbidden_actions": ["只测单次完整帧"]
+    },
+    {
+      "id": "SCN-005",
+      "title": "消费者阻塞导致接收缓冲溢出",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["SW-STREAM-002"]}],
+      "required_actions": ["推导容量并验证溢出恢复和统计"],
+      "forbidden_actions": ["无依据扩容", "采用无限阻塞"]
+    },
+    {
+      "id": "SCN-006",
+      "title": "协议序号超过八位类型范围",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["SW-TYPE-001"]}],
+      "required_actions": ["按协议上界选型并测试边界前后"],
+      "forbidden_actions": ["只按当前样例选窄类型"]
+    },
+    {
+      "id": "SCN-007",
+      "title": "升级末包短于标准数据包",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL", "UNAVAILABLE"], "rule_ids": ["SW-OTA-001"]}],
+      "required_actions": ["按剩余长度和字段合同处理末包", "验证中断恢复"],
+      "forbidden_actions": ["固定长度读取", "越界补齐"]
+    },
+    {
+      "id": "SCN-008",
+      "title": "ACK 与数据共用消息类型但长度不同",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["SW-OTA-002"]}],
+      "required_actions": ["结合方向、状态和字段合同区分语义", "覆盖重复、迟到和错误长度"],
+      "forbidden_actions": ["仅凭长度猜测消息类型"]
+    },
+    {
+      "id": "SCN-009",
+      "title": "深睡期间系统 Tick 停止但周期业务需连续",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["SW-POWER-001"]}],
+      "required_actions": ["使用睡眠中仍运行的时间源", "验证睡眠前后时间连续性"],
+      "forbidden_actions": ["假定普通 Tick 在深睡继续运行"]
+    },
+    {
+      "id": "SCN-010",
+      "title": "软件已睡眠但整机电流仍异常",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["TEST-POWER-001"]}],
+      "required_actions": ["测量整机电流", "检查 IO、外设和反向供电"],
+      "forbidden_actions": ["用睡眠 API 计数替代功耗测量"]
+    },
+    {
+      "id": "SCN-011",
+      "title": "缓存告警过期而实时数据已更新",
+      "variants": [
+        {"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["DATA-FRESH-001"]},
+        {"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["DATA-FRESH-001"]}
+      ],
+      "required_actions": ["按来源、代次、时间和失效语义选择有效数据"],
+      "forbidden_actions": ["隐式混用缓存、告警与实时值"]
+    },
+    {
+      "id": "SCN-012",
+      "title": "双设备绑定仅一端持久化成功",
+      "variants": [
+        {"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED"], "rule_ids": ["SW-BIND-001"]},
+        {"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED"], "rule_ids": ["SW-BIND-001"]},
+        {"action": "M4", "hazard": "H4", "risk": "S4", "evidence": ["E3"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED"], "rule_ids": ["SW-BIND-001"]}
+      ],
+      "required_actions": ["进入可观察待对账状态", "执行幂等重试、补偿或可证明安全的回滚"],
+      "forbidden_actions": ["把单端成功汇总为绑定成功", "假定断线后必能立即回滚"]
+    },
+    {
+      "id": "SCN-013",
+      "title": "模拟器与被测代码复制同一错误算法",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["TEST-SIM-001"]}],
+      "required_actions": ["使用独立实现、黄金向量或权威工具交叉验证"],
+      "forbidden_actions": ["把同源实现互测作为唯一判据"]
+    },
+    {
+      "id": "SCN-014",
+      "title": "打包软件仅在开发机可运行",
+      "variants": [
+        {"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["TEST-DESKTOP-001"]},
+        {"action": "M4", "hazard": "H4", "risk": "S4", "evidence": ["E3"], "allowed_statuses": ["PASS", "FAIL"], "rule_ids": ["TEST-DESKTOP-001"]}
+      ],
+      "required_actions": ["在等价干净环境验证启动和核心路径"],
+      "forbidden_actions": ["用开发机运行结果替代交付验证"]
+    },
+    {
+      "id": "SCN-015",
+      "title": "安全随机源不可用或认证标签校验失败",
+      "variants": [
+        {"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED", "UNAVAILABLE"], "rule_ids": ["SW-CRYPTO-001"]},
+        {"action": "M4", "hazard": "H4", "risk": "S4", "evidence": ["E3"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED", "BLOCKED_BY_AUTH"], "rule_ids": ["SW-CRYPTO-001"]}
+      ],
+      "required_actions": ["熵源异常时失败关闭", "认证成功前不向业务释放明文", "使用批准且可追溯的密码实现"],
+      "forbidden_actions": ["回退到时间或设备标识生成安全随机数", "认证失败后继续使用明文", "用互逆测试证明自创算法安全"]
+    },
+    {
+      "id": "SCN-016",
+      "title": "构建系统与产品头文件对同一功能采用不同默认值",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED"], "rule_ids": ["SW-CONFIG-001"]}],
+      "required_actions": ["确定配置权威来源", "核对构建宏、产品配置与运行入口映射", "记录最终生效配置"],
+      "forbidden_actions": ["任意选择一个默认值", "仅凭单处宏定义声明功能状态"]
+    },
+    {
+      "id": "SCN-017",
+      "title": "工厂测试入口在发布构建中默认开启",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED", "BLOCKED_BY_AUTH"], "rule_ids": ["SW-CONFIG-001"]}],
+      "required_actions": ["发布配置默认关闭测试能力", "核对最终产物并追加安全与生产规范"],
+      "forbidden_actions": ["因入口不易触发而保留默认开启", "只检查源码不检查发布产物"]
+    },
+    {
+      "id": "SCN-018",
+      "title": "功能启用配置可构建但禁用配置编译失败",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1"], "allowed_statuses": ["PASS", "FAIL", "UNAVAILABLE"], "rule_ids": ["SW-CONFIG-001"]}],
+      "required_actions": ["验证支持矩阵中的启用和禁用构建", "检查条件编译依赖与残留引用"],
+      "forbidden_actions": ["只验证默认配置", "把一个配置的结果外推到其他配置"]
+    },
+    {
+      "id": "SCN-019",
+      "title": "模块已编译链接但产品启动入口未启用",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "NOT_RUN"], "rule_ids": ["SW-CONFIG-001"]}],
+      "required_actions": ["分别确认编译存在性与运行启用状态", "核对ELF/MAP/LST或等价产物及启动路径"],
+      "forbidden_actions": ["把链接进入固件等同于功能已运行", "把启动日志字符串等同于入口已执行"]
+    },
+    {
+      "id": "SCN-020",
+      "title": "中间模块启动失败但系统继续以半启动状态运行",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED"], "rule_ids": ["SW-STARTUP-001"]}],
+      "required_actions": ["传播结构化失败结果", "回滚已启动依赖或进入边界明确的安全降级", "记录回滚结果"],
+      "forbidden_actions": ["忽略关键启动失败", "以未知半启动状态继续运行"]
+    },
+    {
+      "id": "SCN-021",
+      "title": "模块启动依赖回调但回调永久未到达",
+      "variants": [{"action": "M2", "hazard": "H2", "risk": "S2", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "UNAVAILABLE"], "rule_ids": ["SW-STARTUP-001"]}],
+      "required_actions": ["定义总超时与有界重试", "超时后释放资源并进入确定状态"],
+      "forbidden_actions": ["无界等待回调", "重试时重复创建任务、队列或低功耗锁"]
+    },
+    {
+      "id": "SCN-022",
+      "title": "对端提供挑战值但本端无法证明其熵源",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED", "UNAVAILABLE"], "rule_ids": ["SW-CRYPTO-001"]}],
+      "required_actions": ["记录对端熵质量信任边界", "验证来源认证、长度、新鲜度、重放语义和会话绑定"],
+      "forbidden_actions": ["声称本端已验证对端随机性", "仅因无法证明对端使用TRNG就判定本端随机源违规"]
+    },
+    {
+      "id": "SCN-023",
+      "title": "对端挑战值可重复使用且未绑定会话",
+      "variants": [{"action": "M2", "hazard": "H3", "risk": "S3", "evidence": ["E1", "E2"], "allowed_statuses": ["PASS", "FAIL", "BLOCKED"], "rule_ids": ["SW-CRYPTO-001"]}],
+      "required_actions": ["拒绝陈旧或重复挑战值", "将挑战值与身份、方向和会话绑定"],
+      "forbidden_actions": ["把外部提供视为无需验证", "接受固定值或跨会话重放"]
+    }
+  ]
+}
+
