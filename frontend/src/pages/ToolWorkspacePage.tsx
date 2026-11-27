@@ -1,16 +1,18 @@
 import { Suspense, useEffect, useState } from 'react';
 import { ArrowLeft, Star, Wrench } from 'lucide-react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import ToolErrorBoundary from '../features/toolbox/ToolErrorBoundary';
 import { loadToolPreferences, recordRecentTool, toggleToolFavorite } from '../services/toolPreferences';
 import { findTool } from '../tools/registry';
+import { getToolboxReturnTo } from '../tools/toolboxRoute';
 
 export default function ToolWorkspacePage() {
   const { toolId } = useParams();
+  const location = useLocation();
   const navigate = useNavigate();
   const tool = findTool(toolId);
   const [preferences, setPreferences] = useState(loadToolPreferences);
-  const back = () => navigate('/toolbox');
+  const back = () => navigate(getToolboxReturnTo(location.state));
 
   useEffect(() => { if (tool) recordRecentTool(tool.id); }, [tool]);
 
