@@ -35,7 +35,7 @@
         "risk": "S2"
       },
       "expected": {
-        "required_rule_ids": ["LOAD-RISK-001", "LOAD-MATRIX-001", "AUTH-SCOPE-001", "EVID-LEVEL-001"],
+        "required_rule_ids": ["LOAD-RISK-001", "LOAD-MATRIX-001", "AUTH-SCOPE-001", "EVID-LEVEL-001", "PLAN-GATE-001", "SW-RESOURCE-001"],
         "workflow_status": "PASS",
         "task_status": "PASS",
         "project_rule_effect": "may-raise-not-lower",

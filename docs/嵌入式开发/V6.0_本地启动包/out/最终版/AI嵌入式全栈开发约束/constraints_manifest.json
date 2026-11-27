@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "package_version": "1.5.0-alpha.0",
+  "package_version": "1.5.0-alpha.1",
   "release_stage": "candidate",
   "production_ready": false,
   "minimum_python_version": "3.10",
@@ -58,7 +58,7 @@
     ".py",
     ".ps1"
   ],
-  "rule_id_pattern": "^(ENTRY|LOAD|AUTH|EVID|DATA|SW|TEST|WF)-[A-Z0-9]+-[0-9]{3}$",
+  "rule_id_pattern": "^(ENTRY|LOAD|AUTH|EVID|DATA|SW|TEST|WF|PLAN)-[A-Z0-9]+-[0-9]{3}$",
   "migration_file": "references/rule_migration.json",
   "scenario_file": "tools/tests/fixtures/representative_scenarios.json",
   "adaptation_file": "tools/tests/fixtures/project_adaptation_scenarios.json",
@@ -121,7 +121,10 @@
   },
   "merge_validation": {
     "measured_on": "2026-11-27",
+    "validated_package_version": "1.5.0-alpha.1",
     "markdown_files": 86,
+    "active_rule_ids": 22,
+    "representative_scenarios": 26,
     "software_constraint_errors": 0,
     "software_constraint_warnings": 0,
     "legacy_checker_unit_tests": 17,

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "package_version": "1.5.0-alpha.0",
+  "package_version": "1.5.0-alpha.1",
   "file_ownership": [
     {"path": "00-AI嵌入式全栈约束入口.md", "category": "entry", "responsibility": "启动加载顺序、冲突优先级与每轮可见底线"},
     {"path": "01-AI工作流与项目状态约束.md", "category": "core", "responsibility": "工作方式、项目状态和连续性约束"},
@@ -64,6 +64,8 @@
     {"id": "AUTH-SCOPE-001", "authority_file": "rules/02_安全与权限约束.md", "status": "active", "introduced_version": "1.1.0-alpha.0", "aliases": []},
     {"id": "EVID-LEVEL-001", "authority_file": "rules/03_证据与完成判定.md", "status": "active", "introduced_version": "1.1.0-alpha.0", "aliases": []},
     {"id": "EVID-PASS-003", "authority_file": "rules/03_证据与完成判定.md", "status": "active", "introduced_version": "1.1.0-alpha.0", "aliases": []},
+    {"id": "PLAN-GATE-001", "authority_file": "rules/01_通用工程开发约束.md", "status": "active", "introduced_version": "1.5.0-alpha.1", "aliases": []},
+    {"id": "SW-RESOURCE-001", "authority_file": "disciplines/嵌入式软件工程规范.md", "status": "active", "introduced_version": "1.5.0-alpha.1", "aliases": []},
     {"id": "SW-CONFIG-001", "authority_file": "disciplines/嵌入式软件工程规范.md", "status": "active", "introduced_version": "1.5.0-alpha.0", "aliases": []},
     {"id": "SW-STARTUP-001", "authority_file": "disciplines/嵌入式软件工程规范.md", "status": "active", "introduced_version": "1.5.0-alpha.0", "aliases": []},
     {"id": "SW-STREAM-001", "authority_file": "disciplines/嵌入式软件工程规范.md", "status": "active", "introduced_version": "1.2.0-alpha.0", "aliases": []},
