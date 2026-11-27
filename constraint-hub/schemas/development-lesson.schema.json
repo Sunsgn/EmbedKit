@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/development-lesson.schema.json",
+  "title": "DevelopmentLesson",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "title", "trust", "triggers", "scope", "symptoms", "rootCauses", "incorrectApproaches", "recommendedApproaches", "verification", "evidenceLevel", "sourceRuleIds", "sanitized", "status"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^LESSON-[A-Z0-9]+-[0-9]{3,}$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "trust": { "enum": ["authoritative", "maintainer-reviewed", "verified-evidence", "ai-proposed", "imported-unverified"] },
+    "triggers": { "$ref": "#/$defs/stringList" },
+    "scope": { "$ref": "#/$defs/stringList" },
+    "symptoms": { "$ref": "#/$defs/stringList" },
+    "rootCauses": { "$ref": "#/$defs/stringList" },
+    "incorrectApproaches": { "$ref": "#/$defs/stringList" },
+    "recommendedApproaches": { "$ref": "#/$defs/stringList" },
+    "verification": { "$ref": "#/$defs/stringList" },
+    "evidenceLevel": { "enum": ["candidate", "documented", "tested", "verified"] },
+    "sourceRuleIds": { "$ref": "#/$defs/stringList" },
+    "sanitized": { "type": "boolean" },
+    "status": { "enum": ["draft", "candidate", "published", "deprecated"] }
+  },
+  "$defs": {
+    "stringList": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 2000 } }
+  }
+}

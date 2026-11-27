@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/constraint-rule.schema.json",
+  "title": "ConstraintRule",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion", "id", "title", "type", "severity", "priority", "trust", "status",
+    "disciplines", "triggers", "appliesTo", "excludes", "platformScope", "clauses", "compact",
+    "verification", "requires", "supersedes", "conflictsWith", "evidenceLevel", "sourceReferences", "introducedIn"
+  ],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$" },
+    "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "type": { "enum": ["mandatory", "workflow", "lesson", "guidance"] },
+    "severity": { "enum": ["blocking", "required", "recommended", "informational"] },
+    "priority": { "type": "integer", "minimum": 0, "maximum": 10000 },
+    "trust": { "enum": ["authoritative", "maintainer-reviewed", "verified-evidence", "ai-proposed", "imported-unverified"] },
+    "status": { "enum": ["draft", "candidate", "published", "deprecated"] },
+    "disciplines": { "$ref": "#/$defs/stringList" },
+    "triggers": { "$ref": "#/$defs/stringList" },
+    "appliesTo": { "$ref": "#/$defs/stringList" },
+    "excludes": { "$ref": "#/$defs/stringList" },
+    "platformScope": { "$ref": "#/$defs/stringList" },
+    "clauses": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "text"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "text": { "type": "string", "minLength": 1, "maxLength": 20000 }
+        }
+      }
+    },
+    "compact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sourceClauseIds", "requirement", "preservedConditions", "preservedExceptions", "verificationSummary", "reviewed"],
+      "properties": {
+        "sourceClauseIds": { "$ref": "#/$defs/stringList" },
+        "requirement": { "type": "string", "minLength": 1, "maxLength": 4000 },
+        "preservedConditions": { "$ref": "#/$defs/stringList" },
+        "preservedExceptions": { "$ref": "#/$defs/stringList" },
+        "verificationSummary": { "$ref": "#/$defs/stringList" },
+        "reviewed": { "type": "boolean" }
+      }
+    },
+    "verification": { "$ref": "#/$defs/stringList" },
+    "requires": { "$ref": "#/$defs/idList" },
+    "supersedes": { "$ref": "#/$defs/idList" },
+    "conflictsWith": { "$ref": "#/$defs/idList" },
+    "evidenceLevel": { "enum": ["opinion", "documented", "tested", "verified"] },
+    "sourceReferences": { "$ref": "#/$defs/stringList" },
+    "introducedIn": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "lastVerifiedAt": { "type": "string", "format": "date-time" },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  },
+  "$defs": {
+    "stringList": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 2000 } },
+    "idList": { "type": "array", "maxItems": 200, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$" } }
+  }
+}

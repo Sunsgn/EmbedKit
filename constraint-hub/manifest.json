@@ -1,0 +1,34 @@
+{
+  "packageId": "embedkit.ai-embedded-constraint-hub",
+  "packageVersion": "0.1.0-alpha.0",
+  "manifestSchemaVersion": 1,
+  "ruleSchemaVersion": 1,
+  "lessonSchemaVersion": 1,
+  "taskPlanSchemaVersion": 1,
+  "mcpProtocolVersion": 1,
+  "compilerVersion": "0.1.0",
+  "trustStatus": "untrusted-local",
+  "budgets": {
+    "economy": {
+      "singleResponseBytes": 6144,
+      "sessionBytes": 12288,
+      "maxRulesPerResponse": 20,
+      "maxCursorBytes": 256,
+      "maxErrorBytes": 2048
+    },
+    "standard": {
+      "singleResponseBytes": 8192,
+      "sessionBytes": 24576,
+      "maxRulesPerResponse": 20,
+      "maxCursorBytes": 256,
+      "maxErrorBytes": 2048
+    },
+    "extended": {
+      "singleResponseBytes": 16384,
+      "sessionBytes": 49152,
+      "maxRulesPerResponse": 20,
+      "maxCursorBytes": 256,
+      "maxErrorBytes": 2048
+    }
+  }
+}

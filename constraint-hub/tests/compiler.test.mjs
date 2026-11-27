@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  compileKnowledgePackage,
+  ConstraintCompileError,
+  inventoryDirectory,
+} from '../compiler/index.mjs';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const fixtureSource = resolve(here, 'fixtures/source');
+const rootManifest = resolve(here, '../manifest.json');
+
+async function temporaryPackage() {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-constraint-hub-'));
+  const source = join(root, 'source');
+  await cp(fixtureSource, source, { recursive: true });
+  const manifest = join(root, 'manifest.json');
+  await cp(rootManifest, manifest);
+  return { root, source, manifest };
+}
+
+async function readJson(path) {
+  return JSON.parse(await readFile(path, 'utf8'));
+}
+
+test('compiles deterministic indexes and package hashes', async () => {
+  const first = await temporaryPackage();
+  const second = await temporaryPackage();
+  const outputA = join(first.root, 'generated-a');
+  const outputB = join(second.root, 'generated-b');
+  const resultA = await compileKnowledgePackage({ sourceDir: first.source, manifestPath: first.manifest, outputDir: outputA });
+  const resultB = await compileKnowledgePackage({ sourceDir: second.source, manifestPath: second.manifest, outputDir: outputB });
+
+  assert.equal(resultA.report.ruleCount, 2);
+  assert.equal(resultA.report.lessonCount, 1);
+  assert.equal(resultA.report.mandatoryRuleCount, 1);
+  assert.equal(resultA.report.packageSha256, resultB.report.packageSha256);
+  assert.deepEqual(await readdir(outputA), await readdir(outputB));
+  for (const name of await readdir(outputA)) {
+    assert.equal(await readFile(join(outputA, name), 'utf8'), await readFile(join(outputB, name), 'utf8'));
+  }
+});
+
+test('refuses to write into a non-empty output directory', async () => {
+  const value = await temporaryPackage();
+  const output = join(value.root, 'output');
+  await mkdir(output);
+  await writeFile(join(output, 'owned.txt'), 'user data', 'utf8');
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest, outputDir: output }),
+    error => error instanceof ConstraintCompileError && /must be empty/.test(error.message),
+  );
+  assert.equal(await readFile(join(output, 'owned.txt'), 'utf8'), 'user data');
+});
+
+test('rejects an AI-proposed published blocking rule', async () => {
+  const value = await temporaryPackage();
+  const path = join(value.source, 'rules', 'TEST-CORE-001.json');
+  const rule = await readJson(path);
+  rule.trust = 'ai-proposed';
+  await writeFile(path, JSON.stringify(rule, null, 2), 'utf8');
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(item => item.includes('published rule requires')),
+  );
+});
+
+test('rejects missing rule dependencies', async () => {
+  const value = await temporaryPackage();
+  const path = join(value.source, 'rules', 'TEST-SW-001.json');
+  const rule = await readJson(path);
+  rule.requires = ['MISSING-RULE-001'];
+  await writeFile(path, JSON.stringify(rule, null, 2), 'utf8');
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(item => item.includes('missing rule')),
+  );
+});
+
+test('rejects missing local source references', async () => {
+  const value = await temporaryPackage();
+  const path = join(value.source, 'rules', 'TEST-CORE-001.json');
+  const rule = await readJson(path);
+  rule.sourceReferences = ['rules/not-present.md'];
+  await writeFile(path, JSON.stringify(rule, null, 2), 'utf8');
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(item => item.includes('missing file')),
+  );
+});
+
+test('rejects duplicate rule ids', async () => {
+  const value = await temporaryPackage();
+  await cp(join(value.source, 'rules', 'TEST-CORE-001.json'), join(value.source, 'rules', 'duplicate.json'));
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(item => item.includes('duplicate rule id')),
+  );
+});
+
+test('fails closed when the complete L0 response exceeds the economy budget', async () => {
+  const value = await temporaryPackage();
+  const manifest = await readJson(value.manifest);
+  manifest.budgets.economy.singleResponseBytes = 64;
+  manifest.budgets.economy.sessionBytes = 64;
+  await writeFile(value.manifest, JSON.stringify(manifest, null, 2), 'utf8');
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(item => item.includes('economy limit')),
+  );
+});
+
+test('creates a stable read-only directory inventory', async () => {
+  const first = await inventoryDirectory(fixtureSource);
+  const second = await inventoryDirectory(fixtureSource);
+  assert.equal(first.fileCount, 4);
+  assert.equal(first.markdownCount, 1);
+  assert.equal(first.aggregateSha256, second.aggregateSha256);
+  assert.equal(first.files.length, 4);
+  assert.ok(first.files.every(file => /^[a-f0-9]{64}$/.test(file.sha256)));
+});
+
+test('all published JSON schemas parse and declare draft 2020-12', async () => {
+  const schemaDir = resolve(here, '../schemas');
+  const names = (await readdir(schemaDir)).filter(name => name.endsWith('.json'));
+  assert.ok(names.length >= 7);
+  for (const name of names) {
+    const schema = await readJson(join(schemaDir, name));
+    assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
+    assert.equal(schema.type, 'object');
+  }
+});

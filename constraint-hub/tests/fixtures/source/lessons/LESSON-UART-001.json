@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "LESSON-UART-001",
+  "title": "DMA循环缓冲区并发更新",
+  "trust": "verified-evidence",
+  "triggers": ["UART", "DMA", "circular-buffer"],
+  "scope": ["bare-metal", "rtos"],
+  "symptoms": ["高吞吐时偶发丢包"],
+  "rootCauses": ["中断和任务同时更新读取位置"],
+  "incorrectApproaches": ["仅使用volatile作为并发保护"],
+  "recommendedApproaches": ["使用单写者模型和原子快照"],
+  "verification": ["执行回绕、高吞吐和抢占测试"],
+  "evidenceLevel": "verified",
+  "sourceRuleIds": ["TEST-SW-001"],
+  "sanitized": true,
+  "status": "published"
+}

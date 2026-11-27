@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/approval.schema.json",
+  "title": "ConstraintApproval",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "id", "taskId", "type", "packageVersion", "subjectSha256", "approvedBy", "approvedAt", "scope"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "type": { "enum": ["unknown-acceptance", "plan-approval", "budget-increase", "exception-approval", "publish-approval"] },
+    "packageVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "subjectSha256": { "type": "string", "pattern": "^[a-fA-F0-9]{64}$" },
+    "approvedBy": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actorType", "actorId"],
+      "properties": {
+        "actorType": { "const": "local-user" },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 200 }
+      }
+    },
+    "approvedAt": { "type": "string", "format": "date-time" },
+    "scope": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 1000 } },
+    "expiresAt": { "type": "string", "format": "date-time" }
+  }
+}

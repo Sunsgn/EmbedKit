@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "TEST-SW-001",
+  "title": "测试软件资源预算",
+  "type": "mandatory",
+  "severity": "required",
+  "priority": 900,
+  "trust": "maintainer-reviewed",
+  "status": "published",
+  "disciplines": ["software"],
+  "triggers": ["driver", "驱动"],
+  "appliesTo": ["embedded-software"],
+  "excludes": [],
+  "platformScope": ["bare-metal", "rtos", "embedded-linux", "unknown"],
+  "clauses": [
+    {
+      "id": "resource-budget",
+      "text": "软件方案必须考虑Flash、RAM、栈、CPU、中断、DMA、功耗和存储寿命。"
+    }
+  ],
+  "compact": {
+    "sourceClauseIds": ["resource-budget"],
+    "requirement": "软件方案必须提供适用的硬件资源预算与验证方式。",
+    "preservedConditions": ["资源项按项目实际能力适用"],
+    "preservedExceptions": ["不适用项必须说明原因"],
+    "verificationSummary": ["检查资源预算和测量证据"],
+    "reviewed": true
+  },
+  "verification": ["检查资源预算字段和实际测量方法"],
+  "requires": ["TEST-CORE-001"],
+  "supersedes": [],
+  "conflictsWith": [],
+  "evidenceLevel": "tested",
+  "sourceReferences": ["https://example.com/embedded-resource-guidance"],
+  "introducedIn": "0.1.0-alpha.0"
+}

@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/ai-data-boundary.schema.json",
+  "title": "AiDataBoundary",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "providerMode", "sharedDataCategories", "userConfirmed"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "providerMode": { "enum": ["local", "external", "unknown"] },
+    "sharedDataCategories": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["rule-summary", "project-recognition", "source-snippet", "build-output", "device-log", "device-identity"] }
+    },
+    "userConfirmed": { "type": "boolean" },
+    "confirmedAt": { "type": "string", "format": "date-time" }
+  }
+}

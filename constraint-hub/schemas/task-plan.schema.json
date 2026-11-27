@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/task-plan.schema.json",
+  "title": "ConstraintTaskPlan",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "taskId", "objective", "scope", "excludedScope", "affectedComponents", "inputs", "outputs", "risks", "resourceBudgets", "failurePaths", "verificationSteps", "rollbackPlan", "addressedRuleIds", "unknowns"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "objective": { "type": "string", "minLength": 1, "maxLength": 8000 },
+    "scope": { "$ref": "#/$defs/stringList" },
+    "excludedScope": { "$ref": "#/$defs/stringList" },
+    "affectedComponents": { "$ref": "#/$defs/stringList" },
+    "inputs": { "$ref": "#/$defs/stringList" },
+    "outputs": { "$ref": "#/$defs/stringList" },
+    "risks": { "type": "array", "maxItems": 200, "items": { "type": "object" } },
+    "resourceBudgets": { "type": "array", "maxItems": 200, "items": { "type": "object" } },
+    "failurePaths": { "type": "array", "maxItems": 200, "items": { "type": "object" } },
+    "verificationSteps": { "type": "array", "maxItems": 500, "items": { "type": "object" } },
+    "rollbackPlan": { "type": "string", "minLength": 1, "maxLength": 8000 },
+    "addressedRuleIds": { "$ref": "#/$defs/stringList" },
+    "unknowns": { "$ref": "#/$defs/stringList" }
+  },
+  "$defs": {
+    "stringList": { "type": "array", "maxItems": 500, "items": { "type": "string", "maxLength": 4000 } }
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "TEST-CORE-001",
+  "title": "测试核心方案门禁",
+  "type": "mandatory",
+  "severity": "blocking",
+  "priority": 1000,
+  "trust": "authoritative",
+  "status": "published",
+  "disciplines": ["core"],
+  "triggers": ["modify", "修改"],
+  "appliesTo": ["all-development-tasks"],
+  "excludes": [],
+  "platformScope": ["platform-independent"],
+  "clauses": [
+    {
+      "id": "plan-before-change",
+      "text": "修改前必须生成结构化方案、完成审核并取得用户批准。"
+    }
+  ],
+  "compact": {
+    "sourceClauseIds": ["plan-before-change"],
+    "requirement": "修改前完成方案、审核和用户批准。",
+    "preservedConditions": ["适用于所有开发修改"],
+    "preservedExceptions": [],
+    "verificationSummary": ["存在绑定方案哈希的有效批准记录"],
+    "reviewed": true
+  },
+  "verification": ["检查结构化方案和批准记录"],
+  "requires": [],
+  "supersedes": [],
+  "conflictsWith": [],
+  "evidenceLevel": "verified",
+  "sourceReferences": ["rules/TEST-CORE-001.md"],
+  "introducedIn": "0.1.0-alpha.0"
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/client-identity.schema.json",
+  "title": "ConstraintClientIdentity",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "clientId", "clientName", "transport", "grantedCapabilities", "credentialReference", "createdAt"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "clientId": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "clientName": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "transport": { "enum": ["stdio-bridge", "local-http"] },
+    "grantedCapabilities": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": { "enum": ["constraints.read", "constraints.review", "constraints.propose"] }
+    },
+    "credentialReference": { "type": "string", "minLength": 1, "maxLength": 1000 },
+    "createdAt": { "type": "string", "format": "date-time" },
+    "lastUsedAt": { "type": "string", "format": "date-time" },
+    "revokedAt": { "type": "string", "format": "date-time" }
+  }
+}
