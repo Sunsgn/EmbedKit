@@ -8,6 +8,7 @@ export interface DecodedSignal { signal: DbcSignal; raw: number; value: number; 
 export interface CanLogFrame { line: number; timestamp?: number; channel: string; id: number; extended: boolean; data: Uint8Array; raw: string }
 export interface CanLogError { line: number; message: string; raw: string }
 export interface CanLogAnalysis { frames: CanLogFrame[]; errors: CanLogError[]; errorCount: number; ignored: number; truncated: boolean }
+export interface CanLogColumnMapping { idColumn: string; dataColumn: string; timestampColumn?: string; channelColumn?: string; timestampMultiplier: number }
 export interface DecodedCanLogRow { line: number; timestamp?: number; channel: string; id: number; extended: boolean; message: string; signal: string; raw: number; value: number; unit: string; text?: string; inRange: boolean }
 
 export function parseDbc(source: string): DbcDatabase {
@@ -90,15 +91,64 @@ const parseCanId = (value: string) => {
 };
 const parseLogData = (value: string) => { const data = parseHexBytes(value.replace(/\s+/g, '')); if (data.length > 64) throw new Error('数据超过 64 字节'); return data; };
 
+export function normalizeCanLogColumnMapping(value: unknown): CanLogColumnMapping | null {
+  if (!value || typeof value !== 'object') return null;
+  const item = value as Partial<CanLogColumnMapping>;
+  if (typeof item.idColumn !== 'string' || !item.idColumn.trim() || item.idColumn.length > 80 || typeof item.dataColumn !== 'string' || !item.dataColumn.trim() || item.dataColumn.length > 80) return null;
+  if (item.timestampColumn !== undefined && (typeof item.timestampColumn !== 'string' || item.timestampColumn.length > 80)) return null;
+  if (item.channelColumn !== undefined && (typeof item.channelColumn !== 'string' || item.channelColumn.length > 80)) return null;
+  if (typeof item.timestampMultiplier !== 'number' || !Number.isFinite(item.timestampMultiplier) || item.timestampMultiplier <= 0 || item.timestampMultiplier > 1_000_000) return null;
+  return { idColumn: item.idColumn.trim(), dataColumn: item.dataColumn.trim(), timestampColumn: item.timestampColumn?.trim() || undefined, channelColumn: item.channelColumn?.trim() || undefined, timestampMultiplier: item.timestampMultiplier };
+}
+
+function splitCanCsv(line: string) {
+  const cells: string[] = []; let value = '', quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    const character = line[index];
+    if (character === '"') {
+      if (quoted && line[index + 1] === '"') { value += '"'; index += 1; } else quoted = !quoted;
+    } else if (character === ',' && !quoted) { cells.push(value.trim()); value = ''; } else value += character;
+  }
+  if (quoted) throw new Error('CSV 引号没有闭合');
+  cells.push(value.trim()); return cells;
+}
+
 /** Parses common candump hash/bracket logs and CSV exports while isolating malformed rows. */
-export function parseCanLog(source: string): CanLogAnalysis {
+export function parseCanLog(source: string, columnMapping?: CanLogColumnMapping): CanLogAnalysis {
   if (source.length > 5 * 1024 * 1024) throw new Error('CAN 日志超过 5 MiB 浏览器解析上限');
   const lines = source.split(/\r?\n/), frames: CanLogFrame[] = [], errors: CanLogError[] = []; let errorCount = 0, ignored = 0, header: Record<string, number> | null = null, truncated = false;
+  const mapping = columnMapping ? normalizeCanLogColumnMapping(columnMapping) : null;
+  if (columnMapping && !mapping) throw new Error('CAN 日志列映射无效');
+  let mappedIndexes: { id: number; data: number; time?: number; channel?: number } | null = null, mappedHeaderLine = -1;
+  if (mapping) {
+    mappedHeaderLine = lines.findIndex((line) => line.trim() && !line.trim().startsWith('//') && !line.trim().startsWith(';'));
+    if (mappedHeaderLine < 0) throw new Error('CAN 日志为空');
+    const headings = splitCanCsv(lines[mappedHeaderLine]).map((item) => item.trim().toLowerCase());
+    const find = (name: string | undefined) => name ? headings.indexOf(name.toLowerCase()) : -1;
+    const id = find(mapping.idColumn), data = find(mapping.dataColumn), time = find(mapping.timestampColumn), channel = find(mapping.channelColumn);
+    if (id < 0 || data < 0) throw new Error(`映射表头缺少 ${id < 0 ? mapping.idColumn : mapping.dataColumn} 列`);
+    if (mapping.timestampColumn && time < 0) throw new Error(`映射表头缺少 ${mapping.timestampColumn} 列`);
+    if (mapping.channelColumn && channel < 0) throw new Error(`映射表头缺少 ${mapping.channelColumn} 列`);
+    mappedIndexes = { id, data, ...(time >= 0 ? { time } : {}), ...(channel >= 0 ? { channel } : {}) };
+  }
   for (const [offset, original] of lines.entries()) {
     const line = original.trim(), lineNumber = offset + 1; if (!line || line.startsWith('//') || line.startsWith(';')) { ignored += 1; continue; }
     if (frames.length >= 100000) { truncated = true; break; }
     try {
-      const columns = line.split(',').map(item => item.trim());
+      const columns = splitCanCsv(line);
+      if (mapping && mappedIndexes) {
+        if (offset === mappedHeaderLine) { ignored += 1; continue; }
+        const idText = columns[mappedIndexes.id] ?? '', dataText = columns[mappedIndexes.data] ?? '';
+        let timestamp: number | undefined;
+        if (mappedIndexes.time !== undefined && columns[mappedIndexes.time]) {
+          timestamp = Number(columns[mappedIndexes.time]) * mapping.timestampMultiplier;
+          if (!Number.isFinite(timestamp)) throw new Error('时间戳无效');
+        }
+        const channel = mappedIndexes.channel === undefined ? '' : columns[mappedIndexes.channel] ?? '';
+        const id = parseCanId(idText), data = parseLogData(dataText);
+        frames.push({ line: lineNumber, timestamp, channel, id, extended: id > 0x7ff || idText.replace(/^0x/i, '').length > 3, data, raw: original });
+        continue;
+      }
       if (!header && columns.length >= 2 && columns.some(item => /^(?:timestamp|time|channel|interface|can_id|id|data|payload)$/i.test(item))) { header = {}; columns.forEach((item, index) => { header![item.toLowerCase()] = index; }); ignored += 1; continue; }
       let timestamp: number | undefined, channel = '', idText = '', dataText = '';
       if (header) {

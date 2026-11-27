@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import DbcTool from "./DbcTool";
 
 const dbc = `BO_ 256 Engine: 8 ECU
@@ -7,6 +7,7 @@ const dbc = `BO_ 256 Engine: 8 ECU
  SG_ Temp : 23|8@0- (1,-40) [-40|215] "C" Dash`;
 
 describe("DBC batch log workflow", () => {
+  beforeEach(() => localStorage.clear());
   it("decodes real log rows, isolates malformed input, filters, and enables export", async () => {
     render(<DbcTool />);
     const file = new File(["dbc"], "vehicle.dbc", { type: "text/plain" });
@@ -45,5 +46,20 @@ describe("DBC batch log workflow", () => {
     expect(screen.getByText(/复用选择器 Mode=1；激活 2 个，跳过 1 个分支信号/)).toBeVisible();
     expect(screen.getByText("Voltage")).toBeVisible();
     expect(screen.queryByText("Current")).not.toBeInTheDocument();
+  });
+  it("applies and saves an explicit vendor CSV column mapping", async () => {
+    render(<DbcTool />);
+    const file = new File([dbc], "vehicle.dbc");
+    Object.defineProperty(file, "text", { value: vi.fn().mockResolvedValue(dbc) });
+    fireEvent.change(screen.getByLabelText("导入 DBC 文件"), { target: { files: [file] } });
+    await screen.findByText(/1 消息 \/ 2 信号/);
+    fireEvent.click(screen.getByText("厂商 CSV 列映射模板"));
+    fireEvent.click(screen.getByLabelText("启用 CAN 日志列映射"));
+    fireEvent.change(screen.getByLabelText("批量 CAN 日志"), { target: { value: 'Time(ms),Bus,Arbitration ID,Data Bytes\n1500,CAN_A,100,"E8 03 00 00 00 00 00 00"' } });
+    expect(await screen.findByText("有效帧 1")).toBeVisible();
+    expect(screen.getByText("Engine / Speed")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("CAN 列映射名称"), { target: { value: "Vendor A" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存映射" }));
+    expect(screen.getByText('已保存列映射“Vendor A”')).toBeVisible();
   });
 });

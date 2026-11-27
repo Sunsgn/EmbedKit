@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeCanLog, decodeDbcMessage, filterCanLogFrames, findDbcMessage, parseCanLog, parseDbc } from './dbc';
+import { decodeCanLog, decodeDbcMessage, filterCanLogFrames, findDbcMessage, normalizeCanLogColumnMapping, parseCanLog, parseDbc } from './dbc';
 
 const sample = `BO_ 256 Engine: 8 ECU
  SG_ Speed : 0|16@1+ (0.1,0) [0|250] "km/h" Dash
@@ -74,6 +74,14 @@ bad row`);
     const decoded = decodeCanLog(database, parsed.frames);
     expect(decoded).toMatchObject({ unmatched: 1, failed: 1, outOfRange: 1 });
     expect(decoded.rows).toHaveLength(4); expect(decoded.rows[0]).toMatchObject({ line: 1, message: 'Engine', signal: 'Speed', value: 100 });
+  });
+  it('uses an explicit reusable mapping for vendor CSV columns', () => {
+    const mapping = { idColumn: 'Arbitration ID', dataColumn: 'Data Bytes', timestampColumn: 'Time(ms)', channelColumn: 'Bus', timestampMultiplier: 0.001 };
+    expect(normalizeCanLogColumnMapping(mapping)).toEqual(mapping);
+    const parsed = parseCanLog('Time(ms),Bus,Arbitration ID,Data Bytes\n1500,CAN_A,100,"E8 03 00 00 00 00 00 00"', mapping);
+    expect(parsed.frames[0]).toMatchObject({ line: 2, timestamp: 1.5, channel: 'CAN_A', id: 0x100 });
+    expect(() => parseCanLog('Wrong,Data Bytes\n100,E8', mapping)).toThrow('缺少 Arbitration ID');
+    expect(normalizeCanLogColumnMapping({ ...mapping, timestampMultiplier: 0 })).toBeNull();
   });
   it('enforces log size and declared DLC bounds', () => {
     expect(() => parseCanLog(`can0 100 [2] 01`)).not.toThrow();

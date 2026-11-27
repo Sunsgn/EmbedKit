@@ -1,12 +1,15 @@
 import { useMemo, useState } from "react";
 import { Download, FileUp } from "lucide-react";
 import ToolResultRow from "../../features/toolbox/ToolResultRow";
+import { deleteToolPreset, listToolPresets, saveToolPreset } from '../../services/toolPresetStore';
 import {
   decodeCanLog,
   decodeDbcMessage,
   filterCanLogFrames,
   parseCanLog,
   parseDbc,
+  normalizeCanLogColumnMapping,
+  type CanLogColumnMapping,
   type DecodedCanLogRow,
 } from "./dbc";
 
@@ -101,6 +104,11 @@ export default function DbcTool() {
     [logId, setLogId] = useState(""),
     [logStart, setLogStart] = useState(""),
     [logEnd, setLogEnd] = useState("");
+  const [mappingEnabled, setMappingEnabled] = useState(false);
+  const [mapping, setMapping] = useState<CanLogColumnMapping>({ idColumn: 'Arbitration ID', dataColumn: 'Data Bytes', timestampColumn: 'Time(ms)', channelColumn: 'Bus', timestampMultiplier: 0.001 });
+  const [mappingName, setMappingName] = useState(''), [mappingPresetId, setMappingPresetId] = useState('');
+  const [mappingPresets, setMappingPresets] = useState(() => listToolPresets('dbc-log-columns', normalizeCanLogColumnMapping));
+  const [mappingNotice, setMappingNotice] = useState('');
   const parsed = useMemo(() => {
     if (!source) return { value: null, error: "" };
     try {
@@ -146,7 +154,7 @@ export default function DbcTool() {
     if (!logSource.trim() || !parsed.value)
       return { parsed: null, frames: [], decoded: null, error: "" };
     try {
-      const log = parseCanLog(logSource),
+      const log = parseCanLog(logSource, mappingEnabled ? mapping : undefined),
         frames = filterCanLogFrames(log.frames, {
           id: logId,
           startTime: logStart.trim() ? Number(logStart) : undefined,
@@ -171,7 +179,13 @@ export default function DbcTool() {
         error: error instanceof Error ? error.message : String(error),
       };
     }
-  }, [logEnd, logId, logSource, logStart, parsed.value]);
+  }, [logEnd, logId, logSource, logStart, mapping, mappingEnabled, parsed.value]);
+  const saveMapping = () => {
+    try {
+      const saved = saveToolPreset('dbc-log-columns', mappingName || 'CAN CSV 列映射', mapping, normalizeCanLogColumnMapping, localStorage, mappingPresetId || undefined);
+      setMappingName(saved.name); setMappingPresetId(saved.id); setMappingPresets(listToolPresets('dbc-log-columns', normalizeCanLogColumnMapping)); setMappingNotice(`已保存列映射“${saved.name}”`);
+    } catch (reason) { setMappingNotice(reason instanceof Error ? reason.message : String(reason)); }
+  };
   const choose = (file?: File) => {
     if (!file) return;
     if (file.size > 10 * 1024 * 1024) {
@@ -371,6 +385,24 @@ export default function DbcTool() {
                 />
               </label>
             </div>
+            <details className="mt-3 rounded border border-[#30363d] p-3">
+              <summary className="cursor-pointer text-[11px] text-gray-400">厂商 CSV 列映射模板</summary>
+              <label className="mt-2 flex items-center gap-2 text-[10px] text-gray-400"><input aria-label="启用 CAN 日志列映射" type="checkbox" checked={mappingEnabled} onChange={(event) => setMappingEnabled(event.target.checked)} />启用精确列映射；第一条有效行必须是表头</label>
+              <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                <label className="text-[10px] text-gray-500">ID 列<input aria-label="CAN 映射 ID 列" value={mapping.idColumn} onChange={(event) => setMapping({ ...mapping, idColumn: event.target.value })} className="field mt-1" /></label>
+                <label className="text-[10px] text-gray-500">数据列<input aria-label="CAN 映射数据列" value={mapping.dataColumn} onChange={(event) => setMapping({ ...mapping, dataColumn: event.target.value })} className="field mt-1" /></label>
+                <label className="text-[10px] text-gray-500">时间列（可空）<input aria-label="CAN 映射时间列" value={mapping.timestampColumn ?? ''} onChange={(event) => setMapping({ ...mapping, timestampColumn: event.target.value || undefined })} className="field mt-1" /></label>
+                <label className="text-[10px] text-gray-500">通道列（可空）<input aria-label="CAN 映射通道列" value={mapping.channelColumn ?? ''} onChange={(event) => setMapping({ ...mapping, channelColumn: event.target.value || undefined })} className="field mt-1" /></label>
+                <label className="text-[10px] text-gray-500">时间戳倍率<input aria-label="CAN 映射时间倍率" type="number" step="any" value={mapping.timestampMultiplier} onChange={(event) => setMapping({ ...mapping, timestampMultiplier: Number(event.target.value) })} className="field mt-1" /></label>
+              </div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <select aria-label="已保存 CAN 列映射" value={mappingPresetId} onChange={(event) => { const preset = mappingPresets.find((item) => item.id === event.target.value); setMappingPresetId(event.target.value); if (preset) { setMapping(preset.value); setMappingName(preset.name); setMappingEnabled(true); } }} className="field max-w-56"><option value="">载入映射（{mappingPresets.length}）</option>{mappingPresets.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
+                <input aria-label="CAN 列映射名称" value={mappingName} onChange={(event) => setMappingName(event.target.value)} placeholder="模板名称" className="field max-w-48" />
+                <button onClick={saveMapping} className="rounded border border-blue-500/30 px-2 py-1 text-[10px] text-blue-300">保存映射</button>
+                {mappingPresetId && <button onClick={() => { deleteToolPreset('dbc-log-columns', mappingPresetId); setMappingPresetId(''); setMappingName(''); setMappingPresets(listToolPresets('dbc-log-columns', normalizeCanLogColumnMapping)); setMappingNotice('映射已删除'); }} className="rounded border border-red-500/20 px-2 py-1 text-[10px] text-red-300">删除映射</button>}
+              </div>
+              {mappingNotice && <p className="mt-2 text-[10px] text-blue-300">{mappingNotice}</p>}
+            </details>
             <textarea
               aria-label="批量 CAN 日志"
               value={logSource}
