@@ -27,6 +27,20 @@ describe('FrameTool stream workflow', () => {
     expect(screen.getByLabelText('已保存帧模板')).toHaveTextContent('设备调试帧');
   });
 
+  it('applies and restores an explicit checksum coverage range', () => {
+    render(<FrameTool />);
+    fireEvent.change(screen.getByLabelText('校验覆盖范围'), { target: { value: 'payload' } });
+    expect(screen.getByText('AA 55 03 10 01 02 03')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('帧模板名称'), { target: { value: '仅负载校验' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存帧模板' }));
+    fireEvent.change(screen.getByLabelText('校验覆盖范围'), { target: { value: 'frame' } });
+    const presets = screen.getByLabelText('已保存帧模板') as HTMLSelectElement;
+    const saved = Array.from(presets.options).find(option => option.textContent === '仅负载校验');
+    fireEvent.change(presets, { target: { value: saved?.value } });
+    expect(screen.getByLabelText('校验覆盖范围')).toHaveValue('payload');
+    expect(screen.getByText('AA 55 03 10 01 02 03')).toBeVisible();
+  });
+
   it('requires fixed payload length only for lengthless stream protocols', () => {
     render(<FrameTool />);
     fireEvent.click(screen.getByLabelText('包含单字节长度字段'));

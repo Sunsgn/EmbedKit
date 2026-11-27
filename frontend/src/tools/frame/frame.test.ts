@@ -14,6 +14,15 @@ describe('custom protocol frame domain', () => {
     expect(parseCustomFrame({ ...template, checksum: 'crc16-modbus' }, buildCustomFrame({ ...template, checksum: 'crc16-modbus' }, 2, '03').hex).payload).toEqual(Uint8Array.of(3));
     expect(buildCustomFrame({ ...template, includeLength: false, checksum: 'none' }, 1, '').hex).toBe('AA 55 01');
   });
+  it('builds and verifies checksums over explicitly selected byte ranges', () => {
+    const body = { ...template, checksumCoverage: 'body' as const };
+    const payload = { ...template, checksumCoverage: 'payload' as const };
+    expect(buildCustomFrame(body, 0x10, '01 02').hex).toBe('AA 55 03 10 01 02 13');
+    expect(buildCustomFrame(payload, 0x10, '01 02').hex).toBe('AA 55 03 10 01 02 03');
+    expect(parseCustomFrame(body, 'AA 55 03 10 01 02 13').payload).toEqual(Uint8Array.of(1, 2));
+    expect(parseCustomFrame(payload, 'AA 55 03 10 01 02 03').payload).toEqual(Uint8Array.of(1, 2));
+    expect(() => parseCustomFrame(template, 'AA 55 03 10 01 02 03')).toThrow('校验错误');
+  });
   it('locates header, length and checksum failures by byte offset', () => {
     expect(() => parseCustomFrame(template, 'AB 55 03 10 01 02 15')).toThrow('字节偏移 0');
     expect(() => parseCustomFrame(template, 'AA 55 04 10 01 02 16')).toThrow('字节偏移 2');
@@ -40,9 +49,13 @@ describe('custom protocol frame domain', () => {
   });
   it('normalizes reusable templates and exports auditable reports', () => {
     expect(normalizeFrameTemplate(template)).toEqual(template);
+    expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'frame' })).toEqual(template);
+    expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'payload' })).toEqual({ ...template, checksumCoverage: 'payload' });
+    expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'unknown' })).toBeNull();
     expect(normalizeFrameTemplate({ ...template, header: 'not-hex' })).toBeNull();
     const result = parseFrameStream(template, buildCustomFrame(template, 0x10, '01').hex);
     expect(frameStreamCsv(result)).toContain('"16"');
     expect(frameStreamMarkdown(result, template)).toContain('- 识别帧：1');
+    expect(frameStreamMarkdown(result, template)).toContain('覆盖帧头至负载');
   });
 });

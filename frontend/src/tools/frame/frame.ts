@@ -1,7 +1,8 @@
 import { crc16Modbus, formatHex, parseHexBytes } from '../../utils/embeddedTools';
 
 export type FrameChecksum = 'none' | 'sum8' | 'xor8' | 'crc16-modbus';
-export interface FrameTemplate { header: string; commandBytes: 1 | 2; includeLength: boolean; checksum: FrameChecksum; fixedPayloadLength?: number }
+export type FrameChecksumCoverage = 'frame' | 'body' | 'payload';
+export interface FrameTemplate { header: string; commandBytes: 1 | 2; includeLength: boolean; checksum: FrameChecksum; checksumCoverage?: FrameChecksumCoverage; fixedPayloadLength?: number }
 export interface FrameField { name: string; offset: number; length: number; hex: string }
 export interface FrameResult { bytes: Uint8Array; hex: string; command: number; payload: Uint8Array; fields: FrameField[] }
 export interface StreamFrame { offset: number; end: number; hex: string; result: FrameResult | null; error: string }
@@ -11,9 +12,10 @@ export function normalizeFrameTemplate(value: unknown): FrameTemplate | null {
   if (!value || typeof value !== 'object') return null;
   const item = value as Partial<FrameTemplate>;
   if (typeof item.header !== 'string' || ![1, 2].includes(Number(item.commandBytes)) || typeof item.includeLength !== 'boolean' || !['none', 'sum8', 'xor8', 'crc16-modbus'].includes(String(item.checksum))) return null;
+  if (item.checksumCoverage !== undefined && !['frame', 'body', 'payload'].includes(String(item.checksumCoverage))) return null;
   try { if (!parseHexBytes(item.header).length) return null; } catch { return null; }
   if (!item.includeLength && (!Number.isInteger(item.fixedPayloadLength) || item.fixedPayloadLength! < 0 || item.fixedPayloadLength! > 65535)) return null;
-  return { header: formatHex(parseHexBytes(item.header)), commandBytes: item.commandBytes as 1 | 2, includeLength: item.includeLength, checksum: item.checksum as FrameChecksum, ...(item.includeLength ? {} : { fixedPayloadLength: item.fixedPayloadLength }) };
+  return { header: formatHex(parseHexBytes(item.header)), commandBytes: item.commandBytes as 1 | 2, includeLength: item.includeLength, checksum: item.checksum as FrameChecksum, ...(item.checksumCoverage && item.checksumCoverage !== 'frame' ? { checksumCoverage: item.checksumCoverage as FrameChecksumCoverage } : {}), ...(item.includeLength ? {} : { fixedPayloadLength: item.fixedPayloadLength }) };
 }
 
 export function frameStreamCsv(result: FrameStreamResult) {
@@ -23,7 +25,7 @@ export function frameStreamCsv(result: FrameStreamResult) {
 
 export function frameStreamMarkdown(result: FrameStreamResult, template: FrameTemplate) {
   const escaped = (value: string) => value.replaceAll('|', '\\|').replaceAll('\n', ' ');
-  return `# 自定义协议帧分析\n\n- 帧头：${template.header}\n- 命令宽度：${template.commandBytes} 字节\n- 长度字段：${template.includeLength ? '单字节' : `无（固定负载 ${template.fixedPayloadLength} 字节）`}\n- 校验：${template.checksum}\n- 识别帧：${result.frames.length}\n- 错误帧：${result.frames.filter(frame => frame.error).length}\n- 噪声：${result.noiseBytes} 字节\n- 未完整尾部：${result.trailing.length} 字节\n\n| 偏移 | 状态 | 命令 | 负载字节 | 原始帧/错误 |\n| --- | --- | --- | ---: | --- |\n${result.frames.map(frame => `| ${frame.offset}..${frame.end} | ${frame.error ? '错误' : '正常'} | ${frame.result ? `0x${frame.result.command.toString(16).toUpperCase()}` : '—'} | ${frame.result?.payload.length ?? '—'} | ${escaped(frame.error || frame.hex)} |`).join('\n')}\n`;
+  return `# 自定义协议帧分析\n\n- 帧头：${template.header}\n- 命令宽度：${template.commandBytes} 字节\n- 长度字段：${template.includeLength ? '单字节' : `无（固定负载 ${template.fixedPayloadLength} 字节）`}\n- 校验：${template.checksum}（覆盖${template.checksumCoverage === 'payload' ? '负载' : template.checksumCoverage === 'body' ? '命令与负载' : '帧头至负载'}）\n- 识别帧：${result.frames.length}\n- 错误帧：${result.frames.filter(frame => frame.error).length}\n- 噪声：${result.noiseBytes} 字节\n- 未完整尾部：${result.trailing.length} 字节\n\n| 偏移 | 状态 | 命令 | 负载字节 | 原始帧/错误 |\n| --- | --- | --- | ---: | --- |\n${result.frames.map(frame => `| ${frame.offset}..${frame.end} | ${frame.error ? '错误' : '正常'} | ${frame.result ? `0x${frame.result.command.toString(16).toUpperCase()}` : '—'} | ${frame.result?.payload.length ?? '—'} | ${escaped(frame.error || frame.hex)} |`).join('\n')}\n`;
 }
 
 function checksumSize(kind: FrameChecksum) { return kind === 'none' ? 0 : kind === 'crc16-modbus' ? 2 : 1; }
@@ -32,6 +34,11 @@ function checksum(bytes: Uint8Array, kind: FrameChecksum) {
   if (kind === 'sum8') return Uint8Array.of(Array.from(bytes).reduce((sum, byte) => sum + byte, 0) & 0xff);
   if (kind === 'xor8') return Uint8Array.of(Array.from(bytes).reduce((sum, byte) => sum ^ byte, 0));
   const crc = crc16Modbus(bytes); return Uint8Array.of(crc & 0xff, crc >>> 8);
+}
+function checksumSource(template: FrameTemplate, prefix: Uint8Array, headerLength: number, lengthSize: number, payloadOffset: number) {
+  if (template.checksumCoverage === 'payload') return prefix.slice(payloadOffset);
+  if (template.checksumCoverage === 'body') return prefix.slice(headerLength + lengthSize);
+  return prefix;
 }
 function commandData(command: number, width: 1 | 2) { const limit = width === 1 ? 0xff : 0xffff; if (!Number.isInteger(command) || command < 0 || command > limit) throw new Error(`命令必须是 0 到 ${limit} 的整数`); return width === 1 ? [command] : [command >>> 8, command & 0xff]; }
 function field(name: string, offset: number, bytes: Uint8Array): FrameField { return { name, offset, length: bytes.length, hex: formatHex(bytes) }; }
@@ -42,7 +49,8 @@ export function buildCustomFrame(template: FrameTemplate, command: number, paylo
   const bodyLength = commandBytes.length + payload.length;
   if (template.includeLength && bodyLength > 255) throw new Error('单字节长度字段不能表示超过 255 字节的命令与负载');
   const prefix = Uint8Array.from([...header, ...(template.includeLength ? [bodyLength] : []), ...commandBytes, ...payload]);
-  const tail = checksum(prefix, template.checksum), bytes = Uint8Array.from([...prefix, ...tail]);
+  const payloadOffset = header.length + (template.includeLength ? 1 : 0) + template.commandBytes;
+  const tail = checksum(checksumSource(template, prefix, header.length, template.includeLength ? 1 : 0, payloadOffset), template.checksum), bytes = Uint8Array.from([...prefix, ...tail]);
   return describe(bytes, template, command, payload);
 }
 
@@ -63,7 +71,7 @@ export function parseCustomFrame(template: FrameTemplate, value: string): FrameR
   for (let index = 0; index < header.length; index += 1) if (bytes[index] !== header[index]) throw new Error(`帧头错误：字节偏移 ${index} 期望 0x${header[index].toString(16).padStart(2, '0').toUpperCase()}，实际 0x${bytes[index].toString(16).padStart(2, '0').toUpperCase()}`);
   const lengthOffset = header.length, commandOffset = lengthOffset + (template.includeLength ? 1 : 0), payloadOffset = commandOffset + template.commandBytes, payloadEnd = bytes.length - checkSize;
   if (template.includeLength && bytes[lengthOffset] !== payloadEnd - commandOffset) throw new Error(`长度字段错误：字节偏移 ${lengthOffset} 声明 ${bytes[lengthOffset]}，实际 ${payloadEnd - commandOffset}`);
-  if (checkSize) { const actual = bytes.slice(payloadEnd), expected = checksum(bytes.slice(0, payloadEnd), template.checksum); if (formatHex(actual) !== formatHex(expected)) throw new Error(`校验错误：字节偏移 ${payloadEnd} 期望 ${formatHex(expected)}，实际 ${formatHex(actual)}`); }
+  if (checkSize) { const actual = bytes.slice(payloadEnd), prefix = bytes.slice(0, payloadEnd), expected = checksum(checksumSource(template, prefix, header.length, template.includeLength ? 1 : 0, payloadOffset), template.checksum); if (formatHex(actual) !== formatHex(expected)) throw new Error(`校验错误：字节偏移 ${payloadEnd} 期望 ${formatHex(expected)}，实际 ${formatHex(actual)}`); }
   let command = 0; for (const byte of bytes.slice(commandOffset, payloadOffset)) command = command * 256 + byte;
   return describe(bytes, template, command, bytes.slice(payloadOffset, payloadEnd));
 }
