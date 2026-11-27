@@ -45,6 +45,18 @@ describe('ElfTool real artifact workflow', () => {
     expect(analyzeSelectedElf).not.toHaveBeenCalled();
   });
 
+  it('symbolicates a bounded address list with per-address evidence', async () => {
+    renderTool();
+    fireEvent.click(screen.getByRole('button', { name: '选择 ELF / AXF / OUT' }));
+    await screen.findByText('Arm (40)');
+    fireEvent.change(screen.getByLabelText('ELF 批量地址清单'), { target: { value: 'PC 0x08000101\nLR 0x08000201' } });
+    fireEvent.click(screen.getByRole('button', { name: '批量定位' }));
+    await waitFor(() => expect(lookupElfAddress).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText(/完成：2 成功/)).toBeVisible();
+    expect(screen.getAllByText('resolved')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: '导出 CSV' })).toBeEnabled();
+  });
+
   it('preserves a HardFault address passed through the independent tool route', async () => {
     renderTool('/toolbox/elf?address=0x0800ABCD&source=hardfault');
     fireEvent.click(screen.getByRole('button', { name: '选择 ELF / AXF / OUT' }));

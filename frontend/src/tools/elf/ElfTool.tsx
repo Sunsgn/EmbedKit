@@ -5,6 +5,8 @@ import { analyzeSelectedElf, lookupElfAddress, type ElfAddressLookup, type ElfAn
 import { revokeLocalPath, selectLocalFile } from '../../services/localFiles';
 import { parseBuildArtifactRouteState, routeStateContext, saveBuildAnalysisRecord, type BuildAnalysisContext } from '../../services/buildAnalysisRecords';
 import BuildAnalysisAssociation from '../../features/project/BuildAnalysisAssociation';
+import { downloadBrowserText } from '../../services/browserDownload';
+import { elfBatchCsv, parseElfAddressBatch, resolveElfAddressBatch, type ElfBatchDiagnostic, type ElfBatchResolution } from './elfBatch';
 
 const size = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(2)} MiB` : value >= 1024 ? `${(value / 1024).toFixed(2)} KiB` : `${value} B`;
 function Value({ label, value }: { label: string; value: string | number }) { return <div className="rounded-lg bg-[#0d1117] px-3 py-2"><span className="block text-[10px] text-gray-600">{label}</span><code className="mt-1 block break-all text-xs text-gray-200">{value}</code></div>; }
@@ -20,6 +22,8 @@ export default function ElfTool() {
   const [lookupBusy, setLookupBusy] = useState(false);
   const [error, setError] = useState('');
   const [lookupError, setLookupError] = useState('');
+  const [batchSource, setBatchSource] = useState(''), [batchResults, setBatchResults] = useState<ElfBatchResolution[]>([]), [batchDiagnostics, setBatchDiagnostics] = useState<ElfBatchDiagnostic[]>([]), [batchError, setBatchError] = useState(''), [batchProgress, setBatchProgress] = useState(''), [batchBusy, setBatchBusy] = useState(false);
+  const batchAbort = useRef<AbortController | null>(null);
   const [associationContext, setAssociationContext] = useState<BuildAnalysisContext | null>(null), [associationRevision, setAssociationRevision] = useState(0);
 
   const consumeSelection = useCallback(async (selectionId: string, name: string, context: BuildAnalysisContext | null = null) => {
@@ -45,6 +49,18 @@ export default function ElfTool() {
     try { setLookup(await lookupElfAddress(analysis.analysisId, address)); }
     catch (reason) { setLookup(null); setLookupError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setLookupBusy(false); }
+  };
+  const locateBatch = async () => {
+    if (!analysis || !batchSource.trim()) return;
+    setBatchError(''); setBatchResults([]); setBatchProgress('正在解析地址清单…'); setBatchBusy(true);
+    try {
+      const parsed = parseElfAddressBatch(batchSource); setBatchDiagnostics(parsed.diagnostics);
+      const controller = new AbortController(); batchAbort.current = controller;
+      if (parsed.truncated) setBatchError('地址超过 200 项，仅处理前 200 项');
+      const results = await resolveElfAddressBatch(parsed.entries, value => lookupElfAddress(analysis.analysisId, value), { signal: controller.signal, concurrency: 4, onProgress: (completed, total) => setBatchProgress(`正在定位 ${completed}/${total}`) });
+      setBatchResults(results); setBatchProgress(`完成：${results.filter(item => item.status === 'resolved').length} 成功，${results.filter(item => item.status !== 'resolved').length} 未解析或失败`);
+    } catch (reason) { setBatchError(reason instanceof DOMException && reason.name === 'AbortError' ? '批量地址定位已取消；已完成结果未导出' : reason instanceof Error ? reason.message : String(reason)); setBatchProgress(''); }
+    finally { batchAbort.current = null; setBatchBusy(false); }
   };
   const download = () => {
     if (!analysis) return;
@@ -86,6 +102,12 @@ export default function ElfTool() {
           <Value label="源码位置" value={lookup.source ? `${lookup.source.file}:${lookup.source.line}${lookup.source.column ? `:${lookup.source.column}` : ''}` : '没有匹配的受支持行表'} />
           <p className="sm:col-span-2 lg:col-span-3 text-[11px] text-gray-500">{lookup.note}</p>
         </div>}
+      </section>
+
+      <section className="mt-3 rounded border border-[#30363d] bg-[#0d1117] p-3">
+        <div className="flex flex-wrap items-start gap-2"><label className="min-w-[280px] flex-1 text-[10px] text-gray-500">批量 PC / LR / 地址清单<textarea aria-label="ELF 批量地址清单" value={batchSource} onChange={event => setBatchSource(event.target.value)} rows={5} className="field mt-1 resize-y font-mono" placeholder={'每行一个地址，或粘贴 HardFault 异常帧 CSV；最多 64 KiB / 200 个地址\nPC 0x08000101\nLR 0x08000201'} /></label><div className="flex gap-2 pt-5"><button onClick={() => void locateBatch()} disabled={!batchSource.trim() || batchBusy} className="rounded bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-40">批量定位</button>{batchBusy && <button onClick={() => batchAbort.current?.abort()} className="rounded border border-red-500/30 px-3 py-2 text-xs text-red-300">取消</button>}<button onClick={() => downloadBrowserText(`\uFEFF${elfBatchCsv(batchResults)}`, `elf-addresses-${Date.now()}.csv`, 'text/csv;charset=utf-8')} disabled={!batchResults.length} className="rounded border border-[#30363d] px-3 py-2 text-xs text-gray-400 disabled:opacity-30">导出 CSV</button></div></div>
+        {batchProgress && <p role="status" className="mt-2 text-[10px] text-blue-300">{batchProgress}</p>}{batchError && <p role="alert" className="mt-2 text-[10px] text-yellow-300">{batchError}</p>}{batchDiagnostics.length > 0 && <div className="mt-2 max-h-24 overflow-auto rounded border border-yellow-500/20 p-2 text-[10px] text-yellow-300">{batchDiagnostics.slice(0, 50).map(item => <p key={`${item.sourceLine}-${item.text}`}>行 {item.sourceLine}：{item.message} · {item.text}</p>)}</div>}
+        {batchResults.length > 0 && <div className="mt-3 max-h-72 overflow-auto rounded border border-[#30363d]"><table className="w-full min-w-[760px] text-left text-[10px]"><thead className="sticky top-0 bg-[#111820] text-gray-600"><tr><th className="p-2">来源行 / 角色</th><th>请求 / 规范化地址</th><th>状态</th><th>符号 / 节区</th><th>源码 / 错误</th></tr></thead><tbody>{batchResults.map(item => <tr key={`${item.index}-${item.address}`} className="border-t border-[#30363d]"><td className="p-2">{item.sourceLine} · {item.role}</td><td className="font-mono">{item.address}{item.lookup ? ` → ${item.lookup.normalizedAddress}` : ''}</td><td className={item.status === 'resolved' ? 'text-green-300' : item.status === 'error' ? 'text-red-300' : 'text-yellow-300'}>{item.status}</td><td>{item.lookup?.symbol ? `${item.lookup.symbol.name} + ${item.lookup.symbol.offset}` : item.lookup?.section?.name ?? '—'}</td><td>{item.error || (item.lookup?.source ? `${item.lookup.source.file}:${item.lookup.source.line}:${item.lookup.source.column}` : item.lookup?.note ?? '—')}</td></tr>)}</tbody></table></div>}
       </section>
 
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
