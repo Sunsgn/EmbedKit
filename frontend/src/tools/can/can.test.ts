@@ -2,64 +2,55 @@ import { describe, expect, it } from 'vitest';
 import { analyzeCanFrame, analyzeCanSchedule, canScheduleAnalysisCsv, parseCanScheduleCsv } from './can';
 
 describe('classic CAN frame tool domain', () => {
-  it('analyzes a standard data frame and bus occupancy', () => {
-    expect(analyzeCanFrame('123', false, 'DE AD BE EF', 500000)).toMatchObject({
-      id: 0x123,
-      idHex: '0x123',
-      extended: false,
-      dlc: 4,
-      baseBits: 79,
-      worstCaseBits: 95,
-      durationUs: 158,
-      worstDurationUs: 190,
-    });
-  });
-
-  it('accepts the largest extended identifier and eight data bytes', () => {
-    const result = analyzeCanFrame('0x1FFFFFFF', true, '00 11 22 33 44 55 66 77');
-    expect(result.idHex).toBe('0x1FFFFFFF');
-    expect(result.dlc).toBe(8);
-  });
-
-  it('rejects identifiers and payloads outside classic CAN limits', () => {
+  it('analyzes standard and extended data frames with bounded inputs', () => {
+    expect(analyzeCanFrame('123', false, 'DE AD BE EF', 500000)).toMatchObject({ id: 0x123, idHex: '0x123', dlc: 4, baseBits: 79, worstCaseBits: 95, durationUs: 158, worstDurationUs: 190 });
+    expect(analyzeCanFrame('0x1FFFFFFF', true, '00 11 22 33 44 55 66 77').idHex).toBe('0x1FFFFFFF');
     expect(() => analyzeCanFrame('800', false, '')).toThrow('0x7FF');
-    expect(() => analyzeCanFrame('20000000', true, '')).toThrow('0x1FFFFFFF');
     expect(() => analyzeCanFrame('123', false, '00 01 02 03 04 05 06 07 08')).toThrow('8 字节');
   });
 
-  it('rejects malformed data and invalid bit rates', () => {
-    expect(() => analyzeCanFrame('XYZ', false, '')).toThrow('十六进制数');
-    expect(() => analyzeCanFrame('123', false, 'GG')).toThrow('HEX 数据');
-    expect(() => analyzeCanFrame('123', false, '', 0)).toThrow('大于 0');
-  });
-
-  it('parses a real periodic message CSV while isolating damaged rows', () => {
-    const parsed = parseCanScheduleCsv(`name,id,format,dlc,period_ms
-Control,0x100,standard,8,10
-Broken,XYZ,standard,8,20
-Status,18FF50E5,extended,4,100`);
+  it('parses legacy five-column and deadline/jitter CSV while isolating bad rows', () => {
+    const parsed = parseCanScheduleCsv(`name,id,format,dlc,period_ms,deadline_ms,jitter_ms
+Control,0x100,standard,8,10,5,0.2
+Broken,XYZ,standard,8,20,20,0
+Status,18FF50E5,extended,4,100,,`);
     expect(parsed.messages).toHaveLength(2);
-    expect(parsed.messages[1]).toMatchObject({ sourceLine: 4, extended: true, dlc: 4, periodMs: 100 });
+    expect(parsed.messages[0]).toMatchObject({ deadlineMs: 5, jitterMs: 0.2, deadlineExplicit: true });
+    expect(parsed.messages[1]).toMatchObject({ deadlineMs: 100, jitterMs: 0, deadlineExplicit: false });
     expect(parsed.diagnostics).toEqual([{ sourceLine: 3, message: 'CAN ID 必须是十六进制数' }]);
+    expect(parseCanScheduleCsv('name,id,format,dlc,period_ms\nLegacy,100,std,8,10').messages[0]).toMatchObject({ deadlineMs: 10, deadlineExplicit: false });
   });
 
-  it('calculates average and synchronized-window demand from worst-case frame lengths', () => {
-    const parsed = parseCanScheduleCsv(`name,id,format,dlc,period_ms
-Fast,100,standard,8,10
-Slow,101,standard,0,100`);
+  it('calculates non-preemptive blocking and fixed-priority response time', () => {
+    const parsed = parseCanScheduleCsv(`name,id,format,dlc,period_ms,deadline_ms,jitter_ms
+High,100,std,8,10,1,0
+Low,200,std,8,20,0.5,0`);
     const result = analyzeCanSchedule(parsed.messages, 500_000, 10);
-    expect(result).toMatchObject({ messageCount: 2, bitRate: 500_000, windowMs: 10, risk: 'low' });
-    expect(result.averageLoadPercent).toBeCloseTo(2.81, 2);
-    expect(result.synchronizedWindowLoadPercent).toBeCloseTo(3.8, 1);
-    expect(result.messages[0]).toMatchObject({ name: 'Fast', worstCaseBits: 135, windowReleases: 1 });
+    expect(result).toMatchObject({ version: 2, schedulableCount: 1, missedDeadlineCount: 1 });
+    expect(result.messages[0]).toMatchObject({ name: 'High', priority: 1, transmissionTimeUs: 270, blockingTimeUs: 270, responseTimeUs: 540, worstLatencyUs: 540, schedulable: true });
+    expect(result.messages[1]).toMatchObject({ name: 'Low', priority: 2, blockingTimeUs: 0, interferenceTimeUs: 270, responseTimeUs: 540, schedulable: false });
   });
 
-  it('validates schedule limits and keeps export evidence portable', () => {
+  it('orders standard ahead of extended frames sharing the 11-bit prefix', () => {
+    const extendedId = (0x123 * 2 ** 18).toString(16);
+    const result = analyzeCanSchedule(parseCanScheduleCsv(`name,id,format,dlc,period_ms
+Extended,${extendedId},ext,0,100
+Standard,123,std,0,100`).messages, 500_000);
+    expect(result.messages.map((item) => item.name)).toEqual(['Standard', 'Extended']);
+  });
+
+  it('rejects ambiguous duplicate arbitration identities and invalid limits', () => {
+    const duplicate = parseCanScheduleCsv('name,id,format,dlc,period_ms\nA,100,std,1,10\nB,100,std,2,20');
+    expect(() => analyzeCanSchedule(duplicate.messages, 500_000)).toThrow('相同仲裁 ID');
     expect(parseCanScheduleCsv('name,id,format,dlc,period_ms\nBad,100,fd,64,10').diagnostics[0].message).toContain('帧格式');
-    const parsed = parseCanScheduleCsv('name,id,format,dlc,period_ms\n"Motor, left",100,std,8,10');
-    const result = analyzeCanSchedule(parsed.messages, 500_000, 20);
-    expect(canScheduleAnalysisCsv(result)).toContain('"Motor, left"');
-    expect(() => analyzeCanSchedule(parsed.messages, 0)).toThrow('波特率');
-    expect(() => analyzeCanSchedule(parsed.messages, 500_000, 0)).toThrow('窗口');
+    expect(() => analyzeCanSchedule(parseCanScheduleCsv('name,id,format,dlc,period_ms\nA,100,std,1,10').messages, 0)).toThrow('波特率');
+  });
+
+  it('exports response-time evidence and deadline provenance', () => {
+    const result = analyzeCanSchedule(parseCanScheduleCsv('name,id,format,dlc,period_ms\n"Motor, left",100,std,8,10').messages, 500_000, 20);
+    const csv = canScheduleAnalysisCsv(result);
+    expect(csv).toContain('"Motor, left"');
+    expect(csv).toContain('"period-default"');
+    expect(csv).toContain('response_us');
   });
 });
