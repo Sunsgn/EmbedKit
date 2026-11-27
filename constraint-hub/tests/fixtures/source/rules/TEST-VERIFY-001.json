@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "TEST-VERIFY-001",
   "title": "测试硬件验证证据",
   "type": "mandatory",
@@ -21,5 +21,6 @@
   "conflictsWith": [],
   "evidenceLevel": "tested",
   "sourceReferences": ["https://example.com/hardware-verification"],
+  "sourceLocations": [],
   "introducedIn": "0.1.0-alpha.0"
 }

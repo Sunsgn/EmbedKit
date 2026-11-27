@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "TEST-CORE-001",
   "title": "测试核心方案门禁",
   "type": "mandatory",
@@ -33,5 +33,14 @@
   "conflictsWith": [],
   "evidenceLevel": "verified",
   "sourceReferences": ["rules/TEST-CORE-001.md"],
+  "sourceLocations": [
+    {
+      "path": "rules/TEST-CORE-001.md",
+      "anchor": "TEST-CORE-001",
+      "heading": "TEST-CORE-001",
+      "sourceSha256": "75eb691ec534680b26e0de0c1fe32e66497aaff5beee92e39249f0c4023b041c",
+      "quoteSha256": "7db4d0eec22794c493c700641d5321f584e53d9cbb4060ab94e5fde293bb7629"
+    }
+  ],
   "introducedIn": "0.1.0-alpha.0"
 }

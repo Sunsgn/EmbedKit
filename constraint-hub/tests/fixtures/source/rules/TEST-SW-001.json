@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "id": "TEST-SW-001",
   "title": "测试软件资源预算",
   "type": "mandatory",
@@ -33,5 +33,6 @@
   "conflictsWith": [],
   "evidenceLevel": "tested",
   "sourceReferences": ["https://example.com/embedded-resource-guidance"],
+  "sourceLocations": [],
   "introducedIn": "0.1.0-alpha.0"
 }

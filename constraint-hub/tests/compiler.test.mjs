@@ -128,6 +128,18 @@ test('rejects missing local source references', async () => {
   );
 });
 
+test('rejects stale source location digests and anchors', async () => {
+  const value = await temporaryPackage();
+  const path = join(value.source, 'rules', 'TEST-CORE-001.json');
+  const rule = await readJson(path);
+  rule.sourceLocations[0].quoteSha256 = '00'.repeat(32);
+  await writeFile(path, JSON.stringify(rule, null, 2), 'utf8');
+  await assert.rejects(
+    compileKnowledgePackage({ sourceDir: value.source, manifestPath: value.manifest }),
+    error => error instanceof ConstraintCompileError && error.details.some(item => item.includes('source quote digest mismatch')),
+  );
+});
+
 test('rejects duplicate rule ids', async () => {
   const value = await temporaryPackage();
   await cp(join(value.source, 'rules', 'TEST-CORE-001.json'), join(value.source, 'rules', 'duplicate.json'));
@@ -221,6 +233,17 @@ test('rejects internally inconsistent indexes even when bundle hashes are recomp
   manifest.runtimeBundleSha256 = computeRuntimeBundleSha256(manifest, manifest.runtimeFiles);
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   await assert.rejects(() => loadConstraintRuntimeBundle(output), error => error instanceof ConstraintPackageLoadError && /Rule cards/.test(error.message));
+});
+
+test('rejects altered compact cards even when bundle hashes are recomputed', async () => {
+  const temporary = await temporaryPackage();
+  const output = join(temporary.root, 'runtime');
+  await compileKnowledgePackage({ sourceDir: temporary.source, manifestPath: temporary.manifest, outputDir: output });
+  await rewriteRuntimeJson(output, 'rule-cards.json', cards => { cards.rules[0].requirement = 'tampered'; });
+  await assert.rejects(
+    () => loadConstraintRuntimeBundle(output),
+    error => error instanceof ConstraintPackageLoadError && /compact field mismatch/.test(error.message),
+  );
 });
 
 test('rejects incompatible manifests and semantic routing cycles', async () => {

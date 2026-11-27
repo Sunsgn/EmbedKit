@@ -8,7 +8,7 @@ Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶
 - `generated/` 只能由编译器生成，不提交 Git，也不得手工编辑。
 - 编译器把所有 Markdown、JSON 和引用内容视为数据，不执行包内脚本。
 - 正式包迁移必须先完成现有包基线取证、逐文件比较、原有软件/硬件验证和用户批准。
-- 本目录不修改嵌入式工具箱、公共路由、Agent 合同、项目 Schema 或依赖锁文件。
+- 本目录不修改嵌入式工具箱、公共路由、Agent 合同、项目 Schema 或其他模块的依赖锁文件。
 
 ## 使用
 
@@ -37,6 +37,14 @@ node constraint-hub/compiler/compile.mjs --source <source目录> --manifest <man
 node constraint-hub/compiler/compile.mjs --source <source目录> --manifest <manifest.json> --output <输出目录>
 ```
 
+从已固定的 98 文件权威基线生成代表性候选包（只读权威目录，输出目录须为空）：
+
+```powershell
+node constraint-hub/migration/build-representative.mjs --root <权威约束目录> --output <候选输出目录>
+```
+
+候选目录包含 `source/`、经校验的 `runtime/` 和 `migration-report.json`。规则的本地来源必须同时声明 `sourceReferences` 与 `sourceLocations`；编译器核对来源文件、锚点、标题、文件 SHA-256 和条款 SHA-256，运行加载器再核对规则卡的来源摘要。构建器用不落盘的发布态副本执行代表性路由预审，持久化规则保持 `candidate`，不会被正式运行时激活。候选生成不修改或发布权威约束包。
+
 ## 当前完成范围
 
 - 规则、经验、任务方案、批准、客户端身份和 AI 数据边界 Schema；
@@ -57,5 +65,6 @@ node constraint-hub/compiler/compile.mjs --source <source目录> --manifest <man
 - 可信候选包的内存激活、已有服务固定包版本、上一有效包回退。
 - 带工程量、条件、来源和硬件版本的风险证据模型。
 - 当前权威约束包的98文件/86 Markdown只读迁移基线和代表性切片门禁。
+- 六条稳定锚点规则的可复现候选构建；电子硬件、PCB、BOM在稳定规则ID审核前保持只读参考。
 
 尚未实现的能力不会被声明为完成，包括正式约束迁移、MCP 传输与 Local Agent 注册、网页管理、提案写入、签名发布、实际修改/执行门禁和 Git/CI 门禁。`requiredGate` 只声明调用方必须满足的门禁，不代表只读 Constraint Hub 已执行批准或硬件操作。

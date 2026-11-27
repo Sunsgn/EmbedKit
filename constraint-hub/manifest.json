@@ -1,13 +1,13 @@
 {
   "packageId": "embedkit.ai-embedded-constraint-hub",
-  "packageVersion": "0.3.0-alpha.0",
+  "packageVersion": "0.3.0-alpha.1",
   "manifestSchemaVersion": 1,
-  "ruleSchemaVersion": 1,
+  "ruleSchemaVersion": 2,
   "lessonSchemaVersion": 1,
   "taskContextSchemaVersion": 1,
   "taskPlanSchemaVersion": 1,
   "mcpProtocolVersion": 1,
-  "compilerVersion": "0.3.0",
+  "compilerVersion": "0.3.1",
   "trustStatus": "untrusted-local",
   "budgets": {
     "economy": {

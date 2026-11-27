@@ -8,6 +8,7 @@
   "representativeFiles": [
     { "path": "00-AI嵌入式全栈约束入口.md", "sha256": "a29ef3b1059f3a0a3b15686b8ab85518059767aac2e503d533335bfcbe19bbf3", "classification": "reference-and-global-candidate" },
     { "path": "02-约束索引与任务路由.md", "sha256": "8bdb209f8ac0cadbd65a962b29c2d1a77536bd1f28d87398671fed28fa1249fc", "classification": "routing-source" },
+    { "path": "rules/01_通用工程开发约束.md", "sha256": "1133e1c92f0865b70fb910556b5ca4e54f5f43a1793c87198d0744499a58fede", "classification": "structured-rule-candidate" },
     { "path": "rules/02_安全与权限约束.md", "sha256": "b05ee445b6fff438ba7b7a51520eb6c46597c13c23d2ce9251b08734fd03adcc", "classification": "structured-rule-candidate" },
     { "path": "rules/03_证据与完成判定.md", "sha256": "68f21891cc7bb45f08c76aefe010da5b506594deebf20a25c7b23ac6fba01ad4", "classification": "structured-rule-candidate" },
     { "path": "disciplines/嵌入式软件工程规范.md", "sha256": "09ee6d72cfa18da4370a5df070b98592965d7099542be35afd0e6266f3c6e4b8", "classification": "structured-rule-candidate" },

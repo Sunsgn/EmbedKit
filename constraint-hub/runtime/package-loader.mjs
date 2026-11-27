@@ -85,8 +85,12 @@ export async function loadConstraintRuntimeBundle(directory) {
     const sourceClauses = card.sourceClauseIds.map(id => clauses.get(id));
     assert(sourceClauses.every(Boolean), `Rule card references an unknown source clause: ${card.ruleId}`);
     assert(card.sourceSha256 === sha256(canonicalJson(sourceClauses)), `Rule card source digest mismatch: ${card.ruleId}`);
+    assert(card.provenanceSha256 === sha256(canonicalJson(rule.sourceLocations)), `Rule card provenance digest mismatch: ${card.ruleId}`);
     for (const key of ['title', 'severity', 'activationScope', 'priority', 'disciplines', 'platformScope', 'trust']) {
       assert(canonicalJson(card[key]) === canonicalJson(rule[key]), `Rule card field mismatch: ${card.ruleId}.${key}`);
+    }
+    for (const key of ['sourceClauseIds', 'requirement', 'preservedConditions', 'preservedExceptions', 'verificationSummary', 'reviewed']) {
+      assert(canonicalJson(card[key]) === canonicalJson(rule.compact[key]), `Rule card compact field mismatch: ${card.ruleId}.${key}`);
     }
   }
   for (const relationship of relationships.rules) for (const key of ['requires', 'supersedes', 'conflictsWith']) {

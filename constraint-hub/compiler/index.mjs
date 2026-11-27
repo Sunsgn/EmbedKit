@@ -80,11 +80,27 @@ function validateRelativeOrHttpsReference(value) {
   return !isAbsolute(value) && !/^[a-zA-Z]:[\\/]/.test(value) && !value.includes('\0') && !value.split(/[\\/]/).includes('..');
 }
 
+export function extractAnchoredSection(content, location) {
+  const marker = `<a id="${location.anchor}"></a>`;
+  const start = content.indexOf(marker);
+  if (start < 0) return { error: `anchor ${location.anchor} was not found` };
+  const afterMarker = content.slice(start + marker.length);
+  const headingMatch = afterMarker.match(/^\s*\n(#{1,6})\s+([^\n]+)\n?/);
+  if (!headingMatch) return { error: `anchor ${location.anchor} is not followed by a Markdown heading` };
+  const heading = headingMatch[2].trim();
+  const level = headingMatch[1].length;
+  const bodyStart = start + marker.length + headingMatch.index + headingMatch[0].length;
+  const nextHeading = new RegExp(`^#{1,${level}}\\s+`, 'm');
+  const next = content.slice(bodyStart).search(nextHeading);
+  const end = next < 0 ? content.length : bodyStart + next;
+  return { heading, quote: content.slice(start, end).trimEnd() };
+}
+
 function validateRule(rule, file) {
   const errors = [];
   assert(rule && typeof rule === 'object' && !Array.isArray(rule), `${file}: rule must be an object`, errors);
   if (errors.length) return errors;
-  assert(rule.schemaVersion === 1, `${file}: schemaVersion must be 1`, errors);
+  assert(rule.schemaVersion === 2, `${file}: schemaVersion must be 2`, errors);
   assert(RULE_ID.test(rule.id || ''), `${file}: invalid rule id`, errors);
   assert(isString(rule.title, 300), `${file}: title is required`, errors);
   assert(RULE_TYPES.has(rule.type), `${file}: invalid rule type`, errors);
@@ -104,6 +120,22 @@ function validateRule(rule, file) {
   }
   if (Array.isArray(rule.sourceReferences)) {
     assert(rule.sourceReferences.every(validateRelativeOrHttpsReference), `${file}: sourceReferences must use HTTPS or safe relative paths`, errors);
+  }
+  assert(Array.isArray(rule.sourceLocations) && rule.sourceLocations.length <= 200, `${file}: sourceLocations must be a bounded array`, errors);
+  if (Array.isArray(rule.sourceLocations)) {
+    const locationKeys = new Set();
+    for (const location of rule.sourceLocations) {
+      const valid = location && typeof location === 'object' && !Array.isArray(location)
+        && validateRelativeOrHttpsReference(location.path || '') && !String(location.path || '').startsWith('https://')
+        && RULE_ID.test(location.anchor || '') && isString(location.heading, 500)
+        && /^[a-f0-9]{64}$/.test(location.sourceSha256 || '') && /^[a-f0-9]{64}$/.test(location.quoteSha256 || '');
+      assert(valid, `${file}: sourceLocations contains an invalid location`, errors);
+      if (valid) {
+        const key = `${normalizeRelativePath(location.path)}#${location.anchor}`;
+        assert(!locationKeys.has(key), `${file}: sourceLocations contains duplicate ${key}`, errors);
+        locationKeys.add(key);
+      }
+    }
   }
   assert(EVIDENCE_LEVELS.has(rule.evidenceLevel), `${file}: invalid evidenceLevel`, errors);
   assert(isString(rule.introducedIn, 100), `${file}: introducedIn is required`, errors);
@@ -215,6 +247,7 @@ async function listFiles(root) {
 async function readSource(root) {
   const files = await listFiles(root);
   const sourceFiles = [];
+  const sourcePaths = new Map();
   const rules = [];
   const lessons = [];
   const errors = [];
@@ -223,6 +256,7 @@ async function readSource(root) {
     if (info.size > MAX_SOURCE_FILE_BYTES) throw new ConstraintCompileError(`${file.relative} exceeds ${MAX_SOURCE_FILE_BYTES} bytes`);
     const raw = normalizeText(await readFile(file.absolute, 'utf8'));
     sourceFiles.push({ path: file.relative, byteLength: Buffer.byteLength(raw), sha256: sha256(raw) });
+    sourcePaths.set(file.relative, file.absolute);
     if (!file.relative.toLowerCase().endsWith('.json')) continue;
     let parsed;
     try { parsed = JSON.parse(raw); }
@@ -236,13 +270,15 @@ async function readSource(root) {
   }
   if (!rules.length) errors.push('source must contain at least one JSON rule under rules/');
   if (errors.length) throw new ConstraintCompileError('Knowledge source validation failed', errors);
-  return { sourceFiles, rules, lessons };
+  return { sourceFiles, sourcePaths, rules, lessons };
 }
 
-function validateRelationships(rules, lessons, sourceFiles) {
+async function validateRelationships(rules, lessons, sourceFiles, sourcePaths) {
   const errors = [];
   const ids = new Map();
-  const sourcePaths = new Set(sourceFiles.map(file => file.path));
+  const sourcePathSet = new Set(sourceFiles.map(file => file.path));
+  const sourceFilesByPath = new Map(sourceFiles.map(file => [file.path, file]));
+  const referencedContents = new Map();
   for (const rule of rules) {
     if (ids.has(rule.id)) errors.push(`duplicate rule id ${rule.id}: ${ids.get(rule.id)} and ${rule.__file}`);
     else ids.set(rule.id, rule.__file);
@@ -252,9 +288,38 @@ function validateRelationships(rules, lessons, sourceFiles) {
       for (const id of rule[key]) if (!ids.has(id)) errors.push(`${rule.id}: ${key} references missing rule ${id}`);
     }
     for (const reference of rule.sourceReferences) {
-      if (!reference.startsWith('https://') && !sourcePaths.has(normalizeRelativePath(reference))) {
+      if (!reference.startsWith('https://') && !sourcePathSet.has(normalizeRelativePath(reference))) {
         errors.push(`${rule.id}: sourceReferences points to missing file ${reference}`);
       }
+    }
+    const localReferences = new Set(rule.sourceReferences.filter(reference => !reference.startsWith('https://')).map(normalizeRelativePath));
+    const coveredReferences = new Set();
+    for (const location of rule.sourceLocations) {
+      const path = normalizeRelativePath(location.path);
+      coveredReferences.add(path);
+      if (!localReferences.has(path)) errors.push(`${rule.id}: source location ${path} is not declared in sourceReferences`);
+      const file = sourceFilesByPath.get(path);
+      const absolute = sourcePaths.get(path);
+      if (!file || !absolute) {
+        errors.push(`${rule.id}: source location points to missing file ${path}`);
+        continue;
+      }
+      let content = referencedContents.get(path);
+      if (content === undefined) {
+        content = normalizeText(await readFile(absolute, 'utf8'));
+        referencedContents.set(path, content);
+      }
+      if (file.sha256 !== location.sourceSha256) errors.push(`${rule.id}: source file digest mismatch for ${path}`);
+      const section = extractAnchoredSection(content, location);
+      if (section.error) {
+        errors.push(`${rule.id}: ${path}: ${section.error}`);
+        continue;
+      }
+      if (section.heading !== location.heading) errors.push(`${rule.id}: source heading mismatch for ${path}#${location.anchor}`);
+      if (sha256(section.quote) !== location.quoteSha256) errors.push(`${rule.id}: source quote digest mismatch for ${path}#${location.anchor}`);
+    }
+    for (const reference of localReferences) {
+      if (!coveredReferences.has(reference)) errors.push(`${rule.id}: local source reference lacks a verified sourceLocation: ${reference}`);
     }
     for (const id of rule.requires) {
       if (rule.conflictsWith.includes(id)) errors.push(`${rule.id}: cannot both require and conflict with ${id}`);
@@ -301,6 +366,7 @@ function createRuleCard(rule) {
     preservedExceptions: rule.compact.preservedExceptions,
     verificationSummary: rule.compact.verificationSummary,
     sourceSha256: sha256(canonicalJson(sourceClauses)),
+    provenanceSha256: sha256(canonicalJson(rule.sourceLocations)),
     trust: rule.trust,
     reviewed: rule.compact.reviewed,
   };
@@ -346,8 +412,8 @@ export async function compileKnowledgePackage({ sourceDir, manifestPath, outputD
   const manifest = JSON.parse(normalizeText(await readFile(resolve(manifestPath), 'utf8')));
   const manifestErrors = validateManifest(manifest);
   if (manifestErrors.length) throw new ConstraintCompileError('Package manifest validation failed', manifestErrors);
-  const { sourceFiles, rules, lessons } = await readSource(source);
-  validateRelationships(rules, lessons, sourceFiles);
+  const { sourceFiles, sourcePaths, rules, lessons } = await readSource(source);
+  await validateRelationships(rules, lessons, sourceFiles, sourcePaths);
   const cards = rules.map(createRuleCard).sort((a, b) => compareText(a.ruleId, b.ruleId));
   const budget = validateBudgets(manifest, cards);
   const relationships = rules.map(rule => ({ id: rule.id, requires: rule.requires, supersedes: rule.supersedes, conflictsWith: rule.conflictsWith })).sort((a, b) => compareText(a.id, b.id));

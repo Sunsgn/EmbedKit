@@ -7,10 +7,10 @@
   "required": [
     "schemaVersion", "id", "title", "type", "severity", "activationScope", "priority", "trust", "status",
     "disciplines", "triggers", "appliesTo", "excludes", "platformScope", "clauses", "compact",
-    "verification", "requires", "supersedes", "conflictsWith", "evidenceLevel", "sourceReferences", "introducedIn"
+    "verification", "requires", "supersedes", "conflictsWith", "evidenceLevel", "sourceReferences", "sourceLocations", "introducedIn"
   ],
   "properties": {
-    "schemaVersion": { "const": 1 },
+    "schemaVersion": { "const": 2 },
     "id": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$" },
     "title": { "type": "string", "minLength": 1, "maxLength": 300 },
     "type": { "enum": ["mandatory", "workflow", "lesson", "guidance"] },
@@ -56,12 +56,29 @@
     "conflictsWith": { "$ref": "#/$defs/idList" },
     "evidenceLevel": { "enum": ["opinion", "documented", "tested", "verified"] },
     "sourceReferences": { "$ref": "#/$defs/stringList" },
+    "sourceLocations": {
+      "type": "array",
+      "maxItems": 200,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["path", "anchor", "heading", "sourceSha256", "quoteSha256"],
+        "properties": {
+          "path": { "type": "string", "minLength": 1, "maxLength": 1000 },
+          "anchor": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$" },
+          "heading": { "type": "string", "minLength": 1, "maxLength": 500 },
+          "sourceSha256": { "$ref": "#/$defs/sha256" },
+          "quoteSha256": { "$ref": "#/$defs/sha256" }
+        }
+      }
+    },
     "introducedIn": { "type": "string", "minLength": 1, "maxLength": 100 },
     "lastVerifiedAt": { "type": "string", "format": "date-time" },
     "expiresAt": { "type": "string", "format": "date-time" }
   },
   "$defs": {
     "stringList": { "type": "array", "maxItems": 200, "items": { "type": "string", "maxLength": 2000 } },
-    "idList": { "type": "array", "maxItems": 200, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$" } }
+    "idList": { "type": "array", "maxItems": 200, "items": { "type": "string", "pattern": "^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$" } },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
   }
 }
