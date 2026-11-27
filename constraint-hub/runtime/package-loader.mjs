@@ -23,6 +23,13 @@ function safeRuntimeName(path) {
   return basename(path);
 }
 
+function deepFreeze(value, seen = new WeakSet()) {
+  if (!value || typeof value !== 'object' || seen.has(value)) return value;
+  seen.add(value);
+  for (const child of Object.values(value)) deepFreeze(child, seen);
+  return Object.freeze(value);
+}
+
 export async function loadConstraintRuntimeBundle(directory) {
   const root = resolve(directory);
   let manifest;
@@ -86,16 +93,60 @@ export async function loadConstraintRuntimeBundle(directory) {
     assert(Array.isArray(relationship[key]) && relationship[key].every(id => known.has(id)), `Relationship ${relationship.id}.${key} has an unknown rule`);
     assert(canonicalJson(relationship[key]) === canonicalJson(rulesById.get(relationship.id)[key]), `Relationship index differs from rule ${relationship.id}.${key}`);
   }
-  return Object.freeze({ manifest, knowledgeIndex, ruleCards, relationships, routingProfile: profile, verified: true });
+  return deepFreeze({ manifest, knowledgeIndex, ruleCards, relationships, routingProfile: profile, verified: true });
 }
 
-export async function createConstraintServiceFromRuntimeBundle(directory, options = {}) {
-  const bundle = await loadConstraintRuntimeBundle(directory);
+function createServiceFromVerifiedBundle(bundle, options = {}) {
   return createConstraintServiceForTesting({
     ...options,
     manifest: bundle.manifest,
     knowledgeIndex: bundle.knowledgeIndex,
     ruleCards: bundle.ruleCards,
     routingProfile: bundle.routingProfile,
+  });
+}
+
+export async function createConstraintServiceFromRuntimeBundle(directory, options = {}) {
+  const bundle = await loadConstraintRuntimeBundle(directory);
+  return createServiceFromVerifiedBundle(bundle, options);
+}
+
+export function createPackageRuntimeManager({ serviceOptions = {} } = {}) {
+  const candidates = new WeakSet();
+  let active = null;
+  let previous = null;
+  return Object.freeze({
+    async loadCandidate(directory) {
+      const bundle = await loadConstraintRuntimeBundle(directory);
+      const candidate = Object.freeze({ bundle, loadedAt: new Date().toISOString() });
+      candidates.add(candidate);
+      return candidate;
+    },
+    activate(candidate) {
+      if (!candidate || !candidates.has(candidate)) throw new ConstraintPackageLoadError('Candidate was not produced by this runtime manager');
+      if (active?.manifest.runtimeBundleSha256 === candidate.bundle.manifest.runtimeBundleSha256) return this.status();
+      previous = active;
+      active = candidate.bundle;
+      candidates.delete(candidate);
+      return this.status();
+    },
+    async activateDirectory(directory) {
+      const candidate = await this.loadCandidate(directory);
+      return this.activate(candidate);
+    },
+    createService(options = {}) {
+      if (!active) throw new ConstraintPackageLoadError('No verified constraint package is active');
+      return createServiceFromVerifiedBundle(active, { ...serviceOptions, ...options });
+    },
+    rollback() {
+      if (!previous) throw new ConstraintPackageLoadError('No previous verified constraint package is available');
+      const next = previous;
+      previous = active;
+      active = next;
+      return this.status();
+    },
+    status() {
+      return active ? Object.freeze({ active: true, packageId: active.manifest.packageId, packageVersion: active.manifest.packageVersion, runtimeBundleSha256: active.manifest.runtimeBundleSha256, previousRuntimeBundleSha256: previous?.manifest.runtimeBundleSha256 || null }) : Object.freeze({ active: false });
+    },
   });
 }

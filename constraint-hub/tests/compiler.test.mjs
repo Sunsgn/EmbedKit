@@ -11,7 +11,7 @@ import {
   inventoryDirectory,
   sha256,
 } from '../compiler/index.mjs';
-import { ConstraintPackageLoadError, loadConstraintRuntimeBundle } from '../runtime/package-loader.mjs';
+import { ConstraintPackageLoadError, createPackageRuntimeManager, loadConstraintRuntimeBundle } from '../runtime/package-loader.mjs';
 import { routingProfile, signalMatches } from '../routing/profile.mjs';
 import { bundledSchema, schema, validate } from '../validation/schema-validator.mjs';
 
@@ -238,4 +238,31 @@ test('rejects incompatible manifests and semantic routing cycles', async () => {
   await compileKnowledgePackage({ sourceDir: cyclic.source, manifestPath: cyclic.manifest, outputDir: cyclicOutput });
   await rewriteRuntimeJson(cyclicOutput, 'routing-profile.json', profile => { profile.closure.hardware = ['pcb']; });
   await assert.rejects(() => loadConstraintRuntimeBundle(cyclicOutput), error => error instanceof ConstraintPackageLoadError && /semantics/.test(error.message));
+});
+
+test('activates verified bundles atomically, pins existing services, and rolls back', async () => {
+  async function build(version) {
+    const temporary = await temporaryPackage();
+    const manifest = JSON.parse(await readFile(temporary.manifest, 'utf8'));
+    manifest.packageVersion = version;
+    await writeFile(temporary.manifest, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
+    const output = join(temporary.root, 'runtime');
+    await compileKnowledgePackage({ sourceDir: temporary.source, manifestPath: temporary.manifest, outputDir: output });
+    return output;
+  }
+  const firstOutput = await build('0.2.0-alpha.1');
+  const secondOutput = await build('0.2.0-alpha.2');
+  const manager = createPackageRuntimeManager();
+  assert.throws(() => manager.createService(), error => error instanceof ConstraintPackageLoadError);
+  assert.throws(() => manager.activate({}), error => error instanceof ConstraintPackageLoadError);
+  await manager.activateDirectory(firstOutput);
+  const pinned = manager.createService();
+  assert.equal(pinned.packageStatus().packageVersion, '0.2.0-alpha.1');
+  await manager.activateDirectory(secondOutput);
+  assert.equal(manager.createService().packageStatus().packageVersion, '0.2.0-alpha.2');
+  assert.equal(pinned.packageStatus().packageVersion, '0.2.0-alpha.1');
+  await assert.rejects(() => manager.activateDirectory(join(secondOutput, 'missing')), error => error instanceof ConstraintPackageLoadError);
+  assert.equal(manager.status().packageVersion, '0.2.0-alpha.2');
+  manager.rollback();
+  assert.equal(manager.createService().packageStatus().packageVersion, '0.2.0-alpha.1');
 });
