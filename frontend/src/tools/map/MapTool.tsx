@@ -6,6 +6,7 @@ import { readLocalFileBytes, revokeLocalPath } from '../../services/localFiles';
 import { analyzeMapInBackground, MAX_MAP_ANALYSIS_BYTES, type MapAnalysisResult } from '../../services/mapAnalysisWorker';
 import { parseBuildArtifactRouteState, routeStateContext, saveBuildAnalysisRecord, type BuildAnalysisContext } from '../../services/buildAnalysisRecords';
 import BuildAnalysisAssociation from '../../features/project/BuildAnalysisAssociation';
+import MapTrendPanel from './MapTrendPanel';
 
 const MAX_MAP_BYTES = MAX_MAP_ANALYSIS_BYTES;
 const formatSize = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(2)} MiB` : value >= 1024 ? `${(value / 1024).toFixed(2)} KiB` : `${value} B`;
@@ -125,5 +126,6 @@ export default function MapTool() {
       </section>
       <div className="mt-3 space-y-2">{analysis.insights.slice(0, 5).map(item => <div key={item.id} className="rounded border border-[#30363d] bg-[#0d1117] p-3"><b className="text-xs text-gray-200">{item.title}</b><p className="mt-1 text-[11px] text-gray-500">{item.detail}</p><p className="mt-1 text-[11px] text-blue-300">{item.recommendation}</p></div>)}</div>
     </>}
+    <MapTrendPanel />
   </>;
 }
