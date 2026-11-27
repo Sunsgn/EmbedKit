@@ -3,9 +3,14 @@ import { toolRegistry, validateToolRegistry } from './registry';
 
 describe('tool registry', () => {
   it('uses stable unique ids and the supported contract version', () => {
-    expect(toolRegistry).toHaveLength(22);
+    expect(toolRegistry).toHaveLength(23);
     expect(validateToolRegistry()).toEqual([]);
     expect(toolRegistry.find(tool => tool.id === 'battery-budget')).toMatchObject({
+      version: '1.0.0',
+      category: 'calculation',
+      requiresAgent: false,
+    });
+    expect(toolRegistry.find(tool => tool.id === 'i2c-budget')).toMatchObject({
       version: '1.0.0',
       category: 'calculation',
       requiresAgent: false,
