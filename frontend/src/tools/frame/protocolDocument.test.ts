@@ -15,6 +15,13 @@ describe('protocol document extraction', () => {
     expect(result.unknowns).toHaveLength(4);
   });
 
+  it('extracts and preserves an explicit two-byte length field', () => {
+    const candidate = extractProtocolDefinition('帧头：AA 55\n长度字段：2 字节，小端，表示命令加负载\n命令码宽度：1 字节\n校验：SUM8', 'wide-length.md');
+    expect(candidate.frame).toMatchObject({ includeLength: true, lengthBytes: 2, lengthEndian: 'little' });
+    const confirmed = confirmProtocolDefinition(candidate, '宽长度协议', candidate.frame);
+    expect(parseProtocolDocument(JSON.stringify(confirmed), 'wide-length.json').frame).toMatchObject({ lengthBytes: 2, lengthEndian: 'little' });
+  });
+
   it('requires explicit confirmation before producing a confirmed versioned model', () => {
     const candidate = extractProtocolDefinition('帧头=5A A5\n固定负载长度：4 字节\n命令宽度：1 字节\n无校验', 'protocol.txt');
     const confirmed = confirmProtocolDefinition(candidate, '温控器协议', candidate.frame);

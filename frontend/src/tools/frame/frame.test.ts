@@ -23,6 +23,20 @@ describe('custom protocol frame domain', () => {
     expect(parseCustomFrame(payload, 'AA 55 03 10 01 02 03').payload).toEqual(Uint8Array.of(1, 2));
     expect(() => parseCustomFrame(template, 'AA 55 03 10 01 02 03')).toThrow('校验错误');
   });
+  it('supports two-byte big- and little-endian body lengths', () => {
+    const big = { ...template, lengthBytes: 2 as const, checksum: 'none' as const };
+    const little = { ...big, lengthEndian: 'little' as const };
+    expect(buildCustomFrame(big, 0x10, '01 02').hex).toBe('AA 55 00 03 10 01 02');
+    expect(buildCustomFrame(little, 0x10, '01 02').hex).toBe('AA 55 03 00 10 01 02');
+    expect(parseCustomFrame(big, 'AA 55 00 03 10 01 02').payload).toEqual(Uint8Array.of(1, 2));
+    expect(parseCustomFrame(little, 'AA 55 03 00 10 01 02').payload).toEqual(Uint8Array.of(1, 2));
+    expect(parseFrameStream(little, 'AA 55 02 00 10 01 AA 55 02 00 11 02').frames).toHaveLength(2);
+  });
+  it('enforces the selected length-field capacity', () => {
+    const payload = Array.from({ length: 255 }, () => '00').join(' ');
+    expect(() => buildCustomFrame(template, 0x10, payload)).toThrow('1 字节长度字段不能表示超过 255 字节');
+    expect(buildCustomFrame({ ...template, lengthBytes: 2, checksum: 'none' }, 0x10, payload).payload).toHaveLength(255);
+  });
   it('locates header, length and checksum failures by byte offset', () => {
     expect(() => parseCustomFrame(template, 'AB 55 03 10 01 02 15')).toThrow('字节偏移 0');
     expect(() => parseCustomFrame(template, 'AA 55 04 10 01 02 16')).toThrow('字节偏移 2');
@@ -51,6 +65,7 @@ describe('custom protocol frame domain', () => {
     expect(normalizeFrameTemplate(template)).toEqual(template);
     expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'frame' })).toEqual(template);
     expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'payload' })).toEqual({ ...template, checksumCoverage: 'payload' });
+    expect(normalizeFrameTemplate({ ...template, lengthBytes: 2, lengthEndian: 'little' })).toEqual({ ...template, lengthBytes: 2, lengthEndian: 'little' });
     expect(normalizeFrameTemplate({ ...template, checksumCoverage: 'unknown' })).toBeNull();
     expect(normalizeFrameTemplate({ ...template, header: 'not-hex' })).toBeNull();
     const result = parseFrameStream(template, buildCustomFrame(template, 0x10, '01').hex);

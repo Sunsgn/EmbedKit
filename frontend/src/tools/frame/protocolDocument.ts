@@ -1,5 +1,5 @@
 import { formatHex, parseHexBytes } from '../../utils/embeddedTools';
-import type { FrameChecksum, FrameTemplate } from './frame';
+import { normalizeFrameTemplate, type FrameChecksum, type FrameTemplate } from './frame';
 import { extractProtocolFields, normalizeProtocolFields, validateProtocolFields, type ProtocolFieldDefinition } from './protocolFields';
 import { extractProtocolFramework, normalizeProtocolFramework, type ProtocolFramework } from './protocolFramework';
 
@@ -69,6 +69,7 @@ export function normalizeProtocolDefinition(value: unknown): ProtocolDefinition 
   if (!commandBytes || !checksum || typeof value.frame.header !== 'string' || typeof value.frame.includeLength !== 'boolean') return null;
   let header: string; try { const bytes = parseHexBytes(value.frame.header); if (!bytes.length || bytes.length > 16) return null; header = formatHex(bytes); } catch { return null; }
   const fixedPayloadLength = Number.isSafeInteger(value.frame.fixedPayloadLength) && Number(value.frame.fixedPayloadLength) >= 0 && Number(value.frame.fixedPayloadLength) <= 65535 ? Number(value.frame.fixedPayloadLength) : 0;
+  const frame = normalizeFrameTemplate({ ...value.frame, header, commandBytes, checksum, fixedPayloadLength }); if (!frame) return null;
   const fields = normalizeProtocolFields(value.fields); if (!fields) return null;
   const framework = normalizeProtocolFramework(value.framework); if (!framework) return null;
   if (!Array.isArray(value.evidence) || value.evidence.length > 100 || !Array.isArray(value.unknowns) || value.unknowns.length > 20) return null;
@@ -76,7 +77,7 @@ export function normalizeProtocolDefinition(value: unknown): ProtocolDefinition 
   const evidence = value.evidence.map(item => object(item) && allowedFields.has(item.field as ProtocolDocumentEvidence['field']) && Number.isSafeInteger(item.line) && Number(item.line) > 0 && typeof item.text === 'string' && allowedConfidence.has(item.confidence as ProtocolEvidenceConfidence) ? { field: item.field as ProtocolDocumentEvidence['field'], line: Number(item.line), text: clean(item.text, 1000), confidence: item.confidence as ProtocolEvidenceConfidence, ...(typeof item.location === 'string' ? { location: clean(item.location, 300) } : {}) } : null);
   if (evidence.some(item => item === null)) return null;
   const kind = ['text', 'csv', 'tsv', 'markdown', 'json', 'pdf', 'docx', 'xlsx'].includes(String(value.source.kind)) ? value.source.kind as ProtocolDefinition['source']['kind'] : 'text';
-  return { schema: PROTOCOL_DEFINITION_SCHEMA, version: PROTOCOL_DEFINITION_VERSION, id: clean(value.id, 200), name: clean(value.name, 200), revision: Number.isSafeInteger(value.revision) && Number(value.revision) > 0 ? Number(value.revision) : 1, status: value.status === 'confirmed' ? 'confirmed' : 'candidate', source: { fileName: clean(String(value.source.fileName ?? ''), 300), kind, importedAt: typeof value.source.importedAt === 'string' ? value.source.importedAt : new Date(0).toISOString() }, frame: { header, commandBytes, includeLength: value.frame.includeLength, checksum, fixedPayloadLength }, framework, fields, evidence: evidence as ProtocolDocumentEvidence[], unknowns: value.unknowns.filter(item => typeof item === 'string').map(item => clean(item, 300)), confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0, updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date(0).toISOString() };
+  return { schema: PROTOCOL_DEFINITION_SCHEMA, version: PROTOCOL_DEFINITION_VERSION, id: clean(value.id, 200), name: clean(value.name, 200), revision: Number.isSafeInteger(value.revision) && Number(value.revision) > 0 ? Number(value.revision) : 1, status: value.status === 'confirmed' ? 'confirmed' : 'candidate', source: { fileName: clean(String(value.source.fileName ?? ''), 300), kind, importedAt: typeof value.source.importedAt === 'string' ? value.source.importedAt : new Date(0).toISOString() }, frame, framework, fields, evidence: evidence as ProtocolDocumentEvidence[], unknowns: value.unknowns.filter(item => typeof item === 'string').map(item => clean(item, 300)), confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0, updatedAt: typeof value.updatedAt === 'string' ? value.updatedAt : new Date(0).toISOString() };
 }
 
 export function extractProtocolDefinition(source: string, fileName = '粘贴文本'): ProtocolDefinition {
@@ -84,7 +85,7 @@ export function extractProtocolDefinition(source: string, fileName = '粘贴文�
   const lines = source.replace(/\r/g, '').split('\n');
   if (lines.length > PROTOCOL_DOCUMENT_MAX_LINES) throw new Error(`协议资料超过 ${PROTOCOL_DOCUMENT_MAX_LINES} 行上限`);
   const evidence: ProtocolDocumentEvidence[] = [];
-  let header = '', commandBytes: 1 | 2 = 1, includeLength = true, fixedPayloadLength = 0, checksum: FrameChecksum = 'none';
+  let header = '', commandBytes: 1 | 2 = 1, includeLength = true, lengthBytes: 1 | 2 = 1, lengthEndian: 'big' | 'little' = 'big', fixedPayloadLength = 0, checksum: FrameChecksum = 'none';
   let headerFound = false, commandFound = false, lengthFound = false, checksumFound = false;
   let location = '';
   const add = (field: ProtocolDocumentEvidence['field'], index: number, text: string, confidence: ProtocolEvidenceConfidence) => evidence.push({ field, line: index + 1, text: clean(text, 1000), confidence, ...(location ? { location } : {}) });
@@ -94,7 +95,7 @@ export function extractProtocolDefinition(source: string, fileName = '粘贴文�
     if (!headerFound && /(?:帧头|包头|起始符|同步字|frame\s*header|sync\s*(?:word|byte)?)/i.test(line)) { const value = hexFromLine(line.replace(/^(?:[^:=：]{0,40})[:=：]/, '')); if (value) { header = value; headerFound = true; add('header', index, raw, 'high'); } }
     if (!commandFound) { const commandPart = line.match(/(?:命令(?:字|码)?|指令(?:字|码)?|command|cmd)(.*)$/i)?.[1]; const width = commandPart === undefined ? null : numericWidth(commandPart); if (width) { commandBytes = width; commandFound = true; add('commandBytes', index, raw, 'medium'); } }
     if (!lengthFound && /(?:无|不含|没有|without|no)\s*(?:长度|length)/i.test(line)) { includeLength = false; lengthFound = true; add('includeLength', index, raw, 'high'); }
-    if (!lengthFound && /(?:长度字段|数据长度|负载长度|payload\s*length|length\s*field)/i.test(line)) { includeLength = true; lengthFound = true; add('includeLength', index, raw, 'medium'); }
+    if (!lengthFound && /(?:长度字段|数据长度|负载长度|payload\s*length|length\s*field)/i.test(line)) { includeLength = true; lengthBytes = numericWidth(line) ?? 1; lengthEndian = /(?:小端|little\s*endian|le\b)/i.test(line) ? 'little' : 'big'; lengthFound = true; add('includeLength', index, raw, lengthBytes === 2 ? 'high' : 'medium'); }
     if (/固定(?:负载|数据)?长度|fixed\s*(?:payload\s*)?length/i.test(line)) { const value = line.match(/(?:=|:|：|为|is)?\s*(\d{1,5})\s*(?:字节|bytes?)?/i)?.[1]; if (value && Number(value) <= 65535) { fixedPayloadLength = Number(value); includeLength = false; lengthFound = true; add('fixedPayloadLength', index, raw, 'high'); } }
     if (!checksumFound && /(?:校验|checksum|crc)/i.test(line)) {
       const detected: FrameChecksum | null = /crc\s*[-_/]?\s*16.*(?:modbus|a001)|modbus.*crc/i.test(line) ? 'crc16-modbus' : /xor\s*[-_]?\s*8|异或/i.test(line) ? 'xor8' : /sum\s*[-_]?\s*8|累加和|和校验/i.test(line) ? 'sum8' : /(?:无|不含|没有|none|no)\s*(?:校验|checksum|crc)/i.test(line) ? 'none' : null;
@@ -107,7 +108,8 @@ export function extractProtocolDefinition(source: string, fileName = '粘贴文�
   const framework = extractProtocolFramework(source);
   const name = clean(lines.find(line => line.trim())?.replace(/^#+\s*/, '') || fileName.replace(/\.[^.]+$/, ''), 200);
   const now = new Date().toISOString();
-  return { schema: PROTOCOL_DEFINITION_SCHEMA, version: PROTOCOL_DEFINITION_VERSION, id: crypto.randomUUID(), name, revision: 1, status: 'candidate', source: { fileName: clean(fileName, 300), kind: fileKind(fileName), importedAt: now }, frame: { header: header || 'AA 55', commandBytes, includeLength, checksum, fixedPayloadLength }, framework, fields, evidence, unknowns, confidence: Math.min(1, evidence.length / 4), updatedAt: now };
+  const extractedLengthBytes = Number(lengthBytes) as 1 | 2, extractedLengthEndian = String(lengthEndian) as 'big' | 'little';
+  return { schema: PROTOCOL_DEFINITION_SCHEMA, version: PROTOCOL_DEFINITION_VERSION, id: crypto.randomUUID(), name, revision: 1, status: 'candidate', source: { fileName: clean(fileName, 300), kind: fileKind(fileName), importedAt: now }, frame: { header: header || 'AA 55', commandBytes, includeLength, ...(includeLength && extractedLengthBytes === 2 ? { lengthBytes: extractedLengthBytes, ...(extractedLengthEndian === 'little' ? { lengthEndian: extractedLengthEndian } : {}) } : {}), checksum, fixedPayloadLength }, framework, fields, evidence, unknowns, confidence: Math.min(1, evidence.length / 4), updatedAt: now };
 }
 
 export function confirmProtocolDefinition(candidate: ProtocolDefinition, name: string, frame: FrameTemplate): ProtocolDefinition {
