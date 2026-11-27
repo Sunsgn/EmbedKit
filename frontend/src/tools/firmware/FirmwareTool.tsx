@@ -10,6 +10,7 @@ import BuildAnalysisAssociation from "../../features/project/BuildAnalysisAssoci
 import { crc32 } from "../../utils/embeddedTools";
 import { buildFirmwareManifest, compareFirmware, compareFirmwareSegmentSets, cropFirmware, decodeFirmwareArtifact, decodeFirmwareArtifacts, encodeIntelHex, encodeSrec, firmwareComparisonCsv, firmwareComparisonMarkdown, firmwareSetComparisonCsv, mergeFirmware, MAX_FIRMWARE_BATCH_BYTES, MAX_FIRMWARE_FILE_BYTES, splitFirmware, type OverlapPolicy } from "./firmware";
 import { downloadBrowserBytes, downloadBrowserText } from '../../services/browserDownload';
+import FirmwarePartitionPanel from './FirmwarePartitionPanel';
 
 interface SegmentRow {
   id: number;
@@ -256,6 +257,7 @@ export default function FirmwareTool() {
       {merge.error && (
         <p className="mb-3 text-xs text-red-400">{merge.error}</p>
       )}
+      <FirmwarePartitionPanel segments={loaded.map((item) => ({ name: item.name, address: parseAddress(item.address), bytes: item.bytes }))} />
       {merge.value && (
         <div className="mb-4 space-y-2">
           <ToolResultRow
