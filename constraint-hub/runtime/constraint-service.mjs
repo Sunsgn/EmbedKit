@@ -78,6 +78,13 @@ export function createConstraintService({
 } = {}) {
   if (!manifest?.packageId || !manifest?.packageSha256) throw new ConstraintServiceError('invalid-package', 'Compiled package manifest is required');
   if (!Array.isArray(knowledgeIndex?.rules) || !Array.isArray(ruleCards?.rules)) throw new ConstraintServiceError('invalid-package', 'Compiled knowledge index and rule cards are required');
+  for (const profile of BUDGET_PROFILES) {
+    const budget = manifest.budgets?.[profile];
+    if (!budget || !['singleResponseBytes', 'sessionBytes', 'maxRulesPerResponse', 'maxCursorBytes', 'maxErrorBytes'].every(key => Number.isInteger(budget[key]) && budget[key] > 0)) {
+      throw new ConstraintServiceError('invalid-package', `Invalid ${profile} response budget`);
+    }
+    if (budget.sessionBytes < budget.singleResponseBytes) throw new ConstraintServiceError('invalid-package', `${profile} session budget must cover one response`);
+  }
   const rules = new Map(knowledgeIndex.rules.map(rule => [rule.id, rule]));
   const cards = new Map(ruleCards.rules.map(card => [card.ruleId, card]));
   if (rules.size !== knowledgeIndex.rules.length || cards.size !== ruleCards.rules.length) throw new ConstraintServiceError('invalid-package', 'Duplicate compiled rule ids');
@@ -146,7 +153,7 @@ export function createConstraintService({
       trustStatus: manifest.trustStatus,
       ruleCount: rules.size,
       lessonCount: knowledgeIndex.lessons?.length || 0,
-      capabilities: ['constraints.read', 'constraints.review'],
+      capabilities: ['constraints.read'],
     };
   }
 
@@ -208,6 +215,7 @@ export function createConstraintService({
   function getRuleDetails(input) {
     if (!input || typeof input !== 'object') throw new ConstraintServiceError('invalid-request', 'Rule detail request must be an object');
     const current = session(input.sessionId);
+    if (current.state === 'blocked') throw new ConstraintServiceError('workflow-blocked', 'Blocked task sessions cannot request rule details');
     const requested = boundedStrings(input.ruleIds || [], 'ruleIds', 20, 100);
     if (!requested.length) throw new ConstraintServiceError('invalid-request', 'At least one rule id is required');
     for (const id of requested) if (!current.selected.has(id)) throw new ConstraintServiceError('rule-out-of-scope', `${id} is not part of this task session`);

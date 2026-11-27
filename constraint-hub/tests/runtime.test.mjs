@@ -74,6 +74,19 @@ test('closes sessions and enforces the active session limit', async () => {
   assert.equal(service.activeSessionCount(), 0);
 });
 
+test('expires sessions and releases their active-session capacity', async () => {
+  let timestamp = 1_000;
+  const service = await fixtureService({ maxSessions: 1, sessionTtlMs: 100, now: () => timestamp });
+  const task = service.beginTask({ task: 'driver update', disciplines: ['software'], platform: 'rtos' });
+  timestamp += 101;
+  assert.equal(service.activeSessionCount(), 0);
+  assert.throws(
+    () => service.getRuleDetails({ sessionId: task.sessionId, ruleIds: ['TEST-SW-001'] }),
+    error => error instanceof ConstraintServiceError && error.code === 'session-missing',
+  );
+  assert.doesNotThrow(() => service.beginTask({ task: 'replacement task', disciplines: ['software'], platform: 'rtos' }));
+});
+
 test('fails closed when a task response exceeds its configured budget', async () => {
   const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath });
   const manifest = structuredClone(compiled.manifest);
@@ -84,6 +97,10 @@ test('fails closed when a task response exceeds its configured budget', async ()
   assert.equal(result.status, 'budget-insufficient');
   assert.equal(result.constraintWorkflowStatus, 'blocked');
   assert.equal(result.coverageStatus, 'insufficient');
+  assert.throws(
+    () => service.getRuleDetails({ sessionId: result.sessionId, ruleIds: ['TEST-CORE-001'] }),
+    error => error instanceof ConstraintServiceError && error.code === 'workflow-blocked',
+  );
 });
 
 test('does not mark rule details delivered when the response budget rejects them', async () => {
@@ -114,8 +131,25 @@ test('exposes four read-only MCP tools and structured controlled errors', async 
   ]);
   const status = await handler.callTool('constraints_package_status', {});
   assert.equal(status.structuredContent.packageId, 'embedkit.ai-embedded-constraint-hub');
+  assert.deepEqual(status.structuredContent.capabilities, ['constraints.read']);
   assert.equal(status.isError, undefined);
   const failure = await handler.callTool('missing_tool', {});
   assert.equal(failure.isError, true);
   assert.equal(failure.structuredContent.code, 'unknown-tool');
+});
+
+test('rejects missing, negative, and internally inconsistent runtime budgets', async () => {
+  const compiled = await compileKnowledgePackage({ sourceDir: fixtureSource, manifestPath });
+  for (const mutate of [
+    manifest => { delete manifest.budgets.economy; },
+    manifest => { manifest.budgets.standard.maxRulesPerResponse = -1; },
+    manifest => { manifest.budgets.extended.sessionBytes = manifest.budgets.extended.singleResponseBytes - 1; },
+  ]) {
+    const manifest = structuredClone(compiled.manifest);
+    mutate(manifest);
+    assert.throws(
+      () => createConstraintService({ manifest, knowledgeIndex: compiled.generated['knowledge-index.json'], ruleCards: compiled.generated['rule-cards.json'] }),
+      error => error instanceof ConstraintServiceError && error.code === 'invalid-package',
+    );
+  }
 });
