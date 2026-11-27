@@ -33,4 +33,19 @@ describe('protocol field model', () => {
     expect(normalizeProtocolFields(fields)).toBeNull();
     expect(normalizeProtocolFields([{ ...fields[0], type: 'bits', bitOffset: 0, bitLength: 4 }, fields[1]])).not.toBeNull();
   });
+
+  it('extracts deterministic conditions and activates only the matching layout', () => {
+    const fields = extractProtocolFields('字段,偏移,长度,类型,条件\n模式,0,1,u8,\n短值,1,1,u8,模式=1\n长值,1,2,uint16,模式=2');
+    expect(fields[1].condition).toEqual({ fieldId: fields[0].id, equals: 1 });
+    expect(fields[2].condition).toEqual({ fieldId: fields[0].id, equals: 2 });
+    expect(normalizeProtocolFields(fields)).not.toBeNull();
+    const decoded = decodeProtocolFields(Uint8Array.of(1, 0x2a), fields);
+    expect(decoded.map(item => [item.display, item.active])).toEqual([['1', true], ['42', true], ['条件不满足', false]]);
+  });
+
+  it('rejects conditions that reference missing or later fields', () => {
+    const fields = extractProtocolFields('字段,偏移,长度,类型\nA,0,1,u8\nB,1,1,u8');
+    expect(normalizeProtocolFields([{ ...fields[0], condition: { fieldId: fields[1].id, equals: 1 } }, fields[1]])).toBeNull();
+    expect(normalizeProtocolFields([{ ...fields[0], condition: { fieldId: 'missing', equals: 1 } }, fields[1]])).toBeNull();
+  });
 });

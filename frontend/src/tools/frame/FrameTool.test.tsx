@@ -138,6 +138,16 @@ describe('FrameTool stream workflow', () => {
     expect(screen.getByText('开启（01）')).toBeVisible();
   });
 
+  it('decodes mutually exclusive conditional payload layouts', () => {
+    render(<FrameTool />);
+    const source = '帧头：AA 55\n长度字段：1 字节\n命令码宽度：1 字节\n校验：SUM8\n字段,偏移,长度,类型,条件\n模式,0,1,u8,\n短值,1,1,u8,模式=1\n长值,1,2,uint16,模式=2';
+    fireEvent.change(screen.getByLabelText('协议资料原文'), { target: { value: source } });
+    fireEvent.click(screen.getByRole('button', { name: '提取候选结构' }));
+    fireEvent.change(screen.getByLabelText('待解析帧 HEX'), { target: { value: 'AA 55 03 10 01 2A 3D' } });
+    expect(screen.getByText('42（2A）')).toBeVisible();
+    expect(screen.getByText('条件不满足（）')).toBeVisible();
+  });
+
   it('recognizes and presents the protocol framework instead of only extracting file text', () => {
     render(<FrameTool />);
     const source = 'Modbus RTU 使用 RS485 串口，采用主从请求响应方式\n帧头：AA 55\n长度字段：1 字节\n命令码宽度：1 字节\n校验：CRC16-Modbus\n帧字段,偏移,长度\n帧头,0,2\n地址,2,1\n长度,3,1\n命令码,4,1\n数据,5,可变\nCRC,可变,2\n命令码,命令名称,方向\n0x10,读取温度,请求\n0x90,读取温度响应,响应';
