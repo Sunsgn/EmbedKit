@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonicalJson, extractAnchoredSection, inventoryDirectory, normalizeText, sha256 } from '../compiler/index.mjs';
 import { buildRepresentativeCandidate } from '../migration/build-representative.mjs';
+import { extractHeadingSection, verifyIdProposals } from '../migration/verify-id-proposals.mjs';
 import { loadConstraintRuntimeBundle } from '../runtime/package-loader.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -63,5 +64,50 @@ test('rejects candidate output inside the authoritative source', async () => {
   await assert.rejects(
     buildRepresentativeCandidate({ authorityRoot: authority, outputDir: join(authority, 'candidate') }),
     /outside the authoritative source directory/,
+  );
+});
+
+test('verifies proposal-only IDs without turning them into runtime rules', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'embedkit-id-proposals-'));
+  const authority = join(temporary, 'authority');
+  const sourcePath = 'disciplines/hardware.md';
+  const absoluteSource = join(authority, ...sourcePath.split('/'));
+  await mkdir(dirname(absoluteSource), { recursive: true });
+  const content = '# Hardware\n\n## 1. Input baseline\n\nRecord versions and unknowns.\n\n## 2. Design\n';
+  await writeFile(absoluteSource, content, 'utf8');
+  const inventory = await inventoryDirectory(authority);
+  const section = extractHeadingSection(normalizeText(content), { headingLevel: 2, heading: '1. Input baseline' });
+  const baselinePath = join(temporary, 'baseline.json');
+  const registryPath = join(temporary, 'proposals.json');
+  await writeFile(baselinePath, canonicalJson({
+    fileCount: inventory.fileCount,
+    markdownCount: inventory.markdownCount,
+    aggregateSha256: inventory.aggregateSha256,
+  }, true), 'utf8');
+  await writeFile(registryPath, canonicalJson({
+    schemaVersion: 1,
+    status: 'proposal-only',
+    baselineAggregateSha256: inventory.aggregateSha256,
+    proposals: [{
+      proposedId: 'HW-BASELINE-001', sourcePath, sourceSha256: inventory.files[0].sha256,
+      headingLevel: 2, heading: '1. Input baseline', sectionSha256: sha256(section),
+      proposedSeverity: 'required', proposedActivationScope: 'matched-task', disciplines: ['hardware'],
+      rationale: 'Bind hardware inputs.', nonGoals: ['Do not publish'], adoptionGate: 'Add an authoritative anchor first.',
+    }],
+    reviews: [
+      { perspective: 'user', decision: 'pass-with-gate', findings: ['useful'] },
+      { perspective: 'technical-cross-discipline', decision: 'pass-with-gate', findings: ['bounded'] },
+      { perspective: 'verification-delivery', decision: 'pass-with-gate', findings: ['traceable'] },
+    ],
+  }, true), 'utf8');
+  const result = await verifyIdProposals({ authorityRoot: authority, baselinePath, registryPath });
+  assert.equal(result.status, 'proposal-only');
+  assert.equal(result.proposalCount, 1);
+  const registry = JSON.parse(await readFile(registryPath, 'utf8'));
+  registry.proposals[0].proposedSeverity = 'blocking';
+  await writeFile(registryPath, canonicalJson(registry, true), 'utf8');
+  await assert.rejects(
+    verifyIdProposals({ authorityRoot: authority, baselinePath, registryPath }),
+    /cannot introduce a blocking rule/,
   );
 });

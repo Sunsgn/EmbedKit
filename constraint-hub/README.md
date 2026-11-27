@@ -43,6 +43,12 @@ node constraint-hub/compiler/compile.mjs --source <source目录> --manifest <man
 node constraint-hub/migration/build-representative.mjs --root <权威约束目录> --output <候选输出目录>
 ```
 
+校验尚未进入运行包的硬件、PCB、BOM稳定ID提案：
+
+```powershell
+node constraint-hub/migration/verify-id-proposals.mjs --root <权威约束目录>
+```
+
 候选目录包含 `source/`、经校验的 `runtime/` 和 `migration-report.json`。规则的本地来源必须同时声明 `sourceReferences` 与 `sourceLocations`；编译器核对来源文件、锚点、标题、文件 SHA-256 和条款 SHA-256，运行加载器再核对规则卡的来源摘要。构建器用不落盘的发布态副本执行代表性路由预审，持久化规则保持 `candidate`，不会被正式运行时激活。候选生成不修改或发布权威约束包。
 
 ## 当前完成范围
@@ -66,5 +72,6 @@ node constraint-hub/migration/build-representative.mjs --root <权威约束目�
 - 带工程量、条件、来源和硬件版本的风险证据模型。
 - 当前权威约束包的98文件/86 Markdown只读迁移基线和代表性切片门禁。
 - 六条稳定锚点规则的可复现候选构建；电子硬件、PCB、BOM在稳定规则ID审核前保持只读参考。
+- 硬件、PCB、BOM候选ID的提案注册、三视角审核和基线/章节哈希校验；提案不会进入运行包。
 
 尚未实现的能力不会被声明为完成，包括正式约束迁移、MCP 传输与 Local Agent 注册、网页管理、提案写入、签名发布、实际修改/执行门禁和 Git/CI 门禁。`requiredGate` 只声明调用方必须满足的门禁，不代表只读 Constraint Hub 已执行批准或硬件操作。

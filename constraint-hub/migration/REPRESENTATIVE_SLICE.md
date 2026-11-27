@@ -15,4 +15,6 @@
 
 当前首批候选只包含六条已有稳定锚点：`PLAN-GATE-001`、`AUTH-SCOPE-001`、`EVID-LEVEL-001`、`EVID-PASS-003`、`SW-RESOURCE-001` 和 `TEST-POWER-001`。每条候选同时绑定来源文件 SHA-256、锚点、标题和完整条款 SHA-256。电子硬件、PCB 和 BOM 文档本轮仅复制为只读参考，不生成规则 ID，也不参与全局阻断加载。
 
+电子硬件、PCB和BOM的建议ID记录在`hardware-id-proposals.json`，审核边界见`HARDWARE_ID_PROPOSAL_REVIEW.md`。这些条目是绑定原文哈希的提案，不是稳定锚点；不得由迁移构建器读取为规则。只有权威分册正式加入同名锚点并重新完成基线与回归后，才能进入代表性映射。
+
 `build-representative.mjs` 可以生成独立候选源、运行包和迁移报告，但不表示九份文档已经完成结构化迁移或候选已经发布。
