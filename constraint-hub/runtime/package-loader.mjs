@@ -1,7 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
 import { canonicalJson, computeRuntimeBundleSha256, sha256 } from '../compiler/index.mjs';
-import { createConstraintServiceForTesting } from './constraint-service.mjs';
+import { createConstraintService } from './constraint-service.mjs';
 import { validateRoutingProfileSemantics } from '../routing/profile-validation.mjs';
 import { schema, validate } from '../validation/schema-validator.mjs';
 
@@ -101,7 +101,7 @@ export async function loadConstraintRuntimeBundle(directory) {
 }
 
 function createServiceFromVerifiedBundle(bundle, options = {}) {
-  return createConstraintServiceForTesting({
+  return createConstraintService({
     ...options,
     manifest: bundle.manifest,
     knowledgeIndex: bundle.knowledgeIndex,

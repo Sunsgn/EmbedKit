@@ -5,13 +5,15 @@
   "type": "module",
   "exports": {
     "./runtime": "./runtime/package-loader.mjs",
-    "./mcp": "./mcp/handler.mjs"
+    "./mcp": "./mcp/handler.mjs",
+    "./mcp/stdio": "./mcp/stdio-server.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "test": "node --test tests/*.test.mjs",
+    "mcp:serve": "node mcp/stdio-server.mjs",
     "verify:migration-baseline": "node migration/verify-baseline.mjs",
     "verify:id-proposals": "node migration/verify-id-proposals.mjs"
   },

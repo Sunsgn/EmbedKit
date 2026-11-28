@@ -9,7 +9,7 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText('98 个文件')).toBeVisible();
     expect(screen.getByText('86 份 Markdown')).toBeVisible();
     expect(screen.getByText(/正式约束包尚未完整迁移/)).toBeVisible();
-    expect(screen.getByText(/Local Agent、正式 MCP 传输/)).toBeVisible();
+    expect(screen.getByText(/已提供只读 stdio MCP 候选预览/)).toBeVisible();
   });
 
   it('previews software and hardware-aware routing without claiming execution', () => {
@@ -31,6 +31,8 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/显示 1 \/ 10 条/)).toBeVisible();
     expect(screen.getByText('SW-RESOURCE-001')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '迁移与治理' }));
+    expect(screen.getByRole('heading', { name: 'AI 客户端接入' })).toBeVisible();
+    expect(screen.getByText(/formalRelease=false/)).toBeVisible();
     expect(screen.getByText('HW-BASELINE-001')).toBeVisible();
     expect(screen.getAllByText('仅提案')).toHaveLength(3);
     expect(screen.getByText('≈ 2048')).toBeVisible();

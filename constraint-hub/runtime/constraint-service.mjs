@@ -175,7 +175,7 @@ function assertTaskResponse(value) {
   return value;
 }
 
-export function createConstraintServiceForTesting({
+export function createConstraintService({
   manifest,
   knowledgeIndex,
   ruleCards,
@@ -428,3 +428,5 @@ export function createConstraintServiceForTesting({
 
   return { packageStatus, beginTask, getTaskPage, getRuleDetails, closeTask, activeSessionCount: () => { expireSessions(); return sessions.size; } };
 }
+
+export const createConstraintServiceForTesting = createConstraintService;
