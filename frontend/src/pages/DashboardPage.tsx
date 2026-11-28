@@ -23,6 +23,7 @@ const primaryGroups: WorkbenchGroup[] = [
   { title: '数据与 AI 协作', description: '管理本地备份；工具结果可导出后交给用户选择的 AI。', color: 'orange', icon: DatabaseBackup, actions: [
     { path: '/data', title: '数据管理', description: '备份、迁移和恢复工作区数据', icon: DatabaseBackup },
     { path: '/ai', title: '可选本地 AI', description: '需要时连接 Ollama 或 LM Studio', icon: BrainCircuit },
+    { path: '/constraints', title: '嵌入式开发约束', description: '查看约束基线、任务路由和迁移状态', icon: ShieldCheck },
   ] },
 ];
 
