@@ -20,6 +20,7 @@ const AiPage = lazy(() => import('./pages/AiPage'));
 const DataManagementPage = lazy(() => import('./pages/DataManagementPage'));
 const LocalAgentPage = lazy(() => import('./pages/LocalAgentPage'));
 const DevelopmentEnvironmentPage = lazy(() => import('./pages/DevelopmentEnvironmentPage'));
+const ConstraintHubPage = lazy(() => import('./pages/ConstraintHubPage'));
 
 function LoadingPage() {
   return <div className="flex h-full items-center justify-center text-sm text-gray-500"><span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />正在加载工作区…</div>;
@@ -100,6 +101,7 @@ function AppShell() {
         <Route path="/serial" element={<Navigate to="/communication" replace />} />
         <Route path="/toolbox" element={<ToolboxPage />} />
         <Route path="/toolbox/:toolId" element={<ToolWorkspacePage />} />
+        <Route path="/constraints" element={<ConstraintHubPage />} />
         <Route path="/resources" element={<ChipLibPage />} />
         <Route path="/components" element={<Navigate to="/resources" replace />} />
         <Route path="/chips" element={<Navigate to="/resources" replace />} />
