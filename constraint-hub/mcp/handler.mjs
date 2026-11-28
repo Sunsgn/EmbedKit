@@ -9,24 +9,24 @@ export const CONSTRAINT_MCP_TOOLS = Object.freeze([
   { name: 'constraints_close_task', description: 'Close a task session and release its in-memory state.', inputSchema: { type: 'object', additionalProperties: false, required: ['sessionId'], properties: { sessionId: { type: 'string' } } } },
 ]);
 
-function success(value) {
-  return withTransportMetrics({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value });
+function success(value, context) {
+  return withTransportMetrics({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value }, context);
 }
 
-function failure(error) {
+function failure(error, context) {
   const value = error instanceof ConstraintServiceError
     ? { code: error.code, message: error.message, details: error.details }
     : { code: 'internal-error', message: 'Constraint service failed safely', details: {} };
-  return withTransportMetrics({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, isError: true });
+  return withTransportMetrics({ content: [{ type: 'text', text: JSON.stringify(value) }], structuredContent: value, isError: true }, context);
 }
 
-function withTransportMetrics(value) {
+function withTransportMetrics(value, { transportMode = 'compatibility', boundary = null } = {}) {
   const contentBytes = Buffer.byteLength(value.content.map(item => item.text || '').join(''));
   const structuredContentBytes = Buffer.byteLength(JSON.stringify(value.structuredContent));
   let transportByteLength = 0;
   let result = value;
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    result = { ...value, _meta: { constraintHubTransport: { mode: 'compatibility', contentBytes, structuredContentBytes, estimatedModelTokensCeiling: Math.ceil(contentBytes / 3), transportByteLength } } };
+    result = { ...value, _meta: { constraintHubTransport: { mode: transportMode, contentBytes, structuredContentBytes, estimatedModelTokensCeiling: Math.ceil(contentBytes / 3), transportByteLength }, ...(boundary ? { constraintHubBoundary: boundary } : {}) } };
     const measured = Buffer.byteLength(JSON.stringify(result));
     if (measured === transportByteLength) break;
     transportByteLength = measured;
@@ -34,19 +34,19 @@ function withTransportMetrics(value) {
   return result;
 }
 
-export function createConstraintMcpHandler(service) {
+export function createConstraintMcpHandler(service, context = {}) {
   if (!service) throw new Error('Constraint service is required');
   return {
     listTools() { return { tools: CONSTRAINT_MCP_TOOLS }; },
     async callTool(name, args = {}) {
       try {
-        if (name === 'constraints_package_status') return success(service.packageStatus());
-        if (name === 'constraints_begin_task') return success(service.beginTask(args));
-        if (name === 'constraints_get_rule_details') return success(service.getRuleDetails(args));
-        if (name === 'constraints_get_task_page') return success(service.getTaskPage(args));
-        if (name === 'constraints_close_task') return success(service.closeTask(args));
-        return failure(new ConstraintServiceError('unknown-tool', `Unknown constraint tool: ${name}`));
-      } catch (error) { return failure(error); }
+        if (name === 'constraints_package_status') return success(service.packageStatus(), context);
+        if (name === 'constraints_begin_task') return success(service.beginTask(args), context);
+        if (name === 'constraints_get_rule_details') return success(service.getRuleDetails(args), context);
+        if (name === 'constraints_get_task_page') return success(service.getTaskPage(args), context);
+        if (name === 'constraints_close_task') return success(service.closeTask(args), context);
+        return failure(new ConstraintServiceError('unknown-tool', `Unknown constraint tool: ${name}`), context);
+      } catch (error) { return failure(error, context); }
     },
   };
 }

@@ -1,6 +1,6 @@
 # EmbedKit Constraint Hub
 
-Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶段包含独立知识契约、确定性编译器、可信运行包加载器、只读任务运行时和内部 MCP 工具合同，不接入前端、Local Agent、MCP 传输或工程模型。
+Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶段包含独立知识契约、确定性编译器、可信运行包加载器、只读任务运行时、网页只读目录和 stdio MCP 候选预览；尚未接入 Local Agent 统一服务或工程模型。
 
 ## 边界
 
@@ -49,6 +49,20 @@ node constraint-hub/migration/build-representative.mjs --root <权威约束目�
 node constraint-hub/migration/verify-id-proposals.mjs --root <权威约束目录>
 ```
 
+以只读候选预览模式启动 stdio MCP 服务：
+
+```powershell
+node constraint-hub/mcp/stdio-server.mjs --authoritative-root <权威约束目录>
+```
+
+该模式每次启动都会核对 98 文件、86 份 Markdown 和聚合 SHA-256，在临时目录构建十条代表性候选规则，并在退出时清理临时目录。所有工具响应都带有 `constraintHubBoundary.mode=representative-preview`、`readOnly=true` 和 `formalRelease=false`，不能视为正式约束发布或执行批准。Codex、Claude Code 和 Gemini CLI 的配置示例及推荐调用顺序见 [`compatibility/MCP_CLIENT_SETUP.md`](compatibility/MCP_CLIENT_SETUP.md)。
+
+已完成审核并生成正式运行包后，可改用：
+
+```powershell
+node constraint-hub/mcp/stdio-server.mjs --runtime-bundle <已验证运行包目录>
+```
+
 候选目录包含 `source/`、经校验的 `runtime/` 和 `migration-report.json`。规则的本地来源必须同时声明 `sourceReferences` 与 `sourceLocations`；编译器核对来源文件、锚点、标题、文件 SHA-256 和条款 SHA-256，运行加载器再核对规则卡的来源摘要。构建器用不落盘的发布态副本执行代表性路由预审，持久化规则保持 `candidate`，不会被正式运行时激活。候选生成不修改或发布权威约束包。
 
 ## 当前完成范围
@@ -61,6 +75,7 @@ node constraint-hub/migration/verify-id-proposals.mjs --root <权威约束目录
 - 目录文件数、Markdown 数、逐文件 SHA-256 和聚合哈希的只读盘点；
 - 只读任务路由、内存会话、响应预算、规则详情去重和会话关闭；
 - 五项只读 MCP 工具的内部合同、分页读取、受控错误映射和兼容模式传输度量；
+- 五项工具的只读 stdio MCP 传输、初始化门禁、消息上限、候选边界元数据和端到端回归；
 - 软件、硬件、PCB、BOM和验证的统一任务路由扩展；
 - 硬件产物、危险评估、工程量和发现的数据合同。
 - 可执行 JSON Schema 请求与响应校验；
@@ -74,4 +89,4 @@ node constraint-hub/migration/verify-id-proposals.mjs --root <权威约束目录
 - 十条稳定锚点规则的可复现候选构建，覆盖方案、授权、证据、软件资源、功耗验证、状态恢复、风险/加载和数据新鲜度；电子硬件、PCB、BOM在稳定规则ID审核前保持只读参考。
 - 硬件、PCB、BOM候选ID的提案注册、三视角审核和基线/章节哈希校验；提案不会进入运行包。
 
-尚未实现的能力不会被声明为完成，包括正式约束迁移、MCP 传输与 Local Agent 注册、网页管理、提案写入、签名发布、实际修改/执行门禁和 Git/CI 门禁。`requiredGate` 只声明调用方必须满足的门禁，不代表只读 Constraint Hub 已执行批准或硬件操作。
+尚未实现的能力不会被声明为完成，包括正式约束完整迁移、签名发布运行包、Local Agent 统一注册、网页写入管理、提案写入、实际修改/执行门禁和 Git/CI 门禁。当前 stdio MCP 只提供代表性候选预览或加载已验证运行包；`requiredGate` 只声明调用方必须满足的门禁，不代表只读 Constraint Hub 已执行批准或硬件操作。
