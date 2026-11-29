@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/rollback-registry.schema.json",
+  "title": "ConstraintRollbackRegistry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "activeRuntimeBundleSha256", "registeredBy", "registeredAt", "rollback"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "activeRuntimeBundleSha256": { "$ref": "#/$defs/sha256" },
+    "registeredBy": { "type": "string", "minLength": 1, "maxLength": 200 },
+    "registeredAt": { "type": "string", "format": "date-time" },
+    "rollback": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["packageId", "packageVersion", "runtimeBundleSha256", "relativePath"],
+      "properties": {
+        "packageId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]+$" },
+        "packageVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "runtimeBundleSha256": { "$ref": "#/$defs/sha256" },
+        "relativePath": { "const": "rollback-runtime" }
+      }
+    }
+  },
+  "$defs": { "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+}

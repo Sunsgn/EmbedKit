@@ -6,8 +6,9 @@ import { createConstraintMcpHandler } from './handler.mjs';
 import { createConstraintService } from '../runtime/constraint-service.mjs';
 import { loadConstraintRuntimeBundle } from '../runtime/package-loader.mjs';
 import { createFullCandidatePreview, createRepresentativePreview } from '../runtime/representative-preview.mjs';
+import { verifyFormalRelease } from '../release/verify-formal-release.mjs';
 
-const SERVER_VERSION = '0.4.0-alpha.2';
+const SERVER_VERSION = '0.4.0-alpha.3';
 const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
@@ -19,17 +20,28 @@ function parseArgs(args) {
   for (let index = 0; index < args.length; index += 1) {
     const key = args[index];
     if (key === '--help') return { help: true };
-    if (!['--authoritative-root', '--full-candidate-root', '--runtime-bundle'].includes(key) || !args[index + 1]) throw new Error(`Unknown or incomplete argument: ${key}`);
+    if (!['--authoritative-root', '--full-candidate-root', '--runtime-bundle', '--formal-release-root', '--trusted-keys'].includes(key) || !args[index + 1]) throw new Error(`Unknown or incomplete argument: ${key}`);
     options[key.slice(2)] = args[++index];
   }
   const selected = ['authoritative-root', 'full-candidate-root', 'runtime-bundle'].filter(key => options[key]);
-  if (selected.length !== 1) throw new Error('Specify exactly one of --authoritative-root, --full-candidate-root, or --runtime-bundle');
+  if (options['formal-release-root']) selected.push('formal-release-root');
+  if (selected.length !== 1) throw new Error('Specify exactly one runtime source');
+  if (options['formal-release-root'] && !options['trusted-keys']) throw new Error('--formal-release-root requires --trusted-keys');
+  if (!options['formal-release-root'] && options['trusted-keys']) throw new Error('--trusted-keys is only valid with --formal-release-root');
   return options;
 }
 
 export async function createRuntime(options) {
   if (options['authoritative-root']) return createRepresentativePreview(options['authoritative-root']);
   if (options['full-candidate-root']) return createFullCandidatePreview(options['full-candidate-root']);
+  if (options['formal-release-root']) {
+    const verified = await verifyFormalRelease({ releaseRoot: options['formal-release-root'], trustedKeysPath: options['trusted-keys'] });
+    return Object.freeze({
+      service: createConstraintService({ manifest: verified.releaseBundle.manifest, knowledgeIndex: verified.releaseBundle.knowledgeIndex, ruleCards: verified.releaseBundle.ruleCards, routingProfile: verified.releaseBundle.routingProfile }),
+      boundary: verified.boundary,
+      async cleanup() {},
+    });
+  }
   const bundle = await loadConstraintRuntimeBundle(resolve(options['runtime-bundle']));
   const publishedRules = bundle.knowledgeIndex.rules.filter(rule => rule.status === 'published').length;
   return Object.freeze({
@@ -49,7 +61,7 @@ export function runtimeInstructions(boundary) {
 export async function runConstraintStdioServer({ args = process.argv.slice(2), input = process.stdin, output = process.stdout, diagnostics = process.stderr } = {}) {
   const options = parseArgs(args);
   if (options.help) {
-    diagnostics.write('Usage: node stdio-server.mjs (--authoritative-root <verified-root> | --full-candidate-root <verified-root> | --runtime-bundle <verified-bundle>)\n');
+    diagnostics.write('Usage: node stdio-server.mjs (--authoritative-root <verified-root> | --full-candidate-root <verified-root> | --runtime-bundle <verified-bundle> | --formal-release-root <release-root> --trusted-keys <trusted-keys.json>)\n');
     return;
   }
   const runtime = await createRuntime(options);

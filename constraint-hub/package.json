@@ -1,6 +1,6 @@
 {
   "name": "@embedkit/constraint-hub",
-  "version": "0.4.0-alpha.2",
+  "version": "0.4.0-alpha.3",
   "private": true,
   "type": "module",
   "exports": {
@@ -16,6 +16,7 @@
     "mcp:serve": "node mcp/stdio-server.mjs",
     "audit:full-migration": "node migration/audit-full-migration.mjs",
     "validate:candidate": "node release/validate-candidate.mjs",
+    "verify:formal-release": "node release/verify-formal-release.mjs",
     "verify:migration-baseline": "node migration/verify-baseline.mjs",
     "verify:id-proposals": "node migration/verify-id-proposals.mjs"
   },

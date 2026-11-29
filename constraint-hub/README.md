@@ -81,6 +81,8 @@ node constraint-hub/release/validate-candidate.mjs --authority-root <权威约�
 
 该命令只执行权威包中固定路径的已知验证工具，使用参数化子进程且禁止Python字节码缓存。验证证据写入候选目录，不修改权威包；即使全部通过，结果仍为 `candidate-validated` 和 `formalRelease=false`。
 
+正式发布门禁支持外部 Ed25519 信任根、显式批准、验证证据和实际回退运行包的联合核验。详细目录契约和命令见 [`release/README.md`](release/README.md)。私钥不进入 Constraint Hub；缺少或不匹配任一发布材料时均失败关闭。
+
 已完成审核并生成正式运行包后，可改用：
 
 ```powershell
