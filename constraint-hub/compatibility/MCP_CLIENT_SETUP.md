@@ -115,4 +115,4 @@ args = [
 node D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs --runtime-bundle <已验证运行包目录>
 ```
 
-加载器会核对清单、文件大小、逐文件 SHA-256、聚合哈希、Schema、规则关系和来源摘要。只要规则未全部发布，响应仍会返回 `formalRelease=false`；客户端不得用路径名称推断正式状态。
+加载器会核对清单、文件大小、逐文件 SHA-256、聚合哈希、Schema、规则关系和来源摘要。在签名发布证明和独立发布批准机制完成前，即使包内规则全部标记为 `published`，响应仍返回 `formalRelease=false`；客户端不得根据路径名称或规则状态推断正式发布。

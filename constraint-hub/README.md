@@ -49,6 +49,14 @@ node constraint-hub/migration/build-representative.mjs --root <权威约束目�
 node constraint-hub/migration/verify-id-proposals.mjs --root <权威约束目录>
 ```
 
+审计完整迁移覆盖率（只读，不生成候选或发布包）：
+
+```powershell
+node constraint-hub/migration/audit-full-migration.mjs --root <权威约束目录>
+```
+
+完整迁移的分阶段门禁与多角度审核见 [`migration/FULL_MIGRATION_PLAN.md`](migration/FULL_MIGRATION_PLAN.md)。审计器以活动稳定规则ID为迁移边界，不会把模板、示例、工具脚本或尚未审核的硬件提案自动转成运行规则。
+
 以只读候选预览模式启动 stdio MCP 服务：
 
 ```powershell

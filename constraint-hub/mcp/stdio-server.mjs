@@ -26,15 +26,21 @@ function parseArgs(args) {
   return options;
 }
 
-async function createRuntime(options) {
+export async function createRuntime(options) {
   if (options['authoritative-root']) return createRepresentativePreview(options['authoritative-root']);
   const bundle = await loadConstraintRuntimeBundle(resolve(options['runtime-bundle']));
   const publishedRules = bundle.knowledgeIndex.rules.filter(rule => rule.status === 'published').length;
   return Object.freeze({
     service: createConstraintService({ manifest: bundle.manifest, knowledgeIndex: bundle.knowledgeIndex, ruleCards: bundle.ruleCards, routingProfile: bundle.routingProfile }),
-    boundary: Object.freeze({ mode: 'verified-runtime', readOnly: true, formalRelease: publishedRules === bundle.knowledgeIndex.rules.length && publishedRules > 0, publishedRuleCount: publishedRules, totalRuleCount: bundle.knowledgeIndex.rules.length }),
+    boundary: Object.freeze({ mode: 'verified-runtime-candidate', readOnly: true, formalRelease: false, releaseProofVerified: false, publishedRuleCount: publishedRules, totalRuleCount: bundle.knowledgeIndex.rules.length }),
     async cleanup() {},
   });
+}
+
+export function runtimeInstructions(boundary) {
+  if (boundary.formalRelease) return 'Read-only verified formal constraint release.';
+  if (boundary.mode === 'representative-preview') return 'Read-only representative candidate preview. Results are not a formal constraint release or execution approval.';
+  return 'Read-only verified runtime candidate. A signed release proof and release approval are not available, so results are not a formal constraint release.';
 }
 
 export async function runConstraintStdioServer({ args = process.argv.slice(2), input = process.stdin, output = process.stdout, diagnostics = process.stderr } = {}) {
@@ -67,7 +73,7 @@ export async function runConstraintStdioServer({ args = process.argv.slice(2), i
         initialized = true;
         const requested = request.params?.protocolVersion;
         const protocolVersion = SUPPORTED_PROTOCOLS.has(requested) ? requested : '2025-06-18';
-        write(result(request.id, { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'embedkit-constraint-hub', version: SERVER_VERSION }, instructions: runtime.boundary.formalRelease ? 'Read-only verified constraint runtime.' : 'Read-only representative candidate preview. Results are not a formal constraint release or execution approval.' }));
+        write(result(request.id, { protocolVersion, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'embedkit-constraint-hub', version: SERVER_VERSION }, instructions: runtimeInstructions(runtime.boundary) }));
         continue;
       }
       if (!initialized) { write(rpcError(request.id, -32002, 'Server is not initialized')); continue; }
