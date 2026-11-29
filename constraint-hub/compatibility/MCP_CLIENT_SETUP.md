@@ -107,12 +107,12 @@ args = [
 
 停止当前 AI 会话或禁用/删除对应的 `embedkit_constraints` 客户端配置即可。服务没有常驻进程、数据库或写入状态；stdin 关闭后会清理本次候选预览临时目录。
 
-## 切换到正式运行包
+## 切换到正式签名发布包
 
-只有在完整规则迁移、审核、验证和发布完成后，才把启动参数切换为：
+只有在完整规则迁移、审核、验证、独立批准、签名和回退包登记完成后，才把启动参数切换为：
 
 ```text
-node D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs --runtime-bundle <已验证运行包目录>
+node D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs --formal-release-root <正式发布目录> --trusted-keys <外部可信公钥配置>
 ```
 
-加载器会核对清单、文件大小、逐文件 SHA-256、聚合哈希、Schema、规则关系和来源摘要。在签名发布证明和独立发布批准机制完成前，即使包内规则全部标记为 `published`，响应仍返回 `formalRelease=false`；客户端不得根据路径名称或规则状态推断正式发布。
+可信公钥配置必须位于正式发布目录之外。加载器会联合核对运行包、候选验证证据、独立批准、Ed25519 发布证明和实际回退运行包；全部通过后才返回 `formalRelease=true`。普通 `--runtime-bundle` 即使包含 `published` 规则也始终返回 `formalRelease=false`，客户端不得根据路径名称或规则状态推断正式发布。

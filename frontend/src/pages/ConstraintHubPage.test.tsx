@@ -11,6 +11,7 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/检查器单测 27 项、硬件 68\/0/)).toBeVisible();
     expect(screen.getByText(/信任状态为/)).toBeVisible();
     expect(screen.getByText(/stdio MCP 完整候选已覆盖 22 条稳定规则/)).toBeVisible();
+    expect(screen.getByText(/正式发布验证门禁已支持离线 Ed25519/)).toBeVisible();
   });
 
   it('previews software and hardware-aware routing without claiming execution', () => {

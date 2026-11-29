@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://embedkit.local/schemas/formal-release-proof.schema.json",
+  "title": "ConstraintFormalReleaseProof",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "payload", "signatureAlgorithm", "signatureBase64"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "payload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schemaVersion", "packageId", "packageVersion", "sourcePackageSha256", "releaseRuntimeBundleSha256", "candidateRuntimeBundleSha256", "authorityAggregateSha256", "validationEvidenceSha256", "approvalSha256", "rollbackRegistrySha256", "rollbackRuntimeBundleSha256", "signingKeyId", "signedAt"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "packageId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]+$" },
+        "packageVersion": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "sourcePackageSha256": { "$ref": "#/$defs/sha256" },
+        "releaseRuntimeBundleSha256": { "$ref": "#/$defs/sha256" },
+        "candidateRuntimeBundleSha256": { "$ref": "#/$defs/sha256" },
+        "authorityAggregateSha256": { "$ref": "#/$defs/sha256" },
+        "validationEvidenceSha256": { "$ref": "#/$defs/sha256" },
+        "approvalSha256": { "$ref": "#/$defs/sha256" },
+        "rollbackRegistrySha256": { "$ref": "#/$defs/sha256" },
+        "rollbackRuntimeBundleSha256": { "$ref": "#/$defs/sha256" },
+        "signingKeyId": { "type": "string", "pattern": "^ed25519:[a-f0-9]{64}$" },
+        "signedAt": { "type": "string", "format": "date-time" }
+      }
+    },
+    "signatureAlgorithm": { "const": "Ed25519" },
+    "signatureBase64": { "type": "string", "pattern": "^[A-Za-z0-9+/]+={0,2}$", "maxLength": 256 }
+  },
+  "$defs": { "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" } }
+}
