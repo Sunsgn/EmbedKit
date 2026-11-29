@@ -7,6 +7,8 @@ import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { compileKnowledgePackage } from '../compiler/index.mjs';
+import { createRuntime, runtimeInstructions } from '../mcp/stdio-server.mjs';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const hubRoot = resolve(testDirectory, '..');
@@ -120,5 +122,24 @@ test('serves the representative candidate through a resilient read-only stdio MC
   } finally {
     if (child.exitCode === null) child.kill();
     rmSync(temporaryParent, { recursive: true, force: true });
+  }
+});
+
+test('does not infer a formal release from published rules without release proof', async () => {
+  const temporaryRoot = mkdtempSync(join(tmpdir(), 'embedkit-runtime-boundary-'));
+  try {
+    const runtimeDirectory = resolve(temporaryRoot, 'runtime');
+    await compileKnowledgePackage({
+      sourceDir: resolve(hubRoot, 'tests/fixtures/source'),
+      manifestPath: resolve(hubRoot, 'manifest.json'),
+      outputDir: runtimeDirectory,
+    });
+    const runtime = await createRuntime({ 'runtime-bundle': runtimeDirectory });
+    assert.equal(runtime.boundary.mode, 'verified-runtime-candidate');
+    assert.equal(runtime.boundary.formalRelease, false);
+    assert.equal(runtime.boundary.releaseProofVerified, false);
+    assert.match(runtimeInstructions(runtime.boundary), /signed release proof/i);
+  } finally {
+    rmSync(temporaryRoot, { recursive: true, force: true });
   }
 });
