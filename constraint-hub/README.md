@@ -73,6 +73,14 @@ node constraint-hub/mcp/stdio-server.mjs --full-candidate-root <权威约束目�
 
 完整候选仍为只读、未签名、未正式发布，但比十条代表性切片覆盖完整。AI客户端日常接入优先使用完整候选；代表性模式保留用于迁移回归和最小路由诊断。
 
+对已构建的完整候选执行权威软件检查、Python单测和硬件回归，并生成哈希绑定的验证证据：
+
+```powershell
+node constraint-hub/release/validate-candidate.mjs --authority-root <权威约束目录> --candidate-root <完整候选目录>
+```
+
+该命令只执行权威包中固定路径的已知验证工具，使用参数化子进程且禁止Python字节码缓存。验证证据写入候选目录，不修改权威包；即使全部通过，结果仍为 `candidate-validated` 和 `formalRelease=false`。
+
 已完成审核并生成正式运行包后，可改用：
 
 ```powershell

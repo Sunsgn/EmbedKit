@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { auditFullMigration } from '../migration/audit-full-migration.mjs';
 import { buildRepresentativeCandidate } from '../migration/build-representative.mjs';
+import { validateReleaseCandidate } from '../release/validate-candidate.mjs';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const hubRoot = resolve(testDirectory, '..');
@@ -44,7 +45,7 @@ test('audits the complete authoritative package without claiming formal release 
   assert.equal(Object.values(report.coverage.classificationCounts).reduce((sum, count) => sum + count, 0), 98);
 });
 
-test('builds all 22 stable rules as a candidate-only runtime with reviewed routing', async () => {
+test('builds and validates all 22 stable rules without claiming a formal release', { timeout: 30_000 }, async () => {
   const authorityRoot = resolve(primaryCheckoutRoot(worktreeRoot), 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
   const output = await mkdtemp(join(tmpdir(), 'embedkit-full-migration-'));
   try {
@@ -57,7 +58,26 @@ test('builds all 22 stable rules as a candidate-only runtime with reviewed routi
     assert.equal(report.candidate.publishedRuleCount, 0);
     assert.equal(report.candidate.routingReview.length, 9);
     assert.ok(report.candidate.routingReview.every(review => review.passed));
+    const validated = await validateReleaseCandidate({
+      authorityRoot,
+      candidateRoot: output,
+      now: () => '2026-11-29T00:00:00.000Z',
+    });
+    assert.equal(validated.evidence.generatedAt, '2026-11-29T00:00:00.000Z');
+    assert.deepEqual(validated.evidence.checks.software.summary, { errors: 0, warnings: 0 });
+    assert.deepEqual(validated.evidence.checks.unitTests.summary, { passed: 27, failed: 0 });
+    assert.deepEqual(validated.evidence.checks.hardware.summary, { markdown: 86, pass: 68, fail: 0 });
+    assert.equal(validated.evidence.candidate.runtimeBundleSha256, report.candidate.runtimeBundleSha256);
+    assert.equal(validated.evidence.decision.formalRelease, false);
   } finally {
     await rm(output, { recursive: true, force: true });
   }
+});
+
+test('refuses to write candidate validation evidence inside the authoritative package', async () => {
+  const authorityRoot = resolve(primaryCheckoutRoot(worktreeRoot), 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+  await assert.rejects(
+    validateReleaseCandidate({ authorityRoot, candidateRoot: resolve(authorityRoot, 'candidate-output') }),
+    /outside the authoritative package/,
+  );
 });
