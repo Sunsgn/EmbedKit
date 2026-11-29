@@ -5,9 +5,9 @@ import { pathToFileURL } from 'node:url';
 import { createConstraintMcpHandler } from './handler.mjs';
 import { createConstraintService } from '../runtime/constraint-service.mjs';
 import { loadConstraintRuntimeBundle } from '../runtime/package-loader.mjs';
-import { createRepresentativePreview } from '../runtime/representative-preview.mjs';
+import { createFullCandidatePreview, createRepresentativePreview } from '../runtime/representative-preview.mjs';
 
-const SERVER_VERSION = '0.4.0-alpha.1';
+const SERVER_VERSION = '0.4.0-alpha.2';
 const SUPPORTED_PROTOCOLS = new Set(['2025-06-18', '2025-03-26', '2024-11-05']);
 const MAX_MESSAGE_BYTES = 1024 * 1024;
 
@@ -19,15 +19,17 @@ function parseArgs(args) {
   for (let index = 0; index < args.length; index += 1) {
     const key = args[index];
     if (key === '--help') return { help: true };
-    if (!['--authoritative-root', '--runtime-bundle'].includes(key) || !args[index + 1]) throw new Error(`Unknown or incomplete argument: ${key}`);
+    if (!['--authoritative-root', '--full-candidate-root', '--runtime-bundle'].includes(key) || !args[index + 1]) throw new Error(`Unknown or incomplete argument: ${key}`);
     options[key.slice(2)] = args[++index];
   }
-  if (Boolean(options['authoritative-root']) === Boolean(options['runtime-bundle'])) throw new Error('Specify exactly one of --authoritative-root or --runtime-bundle');
+  const selected = ['authoritative-root', 'full-candidate-root', 'runtime-bundle'].filter(key => options[key]);
+  if (selected.length !== 1) throw new Error('Specify exactly one of --authoritative-root, --full-candidate-root, or --runtime-bundle');
   return options;
 }
 
 export async function createRuntime(options) {
   if (options['authoritative-root']) return createRepresentativePreview(options['authoritative-root']);
+  if (options['full-candidate-root']) return createFullCandidatePreview(options['full-candidate-root']);
   const bundle = await loadConstraintRuntimeBundle(resolve(options['runtime-bundle']));
   const publishedRules = bundle.knowledgeIndex.rules.filter(rule => rule.status === 'published').length;
   return Object.freeze({
@@ -40,13 +42,14 @@ export async function createRuntime(options) {
 export function runtimeInstructions(boundary) {
   if (boundary.formalRelease) return 'Read-only verified formal constraint release.';
   if (boundary.mode === 'representative-preview') return 'Read-only representative candidate preview. Results are not a formal constraint release or execution approval.';
+  if (boundary.mode === 'full-candidate-preview') return 'Read-only full candidate preview covering all reviewed stable rule IDs. Results are not a formal constraint release or execution approval.';
   return 'Read-only verified runtime candidate. A signed release proof and release approval are not available, so results are not a formal constraint release.';
 }
 
 export async function runConstraintStdioServer({ args = process.argv.slice(2), input = process.stdin, output = process.stdout, diagnostics = process.stderr } = {}) {
   const options = parseArgs(args);
   if (options.help) {
-    diagnostics.write('Usage: node stdio-server.mjs (--authoritative-root <verified-root> | --runtime-bundle <verified-bundle>)\n');
+    diagnostics.write('Usage: node stdio-server.mjs (--authoritative-root <verified-root> | --full-candidate-root <verified-root> | --runtime-bundle <verified-bundle>)\n');
     return;
   }
   const runtime = await createRuntime(options);

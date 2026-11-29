@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFileSync, statSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { auditFullMigration } from '../migration/audit-full-migration.mjs';
+import { buildRepresentativeCandidate } from '../migration/build-representative.mjs';
 
 const testDirectory = dirname(fileURLToPath(import.meta.url));
 const hubRoot = resolve(testDirectory, '..');
@@ -27,18 +30,34 @@ test('audits the complete authoritative package without claiming formal release 
     aggregateSha256: 'ffcba5c53c1cebd82f5b3424237bd7305b864a6042d424672623f9298e0c59d7',
   });
   assert.equal(report.coverage.activeRuleCount, 22);
-  assert.equal(report.coverage.representativeRuleCount, 10);
-  assert.equal(report.coverage.remainingRuleCount, 12);
+  assert.equal(report.coverage.mappedRuleCount, 22);
+  assert.equal(report.coverage.remainingRuleCount, 0);
   assert.equal(report.coverage.stableAnchorCount, 22);
-  assert.deepEqual(Object.keys(report.coverage.remainingByAuthorityFile), [
-    'disciplines/嵌入式软件工程规范.md',
-    'disciplines/真实测试与交付规范.md',
-  ]);
+  assert.deepEqual(report.coverage.remainingByAuthorityFile, {});
   assert.equal(report.gates.baselineVerified, true);
   assert.equal(report.gates.registryVerified, true);
-  assert.equal(report.gates.fullRuleMappingComplete, false);
+  assert.equal(report.gates.fullRuleMappingComplete, true);
   assert.equal(report.gates.formalReleaseReady, false);
-  assert.ok(report.releaseBlockers.length >= 4);
+  assert.equal(report.releaseBlockers.length, 3);
+  assert.ok(report.releaseBlockers.every(blocker => !blocker.includes('structurally mapped')));
   assert.equal(report.fileClassifications.length, 98);
   assert.equal(Object.values(report.coverage.classificationCounts).reduce((sum, count) => sum + count, 0), 98);
+});
+
+test('builds all 22 stable rules as a candidate-only runtime with reviewed routing', async () => {
+  const authorityRoot = resolve(primaryCheckoutRoot(worktreeRoot), 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+  const output = await mkdtemp(join(tmpdir(), 'embedkit-full-migration-'));
+  try {
+    const report = await buildRepresentativeCandidate({
+      authorityRoot,
+      outputDir: output,
+      mapPath: resolve(hubRoot, 'migration/full-rule-map.json'),
+    });
+    assert.equal(report.candidate.ruleCount, 22);
+    assert.equal(report.candidate.publishedRuleCount, 0);
+    assert.equal(report.candidate.routingReview.length, 9);
+    assert.ok(report.candidate.routingReview.every(review => review.passed));
+  } finally {
+    await rm(output, { recursive: true, force: true });
+  }
 });

@@ -3,7 +3,7 @@ import { constraintHubCatalog, constraintSignalMatches, estimatedTokens, preview
 
 describe('constraint hub browser catalog', () => {
   it('uses the authoritative internal manifests without inventing release status', () => {
-    expect(constraintHubCatalog.manifest.packageVersion).toBe('0.3.0-alpha.3');
+    expect(constraintHubCatalog.manifest.packageVersion).toBe('0.4.0-alpha.2');
     expect(constraintHubCatalog.manifest.trustStatus).toBe('untrusted-local');
     expect(constraintHubCatalog.baseline).toMatchObject({ fileCount: 98, markdownCount: 86 });
     expect(constraintHubCatalog.representative.rules).toHaveLength(10);

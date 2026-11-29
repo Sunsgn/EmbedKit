@@ -42,6 +42,29 @@ async function readJson(path) {
   return JSON.parse(await readFile(path, 'utf8'));
 }
 
+export async function readMigrationMap(path, seen = new Set()) {
+  const currentPath = resolve(path);
+  assert(!seen.has(currentPath), `Migration map inheritance cycle: ${currentPath}`);
+  seen.add(currentPath);
+  const current = await readJson(currentPath);
+  if (!current.extends) return current;
+  const extendsPath = safeRelativePath(current.extends);
+  const basePath = resolve(dirname(currentPath), ...extendsPath.split('/'));
+  const relativeBase = relative(dirname(currentPath), basePath);
+  assert(relativeBase && !relativeBase.startsWith('..') && !isAbsolute(relativeBase), `Migration map extends outside its directory: ${current.extends}`);
+  const base = await readMigrationMap(basePath, seen);
+  assert(base.baselineAggregateSha256 === current.baselineAggregateSha256, 'Inherited migration maps target different authoritative baselines');
+  const rules = [...(base.rules || []), ...(current.rules || [])];
+  assert(new Set(rules.map(rule => rule.id)).size === rules.length, 'Inherited migration map contains duplicate rule IDs');
+  return {
+    ...base,
+    ...current,
+    rules,
+    reviewCases: [...(base.reviewCases || []), ...(current.reviewCases || [])],
+    referenceOnly: current.referenceOnly || base.referenceOnly || [],
+  };
+}
+
 async function requireEmptyDirectory(path) {
   await mkdir(path, { recursive: true });
   assert((await readdir(path)).length === 0, `Output directory must be empty: ${path}`);
@@ -61,7 +84,7 @@ export async function buildRepresentativeCandidate({
   await requireEmptyDirectory(output);
   const [baseline, map, inventory] = await Promise.all([
     readJson(resolve(baselinePath)),
-    readJson(resolve(mapPath)),
+    readMigrationMap(resolve(mapPath)),
     inventoryDirectory(root),
   ]);
   assert(inventory.fileCount === baseline.fileCount, `Authoritative file count changed: expected ${baseline.fileCount}, got ${inventory.fileCount}`);
