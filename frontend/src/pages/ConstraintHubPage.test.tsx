@@ -31,7 +31,11 @@ describe('ConstraintHubPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '候选规则目录' }));
     fireEvent.change(screen.getByRole('textbox', { name: '搜索候选规则' }), { target: { value: '资源' } });
     expect(screen.getByText(/显示 1 \/ 10 条/)).toBeVisible();
-    expect(screen.getByText('SW-RESOURCE-001')).toBeVisible();
+    expect(screen.getAllByText('SW-RESOURCE-001')).toHaveLength(2);
+    fireEvent.change(screen.getByRole('textbox', { name: '搜索候选规则' }), { target: { value: 'PCB' } });
+    expect(screen.getByText(/显示 0 \/ 10 条/)).toBeVisible();
+    expect(screen.getByText(/完整 22 条软件、硬件、PCB、BOM 和验证候选规则通过只读 MCP 使用/)).toBeVisible();
+    expect(screen.queryByText('SW-RESOURCE-001')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '迁移与治理' }));
     expect(screen.getByRole('heading', { name: 'AI 客户端接入' })).toBeVisible();
     expect(screen.getByText(/完整候选覆盖 22 条稳定规则/)).toBeVisible();

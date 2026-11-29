@@ -13,6 +13,7 @@ describe('ChipLibPage layout', () => {
     expect(screen.getByRole('region', { name: '资料中心功能目录' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '器件与方案' })).toBeInTheDocument();
     expect(screen.getByRole('region', { name: '开发资料与知识' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /嵌入式开发约束/ })).toHaveAttribute('href', '#/constraints');
     expect(screen.queryByPlaceholderText(/搜索型号、参数或用途/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /型号查询与资料包/ }));
     expect(screen.getByPlaceholderText(/搜索型号、参数或用途/)).toBeInTheDocument();
