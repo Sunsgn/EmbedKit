@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, BookOpen, Boxes, CheckCircle, Cpu, ExternalLink, FileText, FileUp, Filter, FolderTree, History, Info, Layers, Lightbulb, Loader2, PackageSearch, ReplaceAll, Search, ShoppingCart, Tag, Trash2 } from 'lucide-react';
+import { ArrowLeft, BookOpen, Boxes, CheckCircle, Cpu, ExternalLink, FileText, FileUp, Filter, FolderTree, History, Info, Layers, Lightbulb, Loader2, PackageSearch, ReplaceAll, Search, ShieldCheck, ShoppingCart, Tag, Trash2 } from 'lucide-react';
 import { chips } from '../data/chips';
 import { components } from '../data/components';
 import KnowledgeSourcePanel from '../features/resources/KnowledgeSourcePanel';
@@ -217,6 +217,7 @@ function ResourceDirectoryHome({ onOpen }: { onOpen: (mode: ResourceMode) => voi
       items: [
         { id: 'sources' as const, title: '开源开发资料', description: '按通用基础、ESP32、RV1106、星闪、STM32、RISC-V 等平台浏览或在线搜索。', meta: '本地目录 · GitHub · Gitee · Web 搜索', icon: FolderTree, color: 'green' },
         { id: 'knowledge' as const, title: '知识与工程经验', description: '检索内置方法文档，导入本地资料，并沉淀带证据和复测步骤的工程经验。', meta: '本地处理 · 可导入 · 可追溯', icon: BookOpen, color: 'cyan' },
+        { id: 'constraints' as const, title: '嵌入式开发约束', description: '查看 AI 开发使用的软件、硬件、PCB、BOM 与验证规则，以及候选包和正式发布的信任边界。', meta: '22 条稳定规则 · 软件与硬件路由 · 只读接入', icon: ShieldCheck, color: 'yellow' },
       ],
     },
     {
@@ -227,11 +228,15 @@ function ResourceDirectoryHome({ onOpen }: { onOpen: (mode: ResourceMode) => voi
       ],
     },
   ];
-  const styles: Record<string, string> = { blue: 'border-blue-500/20 bg-blue-500/5 text-blue-400', purple: 'border-purple-500/20 bg-purple-500/5 text-purple-400', green: 'border-green-500/20 bg-green-500/5 text-green-400', cyan: 'border-cyan-500/20 bg-cyan-500/5 text-cyan-400', orange: 'border-orange-500/20 bg-orange-500/5 text-orange-400' };
+  const styles: Record<string, string> = { blue: 'border-blue-500/20 bg-blue-500/5 text-blue-400', purple: 'border-purple-500/20 bg-purple-500/5 text-purple-400', green: 'border-green-500/20 bg-green-500/5 text-green-400', cyan: 'border-cyan-500/20 bg-cyan-500/5 text-cyan-400', yellow: 'border-yellow-500/20 bg-yellow-500/5 text-yellow-400', orange: 'border-orange-500/20 bg-orange-500/5 text-orange-400' };
 
   return <section aria-label="资料中心功能目录" className="space-y-5">
     <div className="rounded-xl border border-blue-500/20 bg-blue-500/5 p-4"><h2 className="text-base font-semibold text-gray-100">先选择要完成的工作</h2><p className="mt-1 text-xs leading-5 text-gray-500">每次只进入一个工作区。型号查询、功能选型、开发资料和知识库彼此独立，需要时再通过保存记录关联。</p></div>
-    {groups.map(group => <section key={group.title} aria-label={group.title} className="rounded-xl border border-[#30363d] bg-[#161b22] p-4"><header className="mb-3"><h2 className="text-sm font-semibold text-gray-200">{group.title}</h2><p className="mt-1 text-[11px] text-gray-600">{group.description}</p></header><div className={`grid gap-3 ${group.items.length > 1 ? 'md:grid-cols-2' : ''}`}>{group.items.map(item => <button key={item.id} onClick={() => onOpen(item.id)} className="group flex items-start gap-3 rounded-xl border border-[#30363d] bg-[#0d1117] p-4 text-left hover:border-[#484f58] hover:bg-white/[0.02]"><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${styles[item.color]}`}><item.icon size={19} /></span><span className="min-w-0"><b className="text-sm text-gray-200 group-hover:text-white">{item.title}</b><span className="mt-1 block text-[11px] leading-5 text-gray-500">{item.description}</span><span className="mt-2 block text-[9px] text-gray-700">{item.meta}</span></span></button>)}</div></section>)}
+    {groups.map(group => <section key={group.title} aria-label={group.title} className="rounded-xl border border-[#30363d] bg-[#161b22] p-4"><header className="mb-3"><h2 className="text-sm font-semibold text-gray-200">{group.title}</h2><p className="mt-1 text-[11px] text-gray-600">{group.description}</p></header><div className={`grid gap-3 ${group.items.length > 1 ? 'md:grid-cols-2' : ''}`}>{group.items.map(item => {
+      const content = <><span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border ${styles[item.color]}`}><item.icon size={19} /></span><span className="min-w-0"><b className="text-sm text-gray-200 group-hover:text-white">{item.title}</b><span className="mt-1 block text-[11px] leading-5 text-gray-500">{item.description}</span><span className="mt-2 block text-[9px] text-gray-700">{item.meta}</span></span></>;
+      const className = 'group flex items-start gap-3 rounded-xl border border-[#30363d] bg-[#0d1117] p-4 text-left hover:border-[#484f58] hover:bg-white/[0.02]';
+      return item.id === 'constraints' ? <a key={item.id} href="#/constraints" className={className}>{content}</a> : <button key={item.id} onClick={() => onOpen(item.id)} className={className}>{content}</button>;
+    })}</div></section>)}
   </section>;
 }
 
