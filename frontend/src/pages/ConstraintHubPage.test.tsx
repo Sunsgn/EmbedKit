@@ -8,7 +8,8 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByRole('heading', { name: '嵌入式开发约束中心' })).toBeVisible();
     expect(screen.getByText('98 个文件')).toBeVisible();
     expect(screen.getByText('86 份 Markdown')).toBeVisible();
-    expect(screen.getByText(/尚未签名发布/)).toBeVisible();
+    expect(screen.getByText(/检查器单测 27 项、硬件 68\/0/)).toBeVisible();
+    expect(screen.getByText(/信任状态为/)).toBeVisible();
     expect(screen.getByText(/stdio MCP 完整候选已覆盖 22 条稳定规则/)).toBeVisible();
   });
 

@@ -15,6 +15,7 @@
     "test": "node --test tests/*.test.mjs",
     "mcp:serve": "node mcp/stdio-server.mjs",
     "audit:full-migration": "node migration/audit-full-migration.mjs",
+    "validate:candidate": "node release/validate-candidate.mjs",
     "verify:migration-baseline": "node migration/verify-baseline.mjs",
     "verify:id-proposals": "node migration/verify-id-proposals.mjs"
   },
