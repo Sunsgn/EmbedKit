@@ -133,7 +133,7 @@
       "severity": "required",
       "activationScope": "matched-task",
       "priority": 850,
-      "disciplines": ["verification", "hardware"],
+      "disciplines": ["power-verification"],
       "triggers": ["power consumption", "current measurement", "功耗", "电流测量", "低功耗"],
       "appliesTo": ["power-measurement", "low-power-verification"],
       "excludes": [],

@@ -3,10 +3,11 @@ import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { inventoryDirectory, normalizeText } from '../compiler/index.mjs';
+import { readMigrationMap } from './build-representative.mjs';
 
 const moduleDirectory = dirname(fileURLToPath(import.meta.url));
 const defaultBaselinePath = resolve(moduleDirectory, 'authoritative-baseline.json');
-const defaultRepresentativeMapPath = resolve(moduleDirectory, 'representative-map.json');
+const defaultFullMapPath = resolve(moduleDirectory, 'full-rule-map.json');
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
@@ -52,7 +53,7 @@ function classifyFiles(files, manifest, ownedPaths) {
 export async function auditFullMigration({
   authorityRoot,
   baselinePath = defaultBaselinePath,
-  representativeMapPath = defaultRepresentativeMapPath,
+  representativeMapPath = defaultFullMapPath,
 } = {}) {
   assert(typeof authorityRoot === 'string' && authorityRoot.trim(), 'An authoritative constraint root is required');
   const root = resolve(authorityRoot);
@@ -61,7 +62,7 @@ export async function auditFullMigration({
     readJson(resolve(baselinePath)),
     readJson(resolve(root, 'constraints_manifest.json')),
     readJson(resolve(root, 'references/rule_migration.json')),
-    readJson(resolve(representativeMapPath)),
+    readMigrationMap(resolve(representativeMapPath)),
   ]);
 
   assert(inventory.fileCount === baseline.fileCount, `Authoritative file count changed: expected ${baseline.fileCount}, got ${inventory.fileCount}`);
@@ -131,7 +132,7 @@ export async function auditFullMigration({
     },
     coverage: {
       activeRuleCount: activeRules.length,
-      representativeRuleCount: migratedIds.size,
+      mappedRuleCount: migratedIds.size,
       remainingRuleCount: remainingRules.length,
       stableAnchorCount: anchors.length,
       declaredAuthorityFileCount: ownedPaths.size,

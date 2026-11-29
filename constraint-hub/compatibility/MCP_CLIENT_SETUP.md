@@ -2,13 +2,13 @@
 
 ## 当前边界
 
-当前服务是本机只读 stdio MCP。使用 `--authoritative-root` 启动时，它只从已固定的 98 文件/86 Markdown 权威基线构建十条代表性候选规则，不修改权威目录，不读取用户工程，也不执行脚本、项目修改、硬件操作或发布审批。
+当前服务是本机只读 stdio MCP。推荐使用 `--full-candidate-root` 从已固定的98文件/86 Markdown权威基线构建全部22条已审核稳定规则；`--authoritative-root` 保留为十条代表性迁移回归模式。两种模式都不修改权威目录，不读取用户工程，也不执行脚本、项目修改、硬件操作或发布审批。
 
 每个工具响应的 `_meta.constraintHubBoundary` 都会明确返回：
 
 ```json
 {
-  "mode": "representative-preview",
+  "mode": "full-candidate-preview",
   "readOnly": true,
   "formalRelease": false
 }
@@ -41,7 +41,7 @@ transport = "stdio"
 command = "node"
 args = [
   "D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs",
-  "--authoritative-root",
+  "--full-candidate-root",
   "D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束"
 ]
 ```
@@ -60,7 +60,7 @@ args = [
       "command": "node",
       "args": [
         "D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs",
-        "--authoritative-root",
+        "--full-candidate-root",
         "D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束"
       ]
     }
@@ -81,7 +81,7 @@ args = [
       "command": "node",
       "args": [
         "D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs",
-        "--authoritative-root",
+        "--full-candidate-root",
         "D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束"
       ],
       "timeout": 30000,

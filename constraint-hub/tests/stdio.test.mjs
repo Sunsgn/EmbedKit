@@ -35,9 +35,9 @@ function createResponseReader(stream) {
   };
 }
 
-test('serves the representative candidate through a resilient read-only stdio MCP transport', { timeout: 30_000 }, async () => {
+test('serves the full candidate through a resilient read-only stdio MCP transport', { timeout: 30_000 }, async () => {
   const temporaryParent = mkdtempSync(join(tmpdir(), 'embedkit-stdio-test-'));
-  const child = spawn(process.execPath, [serverPath, '--authoritative-root', authoritativeRoot], {
+  const child = spawn(process.execPath, [serverPath, '--full-candidate-root', authoritativeRoot], {
     cwd: repositoryRoot,
     env: { ...process.env, TEMP: temporaryParent, TMP: temporaryParent },
     stdio: ['pipe', 'pipe', 'pipe'],
@@ -64,7 +64,7 @@ test('serves the representative candidate through a resilient read-only stdio MC
 
     const initialized = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'constraint-hub-test', version: '1.0.0' } });
     assert.equal(initialized.result.serverInfo.name, 'embedkit-constraint-hub');
-    assert.match(initialized.result.instructions, /representative candidate preview/i);
+    assert.match(initialized.result.instructions, /full candidate preview/i);
     send({ jsonrpc: '2.0', method: 'notifications/initialized' });
 
     const listed = await request('tools/list');
@@ -77,9 +77,9 @@ test('serves the representative candidate through a resilient read-only stdio MC
     ]);
 
     const status = await request('tools/call', { name: 'constraints_package_status', arguments: {} });
-    assert.equal(status.result.structuredContent.ruleCount, 10);
+    assert.equal(status.result.structuredContent.ruleCount, 22);
     assert.equal(status.result._meta.constraintHubTransport.mode, 'stdio');
-    assert.equal(status.result._meta.constraintHubBoundary.mode, 'representative-preview');
+    assert.equal(status.result._meta.constraintHubBoundary.mode, 'full-candidate-preview');
     assert.equal(status.result._meta.constraintHubBoundary.formalRelease, false);
     assert.equal(status.result._meta.constraintHubBoundary.authoritativeFileCount, 98);
     assert.equal(status.result._meta.constraintHubBoundary.authoritativeMarkdownCount, 86);
@@ -117,7 +117,7 @@ test('serves the representative candidate through a resilient read-only stdio MC
     child.stdin.end();
     const [exitCode] = await once(child, 'exit');
     assert.equal(exitCode, 0, stderr.join(''));
-    assert.match(stderr.join(''), /mode=representative-preview/);
+    assert.match(stderr.join(''), /mode=full-candidate-preview/);
     assert.deepEqual(readdirSync(temporaryParent), [], 'Representative preview left temporary output behind');
   } finally {
     if (child.exitCode === null) child.kill();

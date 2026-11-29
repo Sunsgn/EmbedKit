@@ -65,6 +65,14 @@ node constraint-hub/mcp/stdio-server.mjs --authoritative-root <权威约束目�
 
 该模式每次启动都会核对 98 文件、86 份 Markdown 和聚合 SHA-256，在临时目录构建十条代表性候选规则，并在退出时清理临时目录。所有工具响应都带有 `constraintHubBoundary.mode=representative-preview`、`readOnly=true` 和 `formalRelease=false`，不能视为正式约束发布或执行批准。Codex、Claude Code 和 Gemini CLI 的配置示例及推荐调用顺序见 [`compatibility/MCP_CLIENT_SETUP.md`](compatibility/MCP_CLIENT_SETUP.md)。
 
+使用全部22条已审核稳定ID的完整候选预览：
+
+```powershell
+node constraint-hub/mcp/stdio-server.mjs --full-candidate-root <权威约束目录>
+```
+
+完整候选仍为只读、未签名、未正式发布，但比十条代表性切片覆盖完整。AI客户端日常接入优先使用完整候选；代表性模式保留用于迁移回归和最小路由诊断。
+
 已完成审核并生成正式运行包后，可改用：
 
 ```powershell
