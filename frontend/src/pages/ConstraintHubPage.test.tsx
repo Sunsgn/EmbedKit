@@ -4,7 +4,7 @@ import ConstraintHubPage from './ConstraintHubPage';
 
 describe('ConstraintHubPage', () => {
   it('shows truthful baseline and incomplete integration boundaries', () => {
-    render(<ConstraintHubPage />);
+    const { container } = render(<ConstraintHubPage />);
     expect(screen.getByRole('heading', { name: '嵌入式开发约束中心' })).toBeVisible();
     expect(screen.getByText('98 个文件')).toBeVisible();
     expect(screen.getByText('86 份 Markdown')).toBeVisible();
@@ -12,10 +12,12 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/信任状态为/)).toBeVisible();
     expect(screen.getByText(/stdio MCP 完整候选已覆盖 25 条稳定规则/)).toBeVisible();
     expect(screen.getByText(/正式发布验证门禁已支持离线 Ed25519/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: '当前能力边界' })).toHaveClass('text-amber-100');
+    expect(container.innerHTML).not.toContain('yellow-');
   });
 
   it('previews software and hardware-aware routing without claiming execution', () => {
-    render(<ConstraintHubPage />);
+    const { container } = render(<ConstraintHubPage />);
     fireEvent.click(screen.getByRole('button', { name: '任务路由预览' }));
     fireEvent.change(screen.getByRole('textbox', { name: '任务内容' }), { target: { value: '实现嵌入式软件驱动并测量电池功耗' } });
     expect(screen.getByText('嵌入式软件')).toBeVisible();
@@ -24,10 +26,11 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText('SW-RESOURCE-001')).toBeVisible();
     expect(screen.getByText('TEST-POWER-001')).toBeVisible();
     expect(screen.getByText(/不等同于正式 Constraint Hub 响应/)).toBeVisible();
+    expect(container.innerHTML).not.toContain('yellow-');
   });
 
   it('searches candidate rules and exposes adopted-candidate governance', () => {
-    render(<ConstraintHubPage />);
+    const { container } = render(<ConstraintHubPage />);
     fireEvent.click(screen.getByRole('button', { name: '候选规则目录' }));
     fireEvent.change(screen.getByRole('textbox', { name: '搜索候选规则' }), { target: { value: '资源' } });
     expect(screen.getByText(/显示 1 \/ 10 条/)).toBeVisible();
@@ -49,5 +52,6 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText('HW-BASELINE-001')).toBeVisible();
     expect(screen.getAllByText('候选已采纳')).toHaveLength(3);
     expect(screen.getByText('≈ 2048')).toBeVisible();
+    expect(container.innerHTML).not.toContain('yellow-');
   });
 });
