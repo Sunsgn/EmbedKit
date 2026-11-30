@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { BookOpen, Boxes, BrainCircuit, Code2, DatabaseBackup, FlaskConical, Gauge, HardDrive, MonitorCog, Radio, ShieldCheck, Wrench } from 'lucide-react';
+import { BookOpen, Boxes, BrainCircuit, Code2, DatabaseBackup, FlaskConical, Gauge, HardDrive, MonitorCog, Radio, Wrench } from 'lucide-react';
 
 export interface NavItem {
   icon: ComponentType<{ size?: number }>;
@@ -16,7 +16,6 @@ export const navSections: Array<{ title: string; items: NavItem[] }> = [
       { icon: HardDrive, label: '工程中心', path: '/engineering', aliases: ['/devices'] },
       { icon: Code2, label: '工程分析', path: '/projects', aliases: ['/editor'] },
       { icon: Boxes, label: '资料中心', path: '/resources', aliases: ['/components', '/chips'] },
-      { icon: ShieldCheck, label: '嵌入式开发约束', path: '/constraints' },
       { icon: Radio, label: '通信调试', path: '/communication', aliases: ['/serial'] },
       { icon: Wrench, label: '嵌入式工具箱', path: '/toolbox' },
     ],
