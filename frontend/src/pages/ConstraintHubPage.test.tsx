@@ -12,7 +12,7 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/信任状态为/)).toBeVisible();
     expect(screen.getByText(/stdio MCP 完整候选已覆盖 25 条稳定规则/)).toBeVisible();
     expect(screen.getByText(/正式发布验证门禁已支持离线 Ed25519/)).toBeVisible();
-    expect(screen.getByRole('heading', { name: '当前能力边界' })).toHaveClass('text-amber-100');
+    expect(screen.getByRole('heading', { name: '当前能力边界' })).toHaveClass('text-black');
     expect(container.innerHTML).not.toContain('yellow-');
   });
 
