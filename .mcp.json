@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "embedkit_constraints": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["constraint-hub/mcp/project-server.mjs"]
+    }
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "embedkit_constraints": {
+      "command": "node",
+      "args": ["constraint-hub/mcp/project-server.mjs"],
+      "timeout": 30000,
+      "trust": false
+    }
+  }
+}

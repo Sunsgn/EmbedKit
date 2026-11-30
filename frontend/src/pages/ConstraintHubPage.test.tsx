@@ -37,8 +37,14 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/完整 25 条软件、硬件、PCB、BOM 和验证候选规则通过只读 MCP 使用/)).toBeVisible();
     expect(screen.queryByText('SW-RESOURCE-001')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '迁移与治理' }));
-    expect(screen.getByRole('heading', { name: 'AI 客户端接入' })).toBeVisible();
-    expect(screen.getByText(/完整候选覆盖 25 条稳定规则/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'AI 工具开箱即用' })).toBeVisible();
+    expect(screen.getByText(/仓库已内置项目级 MCP 配置/)).toBeVisible();
+    expect(screen.getByText('.codex/config.toml')).toBeVisible();
+    expect(screen.getByText('.mcp.json')).toBeVisible();
+    expect(screen.getByText('.gemini/settings.json')).toBeVisible();
+    expect(screen.getByText(/请先调用 embedkit_constraints 获取本任务的软件和硬件约束/)).toBeVisible();
+    expect(screen.getAllByText('项目配置已内置，无需编辑')).toHaveLength(3);
+    expect(screen.getByText(/五项只读 MCP 工具提供 25 条稳定候选规则/)).toBeVisible();
     expect(screen.getByText(/formalRelease=false/)).toBeVisible();
     expect(screen.getByText('HW-BASELINE-001')).toBeVisible();
     expect(screen.getAllByText('候选已采纳')).toHaveLength(3);

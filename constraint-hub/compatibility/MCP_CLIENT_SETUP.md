@@ -16,41 +16,95 @@
 
 因此，候选预览适合验证 AI 接入、路由和 Token 预算，不能替代完整约束包、人工审核、软件/硬件验证或正式授权。不要为这些工具启用无人值守自动批准。
 
-## 路径
+## 最简单的使用方式（推荐）
 
-下列示例假设仓库位于 `D:/python/EmbedKit`。Windows 配置文件中建议使用正斜杠，避免反斜杠转义问题。服务脚本为：
+仓库已经内置三个项目级配置。正常使用时不要编辑这些文件，也不要把配置复制到用户全局目录：
+
+| AI工具 | 自动发现文件 | 用户需要做什么 |
+|---|---|---|
+| Codex | `.codex/config.toml` | 在 EmbedKit 根目录打开 Codex，首次提示时确认本项目的只读 MCP |
+| Claude Code | `.mcp.json` | 在 EmbedKit 根目录打开 Claude Code，首次提示时批准 `embedkit_constraints` |
+| Gemini CLI | `.gemini/settings.json` | 在 EmbedKit 根目录启动 Gemini CLI，首次提示时确认本地 MCP |
+
+无需复制配置、无需填写安装路径、无需启动后台服务。项目配置统一调用：
 
 ```text
-D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs
+node constraint-hub/mcp/project-server.mjs
 ```
 
-权威约束目录为：
+启动器会根据自身位置找到仓库内的权威约束包。AI会按任务自动调用；使用者只需正常描述任务，例如：
 
 ```text
-D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束
+请先使用 embedkit_constraints 获取本任务适用约束，再实施 UART DMA 驱动修改。
 ```
+
+首次安全确认不能省略，这是各AI工具防止仓库静默执行本地命令的安全边界。确认的是固定的只读 Constraint Hub，不是项目修改或硬件操作授权。
+
+### 各工具怎么打开
+
+先在终端进入 EmbedKit 根目录，然后启动自己已经登录的 AI 工具：
+
+```powershell
+# 三选一，不需要同时运行
+codex
+claude
+gemini
+```
+
+客户端首次显示 `embedkit_constraints` 时批准一次。之后像平常一样提需求即可，不需要先运行 MCP 命令，也不需要记住五个工具名。建议把约束要求直接写进任务：
+
+```text
+请先调用 embedkit_constraints 获取适用于本任务的软件和硬件约束，列出关键门禁与未知项，再给出方案；方案审核通过后再修改。
+```
+
+AI 会自行完成“检查包状态 → 匹配本任务规则 → 按需取详情 → 结束会话”。只有排查接入问题时，才需要查看下文的工具调用顺序。
+
+### 怎么确认已经可用
+
+直接向 AI 输入：
+
+```text
+只查询 embedkit_constraints 状态，告诉我 ruleCount 和 formalRelease，不要修改文件。
+```
+
+当前候选包的预期结果是 `ruleCount=25`、`formalRelease=false`。Codex 已完成真实调用验证；Claude Code 已验证项目配置可自动发现，实际调用仍要求客户端已登录并完成首次批准；Gemini CLI 配置已通过自动测试，但本机未安装 Gemini CLI，因此不把它标记为实机调用通过。
+
+## 使用前提与快速检查
+
+只要求本机已有 Node.js 20 或更高版本。在 EmbedKit 根目录执行以下命令可检查启动器；看到 `ready` 后按 `Ctrl+C` 退出：
+
+```powershell
+node constraint-hub/mcp/project-server.mjs
+```
+
+如果AI工具未显示 `embedkit_constraints`，依次确认 Node.js 版本、启动目录和首次批准状态，然后重启该AI工具。Claude Code 可运行 `claude mcp list` 查看自动发现状态。旧版本客户端不支持项目级自动发现时，才使用下面的手工配置。
+
+## 手工配置（仅用于旧客户端）
+
+下列示例使用项目相对路径。若旧客户端不支持相对路径，只把启动器展开为实际绝对路径，例如：
+
+```text
+D:/python/EmbedKit/constraint-hub/mcp/project-server.mjs
+```
+
+不再单独配置权威约束目录；启动器会自行解析。
 
 ## Codex
 
-在需要使用该服务的项目级 `.codex/config.toml` 或用户配置中加入：
+仓库已内置该文件。旧版或自定义安装只需保证内容如下：
 
 ```toml
 [mcp_servers.embedkit_constraints]
 enabled = true
-transport = "stdio"
 command = "node"
-args = [
-  "D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs",
-  "--full-candidate-root",
-  "D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束"
-]
+args = ["constraint-hub/mcp/project-server.mjs"]
 ```
 
-本格式已由本机 `codex-cli 0.172.0` 的一次性配置探针验证。不同版本若拒绝 `transport` 字段，可按该版本的 MCP 配置说明省略该字段；`command` 和 `args` 保持不变。不要使用 `--ignore-user-config`，否则可能绕过已有网关登录。
+本格式已由本机 `codex-cli 0.172.0` 验证。不要使用 `--ignore-user-config`，否则可能绕过已有网关登录。
 
 ## Claude Code
 
-可在项目根目录 `.mcp.json` 中加入：
+仓库已内置项目根目录 `.mcp.json`：
 
 ```json
 {
@@ -58,11 +112,7 @@ args = [
     "embedkit_constraints": {
       "type": "stdio",
       "command": "node",
-      "args": [
-        "D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs",
-        "--full-candidate-root",
-        "D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束"
-      ]
+      "args": ["constraint-hub/mcp/project-server.mjs"]
     }
   }
 }
@@ -72,18 +122,14 @@ args = [
 
 ## Gemini CLI
 
-可在项目级 `.gemini/settings.json` 的 `mcpServers` 中加入：
+仓库已内置项目级 `.gemini/settings.json`：
 
 ```json
 {
   "mcpServers": {
     "embedkit_constraints": {
       "command": "node",
-      "args": [
-        "D:/python/EmbedKit/constraint-hub/mcp/stdio-server.mjs",
-        "--full-candidate-root",
-        "D:/python/EmbedKit/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束"
-      ],
+      "args": ["constraint-hub/mcp/project-server.mjs"],
       "timeout": 30000,
       "trust": false
     }
@@ -91,7 +137,7 @@ args = [
 }
 ```
 
-## 推荐调用顺序
+## 内部调用顺序（AI 工具或接入开发者参考）
 
 首次接入：
 
@@ -105,7 +151,7 @@ args = [
 
 ## 停用与卸载
 
-停止当前 AI 会话或禁用/删除对应的 `embedkit_constraints` 客户端配置即可。服务没有常驻进程、数据库或写入状态；stdin 关闭后会清理本次候选预览临时目录。
+停止当前 AI 会话即可；服务随客户端关闭，没有常驻进程、数据库或写入状态，stdin 关闭后会清理本次候选预览临时目录。若要在某个客户端停用，禁用项目中的 `embedkit_constraints` 即可，不需要卸载 Constraint Hub。
 
 ## 切换到正式签名发布包
 

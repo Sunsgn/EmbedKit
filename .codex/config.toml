@@ -1,0 +1,4 @@
+[mcp_servers.embedkit_constraints]
+enabled = true
+command = "node"
+args = ["constraint-hub/mcp/project-server.mjs"]
