@@ -12,6 +12,7 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/信任状态为/)).toBeVisible();
     expect(screen.getByText(/stdio MCP 完整候选已覆盖 25 条稳定规则/)).toBeVisible();
     expect(screen.getByText(/正式发布验证门禁已支持离线 Ed25519/)).toBeVisible();
+    expect(screen.getByRole('heading', { name: '已取证的权威包状态' })).toHaveClass('text-black');
     expect(screen.getByRole('heading', { name: '当前能力边界' })).toHaveClass('text-black');
     expect(container.innerHTML).not.toContain('yellow-');
   });
@@ -47,10 +48,12 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText('.gemini/settings.json')).toBeVisible();
     expect(screen.getByText(/请先调用 embedkit_constraints 获取本任务的软件和硬件约束/)).toBeVisible();
     expect(screen.getAllByText('项目配置已内置，无需编辑')).toHaveLength(3);
+    screen.getAllByText('项目配置已内置，无需编辑').forEach(item => expect(item).toHaveClass('text-black'));
     expect(screen.getByText(/五项只读 MCP 工具提供 25 条稳定候选规则/)).toBeVisible();
     expect(screen.getByText(/formalRelease=false/)).toBeVisible();
     expect(screen.getByText('HW-BASELINE-001')).toBeVisible();
     expect(screen.getAllByText('候选已采纳')).toHaveLength(3);
+    screen.getAllByText('候选已采纳').forEach(item => expect(item).toHaveClass('text-black'));
     expect(screen.getByText('≈ 2048')).toBeVisible();
     expect(container.innerHTML).not.toContain('yellow-');
   });
