@@ -151,6 +151,22 @@ html[data-color-mode='light'] .dashboard-hero {
 [class~="text-gray-700"] { color: var(--theme-text-700) !important; }
 html[data-color-mode='light'] [class~="hover:text-white"]:hover { color: var(--theme-text-100) !important; }
 html[data-color-mode='light'] [class~="text-white"] { color: var(--theme-text-100) !important; }
+
+/* 黄色/琥珀色继续用于背景、边框和图标；承载文字的元素统一使用黑色。 */
+:where(:not(svg))[class*="text-yellow-"],
+:where(:not(svg))[class*="text-amber-"] {
+  color: #000 !important;
+}
+
+/* 父容器承载提示文字时，未单独着色的直接图标仍保留黄色状态语义。 */
+:where(:not(svg))[class*="text-yellow-"] > svg:not([class*="text-"]) {
+  color: #facc15 !important;
+}
+
+:where(:not(svg))[class*="text-amber-"] > svg:not([class*="text-"]) {
+  color: #fbbf24 !important;
+}
+
 html[data-color-mode='light'] [class~="bg-blue-600"][class~="text-white"],
 html[data-color-mode='light'] [class~="bg-blue-500"][class~="text-white"],
 html[data-color-mode='light'] [class~="bg-red-600"][class~="text-white"],
