@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "baselineAggregateSha256": "ffcba5c53c1cebd82f5b3424237bd7305b864a6042d424672623f9298e0c59d7",
+  "baselineAggregateSha256": "ff08a1ed2043f5c6277329b766906f7f6c2ba3b4c2e600bce58a38f47a3cd6b5",
   "rules": [
     {
       "id": "PLAN-GATE-001",
@@ -280,8 +280,8 @@
     }
   ],
   "referenceOnly": [
-    { "path": "disciplines/电子硬件工程总规范.md", "reason": "本轮未识别到经审核的稳定规则锚点" },
-    { "path": "disciplines/PCB设计与审核规范.md", "reason": "本轮未识别到经审核的稳定规则锚点" },
-    { "path": "disciplines/BOM与器件库配置管理规范.md", "reason": "本轮未识别到经审核的稳定规则锚点" }
+    { "path": "disciplines/电子硬件工程总规范.md", "reason": "HW-BASELINE-001 已进入完整候选；十条网页代表性切片保持不变" },
+    { "path": "disciplines/PCB设计与审核规范.md", "reason": "PCB-STATE-001 已进入完整候选；十条网页代表性切片保持不变" },
+    { "path": "disciplines/BOM与器件库配置管理规范.md", "reason": "BOM-STATE-001 已进入完整候选；十条网页代表性切片保持不变" }
   ]
 }

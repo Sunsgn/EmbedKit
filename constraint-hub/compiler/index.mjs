@@ -496,7 +496,10 @@ export async function inventoryDirectory(rootDir, { exclude = [] } = {}) {
   for (const file of listed) {
     if (excluded.has(file.relative)) continue;
     const raw = await readFile(file.absolute);
-    files.push({ path: file.relative, byteLength: raw.length, sha256: sha256(raw) });
+    const hashInput = /\.(?:json|md|ps1|py)$/i.test(file.relative)
+      ? Buffer.from(normalizeText(raw.toString('utf8')), 'utf8')
+      : raw;
+    files.push({ path: file.relative, byteLength: hashInput.length, sha256: sha256(hashInput) });
   }
   files.sort((a, b) => compareText(a.path, b.path));
   return {

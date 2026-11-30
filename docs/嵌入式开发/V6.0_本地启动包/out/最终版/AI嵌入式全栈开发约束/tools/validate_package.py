@@ -40,12 +40,11 @@ class Step:
     errors: list[str] = field(default_factory=list)
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest().upper()
+def integrity_bytes(path: Path) -> bytes:
+    raw = path.read_bytes()
+    if path.suffix.lower() in TEXT_SUFFIXES:
+        return raw.decode("utf-8").replace("\r\n", "\n").replace("\r", "\n").encode("utf-8")
+    return raw
 
 
 def package_files(root: Path) -> list[Path]:
@@ -62,14 +61,14 @@ def package_files(root: Path) -> list[Path]:
 
 def build_integrity(root: Path) -> dict[str, Any]:
     manifest = json.loads((root / "constraints_manifest.json").read_text(encoding="utf-8"))
-    entries = [
-        {
+    entries = []
+    for path in package_files(root):
+        content = integrity_bytes(path)
+        entries.append({
             "path": path.relative_to(root).as_posix(),
-            "size": path.stat().st_size,
-            "sha256": sha256(path),
-        }
-        for path in package_files(root)
-    ]
+            "size": len(content),
+            "sha256": hashlib.sha256(content).hexdigest().upper(),
+        })
     return {
         "schema_version": 1,
         "package_version": manifest["package_version"],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { constraintHubCatalog, constraintSignalMatches, estimatedTokens, previewConstraintRoute } from './constraintHubCatalog';
+import { constraintHubCatalog, constraintSignalMatches, estimatedTokens, fullCandidateRuleCount, previewConstraintRoute } from './constraintHubCatalog';
 
 describe('constraint hub browser catalog', () => {
   it('uses the authoritative internal manifests without inventing release status', () => {
@@ -7,7 +7,8 @@ describe('constraint hub browser catalog', () => {
     expect(constraintHubCatalog.manifest.trustStatus).toBe('untrusted-local');
     expect(constraintHubCatalog.baseline).toMatchObject({ fileCount: 98, markdownCount: 86 });
     expect(constraintHubCatalog.representative.rules).toHaveLength(10);
-    expect(constraintHubCatalog.proposals.status).toBe('proposal-only');
+    expect(constraintHubCatalog.proposals.status).toBe('adopted-candidate');
+    expect(fullCandidateRuleCount).toBe(25);
   });
 
   it('keeps word matching bounded and supports Chinese phrases', () => {

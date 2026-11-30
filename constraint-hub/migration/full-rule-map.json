@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "extends": "representative-map.json",
-  "baselineAggregateSha256": "ffcba5c53c1cebd82f5b3424237bd7305b864a6042d424672623f9298e0c59d7",
+  "baselineAggregateSha256": "ff08a1ed2043f5c6277329b766906f7f6c2ba3b4c2e600bce58a38f47a3cd6b5",
   "rules": [
     {
       "id": "SW-CONFIG-001",
@@ -302,6 +302,81 @@
       "verification": ["内部交付最低E1", "正式发布按M4/H4取得E3、批准和制品追溯"],
       "requires": ["EVID-LEVEL-001", "EVID-PASS-003"],
       "evidenceLevel": "documented"
+    },
+    {
+      "id": "HW-BASELINE-001",
+      "introducedIn": "0.5.0-alpha.1",
+      "sourcePath": "disciplines/电子硬件工程总规范.md",
+      "sourceSha256": "6578513a27ae886aaab99ece7b664810c8954e38ac5b9d7fbb992a3a63748383",
+      "anchor": "HW-BASELINE-001",
+      "heading": "1. HW-BASELINE-001 输入与版本基线",
+      "quoteSha256": "ac745a03a5b913da65ea2bf51f92ed2ec36abb8627094eb8fdecc2a02bc4757d",
+      "type": "mandatory",
+      "severity": "required",
+      "activationScope": "matched-task",
+      "priority": 845,
+      "disciplines": ["hardware"],
+      "triggers": ["hardware baseline", "board version", "electrical constraint", "gpio electrical", "adc input", "pwm output", "硬件基线", "板卡版本", "电气条件", "硬件输入", "原理图"],
+      "appliesTo": ["hardware-design", "schematic-review", "board-bring-up", "hardware-software-interface"],
+      "excludes": ["software-only-without-hardware-interface"],
+      "platformScope": ["platform-independent", "unknown"],
+      "requirement": "硬件任务必须确认产品与板卡版本、输入来源和原生设计身份；额定、阈值、间距及余量必须记录单位、来源、计算和验证方法，关键事实为 UNKNOWN/CONFLICT 时不得放行依赖结论。",
+      "preservedConditions": ["任务涉及硬件、电气条件、原理图、板级调试或软硬件接口"],
+      "preservedExceptions": ["PDF、图片和Gerber只能用于标明覆盖盲区的受限审核，不能冒充可编辑设计源"],
+      "verificationSummary": ["核对板卡版本、需求、接口、环境、原生设计、库、BOM和数据手册修订，并保留计算及未知项"],
+      "verification": ["关键输入具有版本或哈希、来源页码和适用范围", "UNKNOWN/CONFLICT 项阻断相关设计放行并进入待解决清单"],
+      "requires": ["PLAN-GATE-001", "AUTH-SCOPE-001"],
+      "evidenceLevel": "documented"
+    },
+    {
+      "id": "PCB-STATE-001",
+      "introducedIn": "0.5.0-alpha.1",
+      "sourcePath": "disciplines/PCB设计与审核规范.md",
+      "sourceSha256": "34f720c87c07f047b98de09c1e5cf5df7b31c896f5b2eda2e55f786c0f422911",
+      "anchor": "PCB-STATE-001",
+      "heading": "1. PCB-STATE-001 能力与结果等级",
+      "quoteSha256": "b38d6cb2b448503b704d8346ee8205104b006ba42cd3f5aa7bcdbc829844d1c3",
+      "type": "mandatory",
+      "severity": "required",
+      "activationScope": "matched-task",
+      "priority": 843,
+      "disciplines": ["pcb"],
+      "triggers": ["pcb", "pcb layout", "board routing", "drc", "gerber", "PCB", "电路板", "布局", "布线", "制造文件"],
+      "appliesTo": ["pcb-planning", "pcb-layout", "pcb-routing", "drc-review", "fabrication-output"],
+      "excludes": ["schematic-only-without-pcb-scope"],
+      "platformScope": ["platform-independent", "unknown"],
+      "requirement": "PCB结果必须按 PLAN_ONLY、EDITABLE_LAYOUT、ROUTED、DRC_VERIFIED、FAB_FILES_CHECKED 或 PHYSICALLY_TESTED 声明，并以对应EDA源、DRC、制造回读或实测证据限定；较低证据不得冒充较高等级。",
+      "preservedConditions": ["任务涉及PCB规则、布局、布线、DRC、制造输出或实物验证"],
+      "preservedExceptions": ["没有EDA源文件、网表、板框、层叠、制造能力、网络类别和约束来源时不得进入ROUTED或更高等级"],
+      "verificationSummary": ["按当前设计身份核对可编辑源、网络范围、适用DRC、制造输出独立回读和实物测试证据"],
+      "verification": ["状态绑定具体PCB版本或哈希及原始证据", "失败或证据缺失时保持已有较低等级并明确恢复步骤"],
+      "requires": ["HW-BASELINE-001", "EVID-LEVEL-001"],
+      "evidenceLevel": "documented"
+    },
+    {
+      "id": "BOM-STATE-001",
+      "introducedIn": "0.5.0-alpha.1",
+      "sourcePath": "disciplines/BOM与器件库配置管理规范.md",
+      "sourceSha256": "c29554ab5ac39a56f8bb6b54f407bace9083c3ae6c991484de9127044239d6ca",
+      "anchor": "BOM-STATE-001",
+      "heading": "3. BOM-STATE-001 BOM发布状态",
+      "quoteSha256": "12cf504baab01bdbd4cefdf9935c95109d933818e533a3d20ef92cd8a60afe41",
+      "type": "mandatory",
+      "severity": "required",
+      "activationScope": "matched-task",
+      "priority": 842,
+      "disciplines": ["bom"],
+      "triggers": ["bom", "bill of materials", "component substitution", "procurement release", "production release", "BOM", "物料", "替代料", "采购发布", "生产发布"],
+      "appliesTo": ["ebom", "mbom", "component-library", "approved-vendor-list", "hardware-release"],
+      "excludes": ["software-dependency-list"],
+      "platformScope": ["platform-independent", "unknown"],
+      "requirement": "BOM状态必须按 DRAFT、ENGINEERING_REVIEWED、PROCUREMENT_READY、PRODUCTION_RELEASED 或 OBSOLETE 声明并绑定具体设计身份、变体、证据和批准主体；AI或结构校验不能单独批准采购或生产发布。",
+      "preservedConditions": ["任务涉及EBOM、MBOM、器件库、装配变体、替代料、采购或生产发布"],
+      "preservedExceptions": ["文件存在、表格结构正确或EDA导出成功不代表任何发布状态已获批准"],
+      "verificationSummary": ["核对工程、电气、采购、制造与测试门禁，以及EBOM/MBOM/坐标/装配图/固件配置的版本对账"],
+      "verification": ["状态绑定文件版本或哈希、产品变体、时间和批准主体", "未决冲突、未批准替代料或数量歧义阻断相应状态升级"],
+      "requires": ["HW-BASELINE-001", "EVID-LEVEL-001"],
+      "evidenceLevel": "documented"
     }
   ],
   "reviewCases": [
@@ -328,6 +403,30 @@
       "request": { "task": "打包桌面工具并在客户环境验证安装包、低权限启动和离线错误", "requestedDisciplines": ["verification"], "platform": "unknown" },
       "expectedIncludes": ["TEST-DESKTOP-001", "EVID-LEVEL-001", "EVID-PASS-003"],
       "expectedExcludes": ["SW-OTA-001", "SW-POWER-001", "TEST-POWER-001"]
+    },
+    {
+      "id": "software-only-excludes-hardware-rules",
+      "request": { "task": "Implement byte stream parser retry handling", "requestedDisciplines": ["software"], "platform": "bare-metal" },
+      "expectedIncludes": ["PLAN-GATE-001", "AUTH-SCOPE-001", "SW-RESOURCE-001", "SW-STREAM-001"],
+      "expectedExcludes": ["HW-BASELINE-001", "PCB-STATE-001", "BOM-STATE-001"]
+    },
+    {
+      "id": "gpio-hardware-software-route",
+      "request": { "task": "Implement GPIO output driver and verify board electrical levels", "requestedDisciplines": ["software"], "platform": "bare-metal" },
+      "expectedIncludes": ["SW-RESOURCE-001", "HW-BASELINE-001", "PLAN-GATE-001", "AUTH-SCOPE-001"],
+      "expectedExcludes": ["PCB-STATE-001", "BOM-STATE-001"]
+    },
+    {
+      "id": "pcb-state-route",
+      "request": { "task": "Review PCB layout routing, DRC and fabrication outputs", "requestedDisciplines": ["pcb"], "platform": "unknown" },
+      "expectedIncludes": ["PCB-STATE-001", "HW-BASELINE-001", "EVID-LEVEL-001"],
+      "expectedExcludes": ["BOM-STATE-001"]
+    },
+    {
+      "id": "bom-state-route",
+      "request": { "task": "Review BOM component substitutions and production release status", "requestedDisciplines": ["bom"], "platform": "unknown" },
+      "expectedIncludes": ["BOM-STATE-001", "HW-BASELINE-001", "EVID-LEVEL-001"],
+      "expectedExcludes": ["PCB-STATE-001"]
     }
   ]
 }

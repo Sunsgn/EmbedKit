@@ -28,18 +28,18 @@
     },
     {
       "path": "constraints_manifest.json",
-      "size": 3949,
-      "sha256": "091C71D9DA5208A1F524A47F52B1AF24F1C98D49788D1A005D0495B40DAA1B4F"
+      "size": 3960,
+      "sha256": "BF4596717EBB67C1731381528DBD41F8EB1135E4969139E3AFDCFF3E450F58ED"
     },
     {
       "path": "disciplines/BOM与器件库配置管理规范.md",
-      "size": 8466,
-      "sha256": "472019179D3850519B9326A1F1E27A94F461B17212DD3E339D786C4C6982EC4B"
+      "size": 8507,
+      "sha256": "C29554AB5AC39A56F8BB6B54F407BACE9083C3AE6C991484DE9127044239D6CA"
     },
     {
       "path": "disciplines/PCB设计与审核规范.md",
-      "size": 13873,
-      "sha256": "C102CCA08106467311DEB62A95B1A75B63617BD4BA8BA4CCA3BBB241ABF96239"
+      "size": 13914,
+      "sha256": "34F720C87C07F047B98DE09C1E5CF5DF7B31C896F5B2EDA2E55F786C0F422911"
     },
     {
       "path": "disciplines/供应链与现场维护规范.md",
@@ -78,8 +78,8 @@
     },
     {
       "path": "disciplines/电子硬件工程总规范.md",
-      "size": 14353,
-      "sha256": "C1E4ADD5686A63F296FC4625F0B52AC39AF3AA0ED3ABA1E1AE3777A4B3F8C128"
+      "size": 14398,
+      "sha256": "6578513A27AE886AAAB99ECE7B664810C8954E38AC5B9D7FBB992A3A63748383"
     },
     {
       "path": "disciplines/真实测试与交付规范.md",
@@ -208,8 +208,8 @@
     },
     {
       "path": "references/rule_migration.json",
-      "size": 13081,
-      "sha256": "5D06D516C116549D263C71922AC481EF3412E796463E6881D91A2FC23FD63767"
+      "size": 13587,
+      "sha256": "A0475901403736517AD4891625FD5BE319CBE5868023267016058E3C8C8CD045"
     },
     {
       "path": "references/现有项目目录映射规则.md",
@@ -388,8 +388,8 @@
     },
     {
       "path": "tools/tests/test_validate_package.py",
-      "size": 5447,
-      "sha256": "740223B7F681CDE86723049717E7F6D5F45A86DA31E171AE184F30994D39D6CF"
+      "size": 5942,
+      "sha256": "95A5D8598C6514238DF6E118F117544D747E19D88AAE4F7304DDBDC7F56EAA6F"
     },
     {
       "path": "tools/validate_hardware_constraints.ps1",
@@ -403,8 +403,8 @@
     },
     {
       "path": "tools/validate_package.py",
-      "size": 14148,
-      "sha256": "A76565B295E91E9780B75991A9BF449E8489454A88E7AB35EE43DB116E108AB1"
+      "size": 14209,
+      "sha256": "D14228A512AE9BF3E535F2A611FCF77A1988494947141F024CA3A63595FD1211"
     },
     {
       "path": "workflows/EDA工具能力探测工作流.md",

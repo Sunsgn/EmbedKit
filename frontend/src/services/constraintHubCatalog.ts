@@ -2,6 +2,7 @@ import manifestJson from '../../../constraint-hub/manifest.json';
 import baselineJson from '../../../constraint-hub/migration/authoritative-baseline.json';
 import proposalsJson from '../../../constraint-hub/migration/hardware-id-proposals.json';
 import representativeJson from '../../../constraint-hub/migration/representative-map.json';
+import fullRuleMapJson from '../../../constraint-hub/migration/full-rule-map.json';
 import routingJson from '../../../constraint-hub/routing/routing-profile.json';
 
 export interface ConstraintRuleSummary {
@@ -32,6 +33,7 @@ const routing = routingJson as unknown as { disciplines: string[]; signals: Reco
 const proposals = proposalsJson as typeof proposalsJson;
 
 export const constraintHubCatalog = Object.freeze({ manifest, baseline, representative, routing, proposals });
+export const fullCandidateRuleCount = representative.rules.length + fullRuleMapJson.rules.length;
 
 export const constraintDisciplineLabels: Record<string, string> = {
   core: '通用与授权', software: '嵌入式软件', hardware: '电子硬件', pcb: 'PCB', bom: 'BOM', manufacturing: '生产制造', verification: '验证交付',

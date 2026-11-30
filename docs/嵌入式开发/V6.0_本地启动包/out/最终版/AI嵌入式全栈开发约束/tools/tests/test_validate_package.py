@@ -50,6 +50,16 @@ class PackageValidatorTests(unittest.TestCase):
             self.assertEqual("PASS", result.status)
             self.assertEqual([], result.errors)
 
+    def test_integrity_normalizes_text_line_endings(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_minimal_package(root)
+            before = VALIDATOR.build_integrity(root)
+            (root / "payload.md").write_bytes(b"# Payload\r\n")
+            after = VALIDATOR.build_integrity(root)
+            self.assertEqual(before, after)
+            self.assertEqual("PASS", VALIDATOR.verify_integrity(root).status)
+
     def test_integrity_detects_unexpected_file(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

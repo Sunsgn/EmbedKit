@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cp, mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -169,6 +169,23 @@ test('creates a stable read-only directory inventory', async () => {
   assert.equal(first.aggregateSha256, second.aggregateSha256);
   assert.equal(first.files.length, 8);
   assert.ok(first.files.every(file => /^[a-f0-9]{64}$/.test(file.sha256)));
+});
+
+test('normalizes text line endings in directory inventory hashes', async () => {
+  const temporary = await mkdtemp(join(tmpdir(), 'embedkit-inventory-eol-'));
+  const lfRoot = join(temporary, 'lf');
+  const crlfRoot = join(temporary, 'crlf');
+  try {
+    await Promise.all([mkdir(lfRoot), mkdir(crlfRoot)]);
+    await Promise.all([
+      writeFile(join(lfRoot, 'rule.md'), '# Rule\n\nText\n', 'utf8'),
+      writeFile(join(crlfRoot, 'rule.md'), '# Rule\r\n\r\nText\r\n', 'utf8'),
+    ]);
+    const [lf, crlf] = await Promise.all([inventoryDirectory(lfRoot), inventoryDirectory(crlfRoot)]);
+    assert.deepEqual(crlf, lf);
+  } finally {
+    await rm(temporary, { recursive: true, force: true });
+  }
 });
 
 test('all published JSON schemas parse and declare draft 2020-12', async () => {

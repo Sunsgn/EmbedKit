@@ -2,7 +2,7 @@
 
 ## 当前边界
 
-当前服务是本机只读 stdio MCP。推荐使用 `--full-candidate-root` 从已固定的98文件/86 Markdown权威基线构建全部22条已审核稳定规则；`--authoritative-root` 保留为十条代表性迁移回归模式。两种模式都不修改权威目录，不读取用户工程，也不执行脚本、项目修改、硬件操作或发布审批。
+当前服务是本机只读 stdio MCP。推荐使用 `--full-candidate-root` 从已固定的98文件/86 Markdown权威基线构建全部25条已审核稳定规则；`--authoritative-root` 保留为十条代表性迁移回归模式。两种模式都不修改权威目录，不读取用户工程，也不执行脚本、项目修改、硬件操作或发布审批。
 
 每个工具响应的 `_meta.constraintHubBoundary` 都会明确返回：
 

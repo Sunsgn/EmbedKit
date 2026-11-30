@@ -85,8 +85,8 @@ export async function validateReleaseCandidate({ authorityRoot, candidateRoot, o
     loadConstraintRuntimeBundle(inside(candidate, 'runtime')),
   ]);
   assert(inventory.aggregateSha256 === migrationReport.baseline.aggregateSha256, 'Candidate is not bound to the current authoritative package');
-  assert(migrationReport.candidate.ruleCount === 22, `Full candidate must contain 22 rules, got ${migrationReport.candidate.ruleCount}`);
-  assert(runtime.knowledgeIndex.rules.length === 22 && runtime.knowledgeIndex.rules.every(rule => rule.status === 'candidate'), 'Release validation requires a candidate-only 22-rule runtime');
+  assert(migrationReport.candidate.ruleCount === 25, `Full candidate must contain 25 rules, got ${migrationReport.candidate.ruleCount}`);
+  assert(runtime.knowledgeIndex.rules.length === 25 && runtime.knowledgeIndex.rules.every(rule => rule.status === 'candidate'), 'Release validation requires a candidate-only 25-rule runtime');
   assert(runtime.manifest.sourcePackageSha256 === migrationReport.candidate.sourcePackageSha256, 'Candidate report and source package hashes differ');
   assert(runtime.manifest.runtimeBundleSha256 === migrationReport.candidate.runtimeBundleSha256, 'Candidate report and runtime bundle hashes differ');
   await assertNoPythonCache(authority);

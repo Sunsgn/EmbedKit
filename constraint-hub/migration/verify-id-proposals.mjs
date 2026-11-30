@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { inventoryDirectory, normalizeRelativePath, normalizeText, sha256 } from '../compiler/index.mjs';
+import { extractAnchoredSection, inventoryDirectory, normalizeRelativePath, normalizeText, sha256 } from '../compiler/index.mjs';
 
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 const defaults = {
@@ -45,7 +45,7 @@ export async function verifyIdProposals({ authorityRoot, baselinePath = defaults
     readFile(resolve(registryPath), 'utf8').then(JSON.parse),
     inventoryDirectory(root),
   ]);
-  assert(registry.schemaVersion === 1 && registry.status === 'proposal-only', 'ID proposal registry contract is invalid');
+  assert(registry.schemaVersion === 1 && ['proposal-only', 'adopted-candidate'].includes(registry.status), 'ID proposal registry contract is invalid');
   assert(inventory.fileCount === baseline.fileCount && inventory.markdownCount === baseline.markdownCount, 'Authoritative package counts changed');
   assert(inventory.aggregateSha256 === baseline.aggregateSha256 && registry.baselineAggregateSha256 === baseline.aggregateSha256, 'ID proposals are not bound to the current authoritative baseline');
   assert(Array.isArray(registry.proposals) && registry.proposals.length > 0, 'ID proposal registry is empty');
@@ -65,16 +65,23 @@ export async function verifyIdProposals({ authorityRoot, baselinePath = defaults
     const inventoryFile = inventoryByPath.get(source.normalized);
     assert(inventoryFile?.sha256 === proposal.sourceSha256, `${proposal.proposedId}: source digest changed`);
     const content = normalizeText(await readFile(source.target, 'utf8'));
-    assert(!content.includes(`<a id="${proposal.proposedId}"></a>`), `${proposal.proposedId}: source is already anchored; proposal registry must be advanced explicitly`);
-    const section = extractHeadingSection(content, proposal);
-    assert(sha256(section) === proposal.sectionSha256, `${proposal.proposedId}: reviewed section digest changed`);
+    const anchored = content.includes(`<a id="${proposal.proposedId}"></a>`);
+    if (registry.status === 'proposal-only') assert(!anchored, `${proposal.proposedId}: source is already anchored; proposal registry must be advanced explicitly`);
+    else assert(anchored, `${proposal.proposedId}: adopted candidate requires an authoritative stable anchor`);
+    const section = registry.status === 'proposal-only'
+      ? extractHeadingSection(content, proposal)
+      : extractAnchoredSection(content, { anchor: proposal.proposedId });
+    assert(!section.error, `${proposal.proposedId}: ${section.error}`);
+    const quote = registry.status === 'proposal-only' ? section : section.quote;
+    assert(sha256(quote) === proposal.sectionSha256, `${proposal.proposedId}: reviewed section digest changed`);
     verified.push({ proposedId: proposal.proposedId, sourcePath: source.normalized, sectionSha256: proposal.sectionSha256 });
   }
   assert(Array.isArray(registry.reviews), 'Proposal reviews must be an array');
   const perspectives = new Set(registry.reviews.map(review => review.perspective));
   for (const required of ['user', 'technical-cross-discipline', 'verification-delivery']) assert(perspectives.has(required), `Missing review perspective: ${required}`);
   assert(perspectives.size === registry.reviews.length, 'Proposal review perspectives must be unique');
-  assert(registry.reviews.every(review => review.decision === 'pass-with-gate' && Array.isArray(review.findings) && review.findings.length > 0), 'Every proposal review must retain findings and its adoption gate');
+  const expectedDecision = registry.status === 'proposal-only' ? 'pass-with-gate' : 'adopted-candidate';
+  assert(registry.reviews.every(review => review.decision === expectedDecision && Array.isArray(review.findings) && review.findings.length > 0), 'Every proposal review must retain findings and match the registry status');
   return { schemaVersion: 1, status: registry.status, baselineAggregateSha256: inventory.aggregateSha256, proposalCount: verified.length, verified };
 }
 

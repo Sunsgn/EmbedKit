@@ -8,9 +8,9 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByRole('heading', { name: '嵌入式开发约束中心' })).toBeVisible();
     expect(screen.getByText('98 个文件')).toBeVisible();
     expect(screen.getByText('86 份 Markdown')).toBeVisible();
-    expect(screen.getByText(/检查器单测 27 项、硬件 68\/0/)).toBeVisible();
+    expect(screen.getByText(/检查器单测 28 项、硬件 68\/0/)).toBeVisible();
     expect(screen.getByText(/信任状态为/)).toBeVisible();
-    expect(screen.getByText(/stdio MCP 完整候选已覆盖 22 条稳定规则/)).toBeVisible();
+    expect(screen.getByText(/stdio MCP 完整候选已覆盖 25 条稳定规则/)).toBeVisible();
     expect(screen.getByText(/正式发布验证门禁已支持离线 Ed25519/)).toBeVisible();
   });
 
@@ -26,7 +26,7 @@ describe('ConstraintHubPage', () => {
     expect(screen.getByText(/不等同于正式 Constraint Hub 响应/)).toBeVisible();
   });
 
-  it('searches candidate rules and exposes proposal-only governance', () => {
+  it('searches candidate rules and exposes adopted-candidate governance', () => {
     render(<ConstraintHubPage />);
     fireEvent.click(screen.getByRole('button', { name: '候选规则目录' }));
     fireEvent.change(screen.getByRole('textbox', { name: '搜索候选规则' }), { target: { value: '资源' } });
@@ -34,14 +34,14 @@ describe('ConstraintHubPage', () => {
     expect(screen.getAllByText('SW-RESOURCE-001')).toHaveLength(2);
     fireEvent.change(screen.getByRole('textbox', { name: '搜索候选规则' }), { target: { value: 'PCB' } });
     expect(screen.getByText(/显示 0 \/ 10 条/)).toBeVisible();
-    expect(screen.getByText(/完整 22 条软件、硬件、PCB、BOM 和验证候选规则通过只读 MCP 使用/)).toBeVisible();
+    expect(screen.getByText(/完整 25 条软件、硬件、PCB、BOM 和验证候选规则通过只读 MCP 使用/)).toBeVisible();
     expect(screen.queryByText('SW-RESOURCE-001')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: '迁移与治理' }));
     expect(screen.getByRole('heading', { name: 'AI 客户端接入' })).toBeVisible();
-    expect(screen.getByText(/完整候选覆盖 22 条稳定规则/)).toBeVisible();
+    expect(screen.getByText(/完整候选覆盖 25 条稳定规则/)).toBeVisible();
     expect(screen.getByText(/formalRelease=false/)).toBeVisible();
     expect(screen.getByText('HW-BASELINE-001')).toBeVisible();
-    expect(screen.getAllByText('仅提案')).toHaveLength(3);
+    expect(screen.getAllByText('候选已采纳')).toHaveLength(3);
     expect(screen.getByText('≈ 2048')).toBeVisible();
   });
 });

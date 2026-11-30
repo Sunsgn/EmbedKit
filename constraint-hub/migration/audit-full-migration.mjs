@@ -93,7 +93,8 @@ export async function auditFullMigration({
     assert(anchorMatches.length === 1, `${rule.id}: expected exactly one explicit anchor in ${rule.authority_file}, got ${anchorMatches.length}`);
     const following = text.slice(anchorMatches[0].index + anchorMatches[0][0].length);
     const heading = following.match(/^\s*#{1,6}\s+([^\r\n]+)/)?.[1]?.trim();
-    assert(heading?.includes(rule.id), `${rule.id}: anchor is not followed by its rule heading`);
+    const mappedHeading = (representativeMap.rules || []).find(item => item.id === rule.id)?.heading;
+    assert(heading && (heading.includes(rule.id) || heading === mappedHeading), `${rule.id}: anchor is not followed by its reviewed rule heading`);
     anchors.push({ id: rule.id, authorityFile: rule.authority_file, heading });
   }
 

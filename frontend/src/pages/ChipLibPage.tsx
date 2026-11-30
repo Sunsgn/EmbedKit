@@ -10,6 +10,7 @@ import { discoverPartDocuments, lookupOnlinePart, type DiscoveredPartDocument, t
 import { deleteLocalPartDocument, importLocalPartDocument, listLocalPartDocuments, type LocalPartDocumentRecord } from '../services/partDocumentLibrary';
 import { buildPartSearchLinks, describeTypicalPartUse, filterPartCatalog, findExactPart, supportsPartDocumentation, type PartCatalogItem, type PartSearchLink } from '../features/resources/partCatalogModel';
 import type { FunctionSolution } from '../types';
+import { fullCandidateRuleCount } from '../services/constraintHubCatalog';
 
 const PartDocumentWorkspace = lazy(() => import('../features/resources/PartDocumentWorkspace'));
 const EmbeddedKnowledgeBase = lazy(() => import('../features/resources/EmbeddedKnowledgeBase'));
@@ -217,7 +218,7 @@ function ResourceDirectoryHome({ onOpen }: { onOpen: (mode: ResourceMode) => voi
       items: [
         { id: 'sources' as const, title: '开源开发资料', description: '按通用基础、ESP32、RV1106、星闪、STM32、RISC-V 等平台浏览或在线搜索。', meta: '本地目录 · GitHub · Gitee · Web 搜索', icon: FolderTree, color: 'green' },
         { id: 'knowledge' as const, title: '知识与工程经验', description: '检索内置方法文档，导入本地资料，并沉淀带证据和复测步骤的工程经验。', meta: '本地处理 · 可导入 · 可追溯', icon: BookOpen, color: 'cyan' },
-        { id: 'constraints' as const, title: '嵌入式开发约束', description: '查看 AI 开发使用的软件、硬件、PCB、BOM 与验证规则，以及候选包和正式发布的信任边界。', meta: '22 条稳定规则 · 软件与硬件路由 · 只读接入', icon: ShieldCheck, color: 'yellow' },
+        { id: 'constraints' as const, title: '嵌入式开发约束', description: '查看 AI 开发使用的软件、硬件、PCB、BOM 与验证规则，以及候选包和正式发布的信任边界。', meta: `${fullCandidateRuleCount} 条稳定规则 · 软件与硬件路由 · 只读接入`, icon: ShieldCheck, color: 'yellow' },
       ],
     },
     {

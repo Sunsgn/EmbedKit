@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -15,15 +15,7 @@ const hubRoot = resolve(testDirectory, '..');
 const repositoryRoot = resolve(hubRoot, '..');
 const serverPath = resolve(hubRoot, 'mcp/stdio-server.mjs');
 
-function primaryCheckoutRoot(worktreeRoot) {
-  const gitEntry = resolve(worktreeRoot, '.git');
-  if (statSync(gitEntry).isDirectory()) return worktreeRoot;
-  const gitDirectory = readFileSync(gitEntry, 'utf8').match(/^gitdir:\s*(.+)\s*$/i)?.[1];
-  assert.ok(gitDirectory, 'Worktree .git file does not identify its Git directory');
-  return resolve(gitDirectory, '../../..');
-}
-
-const authoritativeRoot = resolve(primaryCheckoutRoot(repositoryRoot), 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+const authoritativeRoot = resolve(repositoryRoot, 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
 
 function createResponseReader(stream) {
   const lines = createInterface({ input: stream, crlfDelay: Infinity });
@@ -77,7 +69,7 @@ test('serves the full candidate through a resilient read-only stdio MCP transpor
     ]);
 
     const status = await request('tools/call', { name: 'constraints_package_status', arguments: {} });
-    assert.equal(status.result.structuredContent.ruleCount, 22);
+    assert.equal(status.result.structuredContent.ruleCount, 25);
     assert.equal(status.result._meta.constraintHubTransport.mode, 'stdio');
     assert.equal(status.result._meta.constraintHubBoundary.mode, 'full-candidate-preview');
     assert.equal(status.result._meta.constraintHubBoundary.formalRelease, false);
@@ -95,12 +87,30 @@ test('serves the full candidate through a resilient read-only stdio MCP transpor
     });
     const task = begun.result.structuredContent;
     for (const ruleId of ['PLAN-GATE-001', 'AUTH-SCOPE-001', 'SW-RESOURCE-001']) assert.ok(task.matchedRuleIds.includes(ruleId));
+    for (const ruleId of ['HW-BASELINE-001', 'PCB-STATE-001', 'BOM-STATE-001']) assert.ok(!task.matchedRuleIds.includes(ruleId));
 
     const details = await request('tools/call', {
       name: 'constraints_get_rule_details',
       arguments: { sessionId: task.sessionId, ruleIds: ['SW-RESOURCE-001'] },
     });
     assert.equal(details.result.structuredContent.details[0].id, 'SW-RESOURCE-001');
+
+    const gpio = (await request('tools/call', { name: 'constraints_begin_task', arguments: {
+      task: 'Implement GPIO output driver and verify board electrical levels', requestedDisciplines: ['software'], platform: 'bare-metal', budgetProfile: 'standard',
+    } })).result.structuredContent;
+    for (const ruleId of ['SW-RESOURCE-001', 'HW-BASELINE-001']) assert.ok(gpio.matchedRuleIds.includes(ruleId));
+
+    const pcb = (await request('tools/call', { name: 'constraints_begin_task', arguments: {
+      task: 'Review PCB layout routing, DRC and fabrication outputs', requestedDisciplines: ['pcb'], platform: 'unknown', budgetProfile: 'standard',
+    } })).result.structuredContent;
+    for (const ruleId of ['PCB-STATE-001', 'HW-BASELINE-001', 'EVID-LEVEL-001']) assert.ok(pcb.matchedRuleIds.includes(ruleId));
+    assert.equal(pcb.coverageStatus, 'conditional');
+
+    const bom = (await request('tools/call', { name: 'constraints_begin_task', arguments: {
+      task: 'Review BOM component substitutions and production release status', requestedDisciplines: ['bom'], platform: 'unknown', budgetProfile: 'standard',
+    } })).result.structuredContent;
+    for (const ruleId of ['BOM-STATE-001', 'HW-BASELINE-001', 'EVID-LEVEL-001']) assert.ok(bom.matchedRuleIds.includes(ruleId));
+    assert.equal(bom.coverageStatus, 'conditional');
 
     const unknown = await request('tools/call', { name: 'constraints_unknown', arguments: {} });
     assert.equal(unknown.result.isError, true);
@@ -114,6 +124,10 @@ test('serves the full candidate through a resilient read-only stdio MCP transpor
 
     const closed = await request('tools/call', { name: 'constraints_close_task', arguments: { sessionId: task.sessionId } });
     assert.equal(closed.result.structuredContent.closed, true);
+    for (const sessionId of [gpio.sessionId, pcb.sessionId, bom.sessionId]) {
+      const result = await request('tools/call', { name: 'constraints_close_task', arguments: { sessionId } });
+      assert.equal(result.result.structuredContent.closed, true);
+    }
     child.stdin.end();
     const [exitCode] = await once(child, 'exit');
     assert.equal(exitCode, 0, stderr.join(''));

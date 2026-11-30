@@ -79,7 +79,10 @@
     {"id": "SW-CRYPTO-001", "authority_file": "disciplines/嵌入式软件工程规范.md", "status": "active", "introduced_version": "1.4.0-alpha.0", "aliases": []},
     {"id": "TEST-POWER-001", "authority_file": "disciplines/真实测试与交付规范.md", "status": "active", "introduced_version": "1.3.0-alpha.0", "aliases": []},
     {"id": "TEST-SIM-001", "authority_file": "disciplines/真实测试与交付规范.md", "status": "active", "introduced_version": "1.3.0-alpha.0", "aliases": []},
-    {"id": "TEST-DESKTOP-001", "authority_file": "disciplines/真实测试与交付规范.md", "status": "active", "introduced_version": "1.3.0-alpha.0", "aliases": []}
+    {"id": "TEST-DESKTOP-001", "authority_file": "disciplines/真实测试与交付规范.md", "status": "active", "introduced_version": "1.3.0-alpha.0", "aliases": []},
+    {"id": "HW-BASELINE-001", "authority_file": "disciplines/电子硬件工程总规范.md", "status": "active", "introduced_version": "1.5.0-alpha.1", "aliases": []},
+    {"id": "PCB-STATE-001", "authority_file": "disciplines/PCB设计与审核规范.md", "status": "active", "introduced_version": "1.5.0-alpha.1", "aliases": []},
+    {"id": "BOM-STATE-001", "authority_file": "disciplines/BOM与器件库配置管理规范.md", "status": "active", "introduced_version": "1.5.0-alpha.1", "aliases": []}
   ],
   "planned_rules": []
 }

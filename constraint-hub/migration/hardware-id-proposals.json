@@ -1,66 +1,66 @@
 {
   "schemaVersion": 1,
-  "status": "proposal-only",
-  "baselineAggregateSha256": "ffcba5c53c1cebd82f5b3424237bd7305b864a6042d424672623f9298e0c59d7",
+  "status": "adopted-candidate",
+  "baselineAggregateSha256": "ff08a1ed2043f5c6277329b766906f7f6c2ba3b4c2e600bce58a38f47a3cd6b5",
   "proposals": [
     {
       "proposedId": "HW-BASELINE-001",
       "sourcePath": "disciplines/电子硬件工程总规范.md",
-      "sourceSha256": "c1e4add5686a63f296fc4625f0b52ac39af3aa0ed3aba1e1ae3777a4b3f8c128",
+      "sourceSha256": "6578513a27ae886aaab99ece7b664810c8954e38ac5b9d7fbb992a3a63748383",
       "headingLevel": 2,
-      "heading": "1. 输入与版本基线",
-      "sectionSha256": "3b2a8309c73c93c5d669e9b6f2358b1de7252ab969dfe5347d22cf60e87a08bc",
+      "heading": "1. HW-BASELINE-001 输入与版本基线",
+      "sectionSha256": "ac745a03a5b913da65ea2bf51f92ed2ec36abb8627094eb8fdecc2a02bc4757d",
       "proposedSeverity": "required",
       "proposedActivationScope": "matched-task",
       "disciplines": ["hardware"],
       "rationale": "建立硬件版本、输入来源、计算记录和 UNKNOWN/CONFLICT 放行边界，是后续原理图、PCB、BOM和测试结论的共同前置条件。",
       "nonGoals": ["不复制原理图、PCB或专项分析规则", "不把所有软件任务路由到硬件规则"],
-      "adoptionGate": "权威文档加入同名锚点并完成专业维护者复审后，才可进入结构化候选。"
+      "adoptionGate": "已完成稳定锚点、来源哈希和专业复审；当前仅进入完整候选，正式发布仍需签名与显式批准。"
     },
     {
       "proposedId": "PCB-STATE-001",
       "sourcePath": "disciplines/PCB设计与审核规范.md",
-      "sourceSha256": "c102cca08106467311deb62a95b1a75b63617bd4ba8ba4cca3bbb241abf96239",
+      "sourceSha256": "34f720c87c07f047b98de09c1e5cf5df7b31c896f5b2eda2e55f786c0f422911",
       "headingLevel": 2,
-      "heading": "1. 能力与结果等级",
-      "sectionSha256": "31d230ab12775fef0ff2444c1381abf1e156e9e279795a9e9ea382c0218fa126",
+      "heading": "1. PCB-STATE-001 能力与结果等级",
+      "sectionSha256": "b38d6cb2b448503b704d8346ee8205104b006ba42cd3f5aa7bcdbc829844d1c3",
       "proposedSeverity": "required",
       "proposedActivationScope": "matched-task",
       "disciplines": ["pcb"],
       "rationale": "区分 PLAN_ONLY、可编辑布局、完成布线、DRC、制造回读和实物测试，防止把建议、EDA修改或DRC通过误报为最终完成。",
       "nonGoals": ["不声称已访问或写入EDA数据库", "不以状态名称替代原始DRC、制造回读或实测证据"],
-      "adoptionGate": "权威文档加入同名锚点，确认状态迁移与失败恢复语义后，才可进入结构化候选。"
+      "adoptionGate": "已完成稳定锚点、状态边界和依赖复审；当前仅进入完整候选，不能自动升级完成等级。"
     },
     {
       "proposedId": "BOM-STATE-001",
       "sourcePath": "disciplines/BOM与器件库配置管理规范.md",
-      "sourceSha256": "472019179d3850519b9326a1f1e27a94f461b17212dd3e339d786c4c6982ec4b",
+      "sourceSha256": "c29554ab5ac39a56f8bb6b54f407bace9083c3ae6c991484de9127044239d6ca",
       "headingLevel": 2,
-      "heading": "3. BOM发布状态",
-      "sectionSha256": "006b2a7328a5865cf38794b2740edb58604fffccadac82b344ac157a05268452",
+      "heading": "3. BOM-STATE-001 BOM发布状态",
+      "sectionSha256": "12cf504baab01bdbd4cefdf9935c95109d933818e533a3d20ef92cd8a60afe41",
       "proposedSeverity": "required",
       "proposedActivationScope": "matched-task",
       "disciplines": ["bom"],
       "rationale": "固定 DRAFT、ENGINEERING_REVIEWED、PROCUREMENT_READY、PRODUCTION_RELEASED 和 OBSOLETE 的证据边界，避免结构正确被误认为采购或生产放行。",
       "nonGoals": ["不由AI批准BOM发布状态", "不替代电气、PCB、制造、供应链和真实测试门禁"],
-      "adoptionGate": "权威文档加入同名锚点，确认与完成门禁及ECO状态没有冲突后，才可进入结构化候选。"
+      "adoptionGate": "已完成稳定锚点、发布边界和依赖复审；当前仅进入完整候选，不能由AI批准发布状态。"
     }
   ],
   "reviews": [
     {
       "perspective": "user",
-      "decision": "pass-with-gate",
+      "decision": "adopted-candidate",
       "findings": ["三条规则分别回答硬件输入、PCB完成等级和BOM发布等级，用户可获得可核验状态而不是泛化建议。", "保持按任务加载，不增加普通软件任务Token。"]
     },
     {
       "perspective": "technical-cross-discipline",
-      "decision": "pass-with-gate",
+      "decision": "adopted-candidate",
       "findings": ["候选边界没有复制原理图、PCB细则、制造或测试规则。", "PCB和BOM状态必须继续依赖各自专业证据，不能由单一解析结果自动升级。"]
     },
     {
       "perspective": "verification-delivery",
-      "decision": "pass-with-gate",
-      "findings": ["每项提案绑定98文件权威基线、来源文件哈希、精确标题和章节哈希。", "在权威文档存在稳定锚点前保持proposal-only，禁止进入运行包或发布状态。"]
+      "decision": "adopted-candidate",
+      "findings": ["三项规则已绑定更新后的98文件权威基线、来源文件哈希、稳定锚点和章节哈希。", "仅进入只读完整候选运行包；未签名、未显式批准，禁止标记为正式发布。"]
     }
   ]
 }
