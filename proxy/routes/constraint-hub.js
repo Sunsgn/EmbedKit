@@ -4,7 +4,7 @@ export function registerConstraintHubRoutes(router, { jsonResponse, readJsonBody
   router.register({ id: 'constraints.import-release', method: 'POST', path: '/api/constraints/releases/import', handler: async ({ req, res }) => {
     try { jsonResponse(res, 201, await service.importRelease(await readJsonBody(req))); }
     catch (error) {
-      const status = error.code === 'confirmation-required' ? 400 : error.code === 'import-busy' ? 409 : error.code === 'registry-damaged' ? 503 : 422;
+      const status = error.code === 'confirmation-required' ? 400 : error.code === 'import-busy' ? 409 : ['registry-damaged', 'local-approval-unavailable'].includes(error.code) ? 503 : error.code === 'local-approval-required' ? 403 : 422;
       jsonResponse(res, status, { error: { code: error.code || 'import-failed', message: error.message } });
     }
   } });

@@ -12,6 +12,7 @@ test('agent contract has unique versioned routes and declared capabilities', () 
 test('platform-specific capability is only advertised where implemented', () => {
   assert.equal(listAgentCapabilities('linux').includes(AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION), false);
   assert.equal(listAgentCapabilities('win32').includes(AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION), true);
+  assert.equal(listAgentCapabilities('win32').includes(AGENT_CAPABILITIES.CONSTRAINT_HUB_PACKAGE_IMPORT), false);
 });
 
 test('shared routes stay inside the versioned API or restricted proxy namespaces', () => {

@@ -75,6 +75,8 @@ test('keeps Constraint Hub candidate diagnostics disabled without affecting othe
   assert.equal(status.schemaVersion, 1); assert.equal(status.enabled, false); assert.equal(status.readOnly, true); assert.equal(status.formalRelease, false); assert.equal(status.projectWrites, false);
   const selfTest = await fetch(`${agentBaseUrl}/api/constraints/self-test`, { method: 'POST' });
   assert.equal(selfTest.status, 409); assert.equal((await selfTest.json()).error.code, 'candidate-preview-disabled');
+  const importAttempt = await fetch(`${agentBaseUrl}/api/constraints/releases/import`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true }) });
+  assert.equal(importAttempt.status, 503); assert.equal((await importAttempt.json()).error.code, 'local-approval-unavailable');
   assert.equal((await fetch(`${agentBaseUrl}/api/serial/status`)).status, 200);
 });
 
@@ -270,6 +272,7 @@ test('reports local agent version and capabilities', async () => {
   assert.ok(result.capabilities.includes('part-source-status'));
   assert.ok(result.capabilities.includes('part-details-online'));
   assert.ok(result.capabilities.includes('part-document-read'));
+  assert.equal(result.capabilities.includes('constraint-hub-package-import'), false);
   assert.equal(response.headers.get('x-embedkit-protocol'), '1');
 });
 

@@ -109,7 +109,7 @@ export const AGENT_ROUTES = Object.freeze({
 });
 
 export function listAgentCapabilities(platform = '') {
-  const capabilities = Object.values(AGENT_CAPABILITIES).filter(value => value !== AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION);
+  const capabilities = Object.values(AGENT_CAPABILITIES).filter(value => ![AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION, AGENT_CAPABILITIES.CONSTRAINT_HUB_PACKAGE_IMPORT].includes(value));
   if (platform === 'win32') capabilities.push(AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION);
   return capabilities;
 }

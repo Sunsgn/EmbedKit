@@ -33,7 +33,7 @@ export async function probeConstraintHubCandidate({ spawnProcess = spawn, timeou
   });
 }
 
-export function createConstraintHubService({ candidateEnabled = false, probe = probeConstraintHubCandidate, packageStore = null, clock = () => new Date().toISOString() } = {}) {
+export function createConstraintHubService({ candidateEnabled = false, probe = probeConstraintHubCandidate, packageStore = null, authorizeImport = null, clock = () => new Date().toISOString() } = {}) {
   let lastCheck = null, activeProbe = null;
   const publicStatus = () => ({
     schemaVersion: 1,
@@ -55,7 +55,12 @@ export function createConstraintHubService({ candidateEnabled = false, probe = p
   return Object.freeze({
     status: publicStatus,
     packageStatus: async () => packageStore ? packageStore.status() : ({ schemaVersion: 1, state: 'unavailable', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] }),
-    importRelease: options => packageStore ? packageStore.importRelease(options) : Promise.reject(Object.assign(new Error('Package store unavailable'), { code: 'package-store-unavailable' })),
+    importRelease: async options => {
+      if (!packageStore) throw Object.assign(new Error('Package store unavailable'), { code: 'package-store-unavailable' });
+      if (typeof authorizeImport !== 'function') throw Object.assign(new Error('Local approval is unavailable; formal package import remains disabled'), { code: 'local-approval-unavailable' });
+      if (!await authorizeImport(options)) throw Object.assign(new Error('Formal package import requires a valid one-time local approval'), { code: 'local-approval-required' });
+      return packageStore.importRelease(options);
+    },
     async selfTest() {
       if (!candidateEnabled) return { ok: false, status: 409, error: { code: 'candidate-preview-disabled', message: 'Candidate preview is disabled by default.' }, constraintHub: publicStatus() };
       if (!activeProbe) activeProbe = Promise.resolve().then(() => probe()).catch(() => ({ ok: false, code: 'internal-error' })).finally(() => { activeProbe = null; });
