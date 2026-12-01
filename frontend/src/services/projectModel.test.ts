@@ -5,7 +5,7 @@ const legacyProject = () => ({ id: 'project-1', name: '控制器', productModel:
 
 describe('project model', () => {
   it('migrates a legacy device project without losing its stable identity', () => {
-    expect(normalizeEngineeringProject(legacyProject())).toMatchObject({ schemaVersion: 4, id: 'project-1', description: '旧说明', features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' }, pathStatus: 'unverified' });
+    expect(normalizeEngineeringProject(legacyProject())).toMatchObject({ schemaVersion: 5, id: 'project-1', description: '旧说明', features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' }, pathStatus: 'unverified' });
   });
 
   it('preserves structured features and their explicit confirmation state', () => {

@@ -6,11 +6,15 @@ import { listEngineeringProjects, saveEngineeringProject } from '../services/pro
 import { getAgentStatus } from '../services/agentClient';
 import { selectLocalDirectory, revokeLocalPath } from '../services/localFiles';
 import { scanSelectedProject } from '../services/projectScan';
+import { getConstraintHubStatus } from '../services/constraintHub';
+import { createEngineeringProjectArchive } from '../features/project/engineeringProjectArchive';
+import { createEngineeringProject } from '../types/product';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
 vi.mock('../services/localFiles', () => ({ selectLocalDirectory: vi.fn(), revokeLocalPath: vi.fn() }));
 vi.mock('../services/projectScan', () => ({ scanSelectedProject: vi.fn() }));
+vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
@@ -21,7 +25,8 @@ describe('EngineeringProjectsPage', () => {
     vi.clearAllMocks();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getConstraintHubStatus).mockResolvedValue({ schemaVersion: 1, available: true, enabled: false, mode: 'disabled', readOnly: true, formalRelease: false, projectWrites: false, health: 'not-run', packageStore: { schemaVersion: 1, state: 'ready', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] } });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
   });
 
@@ -29,6 +34,7 @@ describe('EngineeringProjectsPage', () => {
     renderPage();
     expect((await screen.findAllByText('控制器工程')).length).toBe(2);
     expect(screen.getByText('工程识别结果')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'AI 约束接入' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '说明与备注' }));
     expect(screen.getByDisplayValue('控制器工程')).toBeVisible();
     expect(screen.getByText('程序功能')).toBeVisible();
@@ -64,8 +70,26 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(button);
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
-    expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 4, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] } });
+    expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] }, constraintIntent: { schema: 'embedkit.constraint-integration-intent', releasePolicy: 'formal-only' } });
     expect(JSON.stringify(saved)).not.toContain('D:\\firmware');
     expect(revokeLocalPath).toHaveBeenCalledWith('selection-1');
+  });
+
+  it('generates a portable constraint intent when creating a blank project', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    renderPage();
+    await screen.findByText('从真实工程目录开始');
+    fireEvent.click(screen.getByRole('button', { name: '空白档案' }));
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 5, constraintIntent: expect.objectContaining({ schemaVersion: 1, releasePolicy: 'formal-only', intentDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }) })));
+    expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toMatch(/[A-Z]:\\|selectionId|token/i);
+  });
+
+  it('generates or preserves the constraint intent when importing a project archive', async () => {
+    renderPage();
+    await screen.findAllByText('控制器工程');
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const archive = new File([createEngineeringProjectArchive(createEngineeringProject('Imported'))], 'project.json', { type: 'application/json' });
+    fireEvent.change(input, { target: { files: [archive] } });
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'Imported（导入）', schemaVersion: 5, constraintIntent: expect.objectContaining({ releasePolicy: 'formal-only' }) })));
   });
 });

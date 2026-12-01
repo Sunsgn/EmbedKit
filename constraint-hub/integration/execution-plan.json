@@ -273,6 +273,105 @@
       "tests": ["documented per-user data roots, absolute override validation, Pages-independent status, damaged-registry recovery exit and path-free diagnostic export"],
       "humanGateIds": [],
       "checkpointGroup": "phase-1-local-diagnostics"
+    },
+    {
+      "id": "phase-1-project-entry-surface",
+      "phase": 1,
+      "requirementIds": ["CH-PORT-01", "CH-UX-01", "CH-PAGE-01"],
+      "dependsOn": ["phase-1-local-diagnostics"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "frontend/src/pages/EngineeringProjectsPage.tsx",
+        "frontend/src/pages/EngineeringProjectsPage.test.tsx",
+        "frontend/src/features/project/constraintIntegrationIntent.ts",
+        "frontend/src/features/project/constraintIntegrationIntent.test.ts",
+        "frontend/src/features/project/engineeringProjectArchive.ts",
+        "frontend/src/features/project/engineeringProjectArchive.test.ts",
+        "frontend/src/services/constraintHub.ts",
+        "frontend/src/services/constraintHub.test.ts",
+        "frontend/src/services/projectModel.ts",
+        "frontend/src/services/projectModel.test.ts",
+        "frontend/src/services/productStorage.ts",
+        "frontend/src/services/projectAnalysisRun.test.ts",
+        "frontend/src/types/product.ts",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "writeAllowlist": [
+        "frontend/src/pages/EngineeringProjectsPage.tsx",
+        "frontend/src/pages/EngineeringProjectsPage.test.tsx",
+        "frontend/src/features/project/constraintIntegrationIntent.ts",
+        "frontend/src/features/project/constraintIntegrationIntent.test.ts",
+        "frontend/src/features/project/engineeringProjectArchive.ts",
+        "frontend/src/features/project/engineeringProjectArchive.test.ts",
+        "frontend/src/services/constraintHub.ts",
+        "frontend/src/services/constraintHub.test.ts",
+        "frontend/src/services/projectModel.ts",
+        "frontend/src/services/projectModel.test.ts",
+        "frontend/src/services/productStorage.ts",
+        "frontend/src/services/projectAnalysisRun.test.ts",
+        "frontend/src/types/product.ts",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "tests/traceKit.test.mjs", "tests/testFlow.test.mjs", "tests/statusTextContrast.test.mjs", "tests/runtimeTrace.test.mjs", "tests/projectArchitecture.test.mjs", "tests/programBehavior.test.mjs", "tests/mapAnalyzer.test.mjs", "tests/learningProgress.test.mjs", "tests/executionAdapters.test.mjs", "tests/embeddedTools.test.mjs", "tests/embeddedSources.test.mjs"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/vitest/vitest.mjs", "run"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 300000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/oxlint/bin/oxlint"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/typescript/bin/tsc", "-b"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 300000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/vite/bin/vite.js", "build"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 300000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "scripts/check-dependency-security.mjs"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["frontend/src/pages/EngineeringProjectsPage.tsx", "frontend/src/features/project/constraintIntegrationIntent.ts"],
+      "artifactBytesLimit": 1048576,
+      "tests": ["create, scan and archive-import intent generation; canonical digest validation; v4-to-v5 migration; Agent offline and write-disabled status; Pages production build"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-project-entry-surface"
     }
   ]
 }

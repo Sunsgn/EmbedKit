@@ -11,6 +11,7 @@ EmbedKit 将浏览器生产依赖、前端开发/发布工具和 Local Agent 分
 - 前端锁文件中的 248 个包均包含许可证声明，共 10 类；生产树 23 个包。
 - 生产代码编辑器使用 CodeMirror 6；原 Monaco/DOMPurify 依赖链因上游出现无修复版本的 critical 公告而移除。
 - Vite/PostCSS 等共同依赖的 `source-map-js` 覆盖到已修复的 1.2.2。
+- React Router 锁定到 7.18.5，修复 `GHSA-2rq8-3rm6-2w8f` 与 `GHSA-qhgm-jj2j-75wj`；工程中心约束接入页面不得回退到 `<7.18.5`。
 - `gh-pages` 固定为 6.1.1，避开 6.2.0 以后引入且尚无修复版本的 `braces` 深层嵌套拒绝服务链。GitHub Pages 正式发布仍由 Actions 官方 Pages 工作流完成。
 
 精确可复现版本以 `frontend/package-lock.json` 和 `proxy/package-lock.json` 为准；本文中的数量只是本次基线证据，不是永久通过条件。

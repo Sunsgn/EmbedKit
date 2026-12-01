@@ -85,7 +85,7 @@ describe('project analysis runs', () => {
       const request = indexedDB.open('embedkit-product');
       request.onsuccess = () => {
         const database = request.result, transaction = database.transaction('projects', 'readonly'), get = transaction.objectStore('projects').get('existing-project');
-        get.onsuccess = () => { expect(get.result).toEqual({ id: 'existing-project' }); database.close(); resolve(); };
+        get.onsuccess = () => { expect(get.result).toMatchObject({ id: 'existing-project', schemaVersion: 5 }); database.close(); resolve(); };
         get.onerror = () => reject(get.error);
       };
       request.onerror = () => reject(request.error);
