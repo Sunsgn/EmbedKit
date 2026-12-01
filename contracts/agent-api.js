@@ -24,6 +24,7 @@ export const AGENT_CAPABILITIES = Object.freeze({
   PART_DOCUMENT_DISCOVERY: 'part-document-discovery',
   PART_DOCUMENT_READ: 'part-document-read',
   CONSTRAINT_HUB_READONLY_DIAGNOSTICS: 'constraint-hub-readonly-diagnostics',
+  CONSTRAINT_HUB_PACKAGE_IMPORT: 'constraint-hub-package-import',
 });
 
 const route = (id, method, path, capability, options = {}) => Object.freeze({
@@ -39,6 +40,7 @@ export const AGENT_ROUTES = Object.freeze({
   status: route('agent.status', 'GET', '/api/agent/status', null, { timeoutMs: 2_000 }),
   constraintHubStatus: route('constraints.status', 'GET', '/api/constraints/status', AGENT_CAPABILITIES.CONSTRAINT_HUB_READONLY_DIAGNOSTICS, { timeoutMs: 2_000 }),
   constraintHubSelfTest: route('constraints.self-test', 'POST', '/api/constraints/self-test', AGENT_CAPABILITIES.CONSTRAINT_HUB_READONLY_DIAGNOSTICS, { timeoutMs: 30_000 }),
+  constraintHubImportRelease: route('constraints.import-release', 'POST', '/api/constraints/releases/import', AGENT_CAPABILITIES.CONSTRAINT_HUB_PACKAGE_IMPORT, { timeoutMs: 120_000 }),
   environmentInstallations: route('environment.installations', 'GET', '/api/environment/installations', AGENT_CAPABILITIES.SOFTWARE_ENVIRONMENT, { timeoutMs: 20_000 }),
   environmentInstallManifests: route('environment.install-manifests', 'GET', '/api/environment/install-manifests', AGENT_CAPABILITIES.SOFTWARE_INSTALLATION),
   environmentInstallJobs: route('environment.install-jobs', 'POST', '/api/environment/install-jobs', AGENT_CAPABILITIES.SOFTWARE_INSTALLATION, { timeoutMs: 20_000 }),

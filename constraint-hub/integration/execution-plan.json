@@ -167,6 +167,63 @@
       "tests": ["default-disabled candidate mode, single-flight self-test, failure isolation, redacted status and versioned routes"],
       "humanGateIds": [],
       "checkpointGroup": "phase-1-readonly-agent"
+    },
+    {
+      "id": "phase-1-formal-package-store",
+      "phase": 1,
+      "requirementIds": ["CH-RUN-01", "CH-LIFE-01"],
+      "dependsOn": ["phase-1-agent-readonly-diagnostics"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "contracts/agent-api.js",
+        "proxy/server/constraint-package-store.js",
+        "proxy/server/constraint-package-store.test.js",
+        "proxy/server/constraint-hub-service.js",
+        "proxy/routes/constraint-hub.js",
+        "proxy/routes/constraint-hub.test.js",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/package-lock.json",
+        "proxy/scripts/build-portable-package.mjs",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "writeAllowlist": [
+        "contracts/agent-api.js",
+        "proxy/server/constraint-package-store.js",
+        "proxy/server/constraint-package-store.test.js",
+        "proxy/server/constraint-hub-service.js",
+        "proxy/routes/constraint-hub.js",
+        "proxy/routes/constraint-hub.test.js",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/package-lock.json",
+        "proxy/scripts/build-portable-package.mjs",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "contracts/agent-api.test.js", "proxy/server/constraint-package-store.test.js", "proxy/server/constraint-hub-service.test.js", "proxy/routes/constraint-hub.test.js"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "--test"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["proxy/server/constraint-package-store.js", "proxy/routes/constraint-hub.js"],
+      "artifactBytesLimit": 524288,
+      "tests": ["authorized selections, explicit confirmation, external trust root, symlink and size rejection, staged verification, duplicate import, damaged-registry recovery and portable dependency loading"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-formal-package-store"
     }
   ]
 }

@@ -1,6 +1,6 @@
 {
   "name": "embedkit-proxy",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "CORS proxy for EmbedKit local AI provider",
   "main": "proxy.js",
   "type": "module",
@@ -13,6 +13,8 @@
     "websocket:loopback": "node scripts/websocket-loopback.mjs"
   },
   "dependencies": {
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1",
     "serialport": "^13.0.0"
   }
 }
