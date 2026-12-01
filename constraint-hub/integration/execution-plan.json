@@ -297,6 +297,7 @@
         "frontend/src/types/product.ts",
         "frontend/package.json",
         "frontend/package-lock.json",
+        "frontend/scripts/check-dependency-security.mjs",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "writeAllowlist": [
@@ -315,6 +316,7 @@
         "frontend/src/types/product.ts",
         "frontend/package.json",
         "frontend/package-lock.json",
+        "frontend/scripts/check-dependency-security.mjs",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "commands": [
@@ -363,7 +365,7 @@
           "workingDirectory": "frontend",
           "timeoutMs": 120000,
           "networkPolicy": "deny",
-          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATHEXT"],
           "expectedExitCodes": [0]
         }
       ],
