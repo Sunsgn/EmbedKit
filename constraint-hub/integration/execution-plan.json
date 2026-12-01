@@ -1,0 +1,70 @@
+{
+  "$schema": "./execution-plan.schema.json",
+  "schema": "embedkit.constraint-integration-execution-plan",
+  "version": 1,
+  "tasks": [
+    {
+      "id": "phase-0-orchestrator-bootstrap",
+      "phase": 0,
+      "requirementIds": ["CH-AUTO-01"],
+      "dependsOn": [],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "scripts/constraint-integration-orchestrator.mjs",
+        "scripts/constraint-integration-orchestrator.test.mjs",
+        "constraint-hub/integration/execution-plan.json",
+        "constraint-hub/integration/execution-plan.schema.json"
+      ],
+      "writeAllowlist": [
+        "scripts/constraint-integration-orchestrator.mjs",
+        "scripts/constraint-integration-orchestrator.test.mjs",
+        "constraint-hub/integration/execution-plan.json",
+        "constraint-hub/integration/execution-plan.schema.json"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "scripts/constraint-integration-orchestrator.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": [
+        "scripts/constraint-integration-orchestrator.mjs",
+        "constraint-hub/integration/execution-plan.json"
+      ],
+      "artifactBytesLimit": 1048576,
+      "tests": ["orchestrator schema, path, corruption, resume and overlap tests"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-0-bootstrap"
+    },
+    {
+      "id": "phase-0-external-compatibility-probes",
+      "phase": 0,
+      "requirementIds": ["CH-COMP-01", "CH-PAGE-01", "CH-RUN-01", "CH-LIFE-01"],
+      "dependsOn": ["phase-0-orchestrator-bootstrap"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "read-only-parallel",
+      "inputGlobs": ["docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md", "constraint-hub/compatibility/**"],
+      "writeAllowlist": ["constraint-hub/integration/evidence/**"],
+      "commands": [
+        {
+          "argv": ["node", "scripts/constraint-integration-orchestrator.mjs", "probe", "--task", "phase-0-external-compatibility-probes"],
+          "workingDirectory": ".",
+          "timeoutMs": 300000,
+          "networkPolicy": "human-gate",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "HOME"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["constraint-hub/integration/evidence/phase-0-compatibility-summary.json"],
+      "artifactBytesLimit": 2097152,
+      "tests": ["D0-01 through D0-08 evidence and explicit degradation decisions"],
+      "humanGateIds": ["HG-02", "HG-04", "HG-06"],
+      "checkpointGroup": "phase-0-probes"
+    }
+  ]
+}
