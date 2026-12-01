@@ -1,0 +1,89 @@
+{
+  "schema": "embedkit.constraint-integration-local-compatibility-evidence",
+  "version": 1,
+  "generatedAt": "2026-12-01T01:53:21.884Z",
+  "requirementIds": [
+    "CH-AUTO-01",
+    "CH-COMP-01",
+    "CH-RUN-01"
+  ],
+  "environment": {
+    "platform": "win32",
+    "architecture": "x64",
+    "nodeVersion": "v24.14.1"
+  },
+  "clients": [
+    {
+      "id": "codex",
+      "detected": true,
+      "version": "codex-cli 0.172.0",
+      "transport": "stdio",
+      "projectConfig": {
+        "relativePath": ".codex/config.toml",
+        "present": true,
+        "matchesCandidateLauncher": true,
+        "sha256": "885644a42a425767e5b178d91182cf9e5ff6639cd3ef8fce64e6b7a65e28a594"
+      },
+      "discoveryStatus": "configured-not-approved",
+      "realCallStatus": "not-run-human-gate"
+    },
+    {
+      "id": "claude-code",
+      "detected": true,
+      "version": "2.1.323 (Claude Code)",
+      "transport": "stdio",
+      "projectConfig": {
+        "relativePath": ".mcp.json",
+        "present": true,
+        "matchesCandidateLauncher": true,
+        "sha256": "5c7ee011a83f4920c11056e2067b276eb8d34fa9c459bc2e50c5e0c880f63c22"
+      },
+      "discoveryStatus": "configured-not-approved",
+      "realCallStatus": "not-run-human-gate"
+    },
+    {
+      "id": "gemini-cli",
+      "detected": false,
+      "version": null,
+      "transport": "stdio",
+      "projectConfig": {
+        "relativePath": ".gemini/settings.json",
+        "present": true,
+        "matchesCandidateLauncher": true,
+        "sha256": "ffa1602b1a42c667d13ff7636d7470d9640effaa37a4b63b52575a87558f0fd8"
+      },
+      "discoveryStatus": "client-unavailable",
+      "realCallStatus": "not-run-human-gate"
+    }
+  ],
+  "runtime": {
+    "status": "passed",
+    "serverName": "embedkit-constraint-hub",
+    "ruleCount": 25,
+    "mode": "full-candidate-preview",
+    "readOnly": true,
+    "formalRelease": false
+  },
+  "releaseDecision": {
+    "mode": "candidate-preview-disabled-by-default",
+    "formalArtifactsAvailable": false,
+    "formalReleaseClaimed": false,
+    "reason": "No externally signed formal bundle, rollback bundle, and trusted public key were provided; HG-04 remains unapproved."
+  },
+  "officialDocumentation": {
+    "status": "unavailable-http-403",
+    "verifiedAt": null,
+    "consequence": "Local CLI evidence cannot establish official support."
+  },
+  "unresolvedDecisions": [
+    "D0-01-real-client-call",
+    "D0-02-browser-pna-matrix",
+    "D0-03-native-approval-ui",
+    "D0-04-formal-release-artifacts",
+    "D0-05-filesystem-and-keystore-matrix",
+    "D0-06-supported-version-ranges",
+    "D0-07-trusted-launcher-layout",
+    "D0-08-update-and-uninstall-lifecycle"
+  ],
+  "privacy": "Contains client identifiers and versions, relative configuration paths and content digests only. No absolute paths, credentials, configuration contents or user source are included."
+}

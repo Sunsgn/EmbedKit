@@ -12,19 +12,34 @@ export const repositoryRoot = resolve(moduleDirectory, '../../..');
 const OUTPUT_PATH = 'constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json';
 const MAX_OUTPUT_BYTES = 64 * 1024;
 const CLIENTS = [
-  { id: 'codex', executable: 'codex', versionArgs: ['--version'], configPath: '.codex/config.toml', expected: ['[mcp_servers.embedkit_constraints]', 'constraint-hub/mcp/project-server.mjs'] },
-  { id: 'claude-code', executable: 'claude', versionArgs: ['--version'], configPath: '.mcp.json', expected: ['embedkit_constraints', 'constraint-hub/mcp/project-server.mjs'] },
-  { id: 'gemini-cli', executable: 'gemini', versionArgs: ['--version'], configPath: '.gemini/settings.json', expected: ['embedkit_constraints', 'constraint-hub/mcp/project-server.mjs'] }
+  { id: 'codex', executable: 'codex', versionArgs: ['--version'], windowsTargets: [{ path: 'node_modules/@openai/codex/bin/codex.js', runtime: 'node' }], configPath: '.codex/config.toml', expected: ['[mcp_servers.embedkit_constraints]', 'constraint-hub/mcp/project-server.mjs'] },
+  { id: 'claude-code', executable: 'claude', versionArgs: ['--version'], windowsTargets: [{ path: 'node_modules/@anthropic-ai/claude-code/bin/claude.exe', runtime: 'native' }], configPath: '.mcp.json', expected: ['embedkit_constraints', 'constraint-hub/mcp/project-server.mjs'] },
+  { id: 'gemini-cli', executable: 'gemini', versionArgs: ['--version'], windowsTargets: [{ path: 'node_modules/@google/gemini-cli/dist/index.js', runtime: 'node' }], configPath: '.gemini/settings.json', expected: ['embedkit_constraints', 'constraint-hub/mcp/project-server.mjs'] }
 ];
 
 const digest = value => createHash('sha256').update(value).digest('hex');
 const normalizedVersion = output => output.replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
 
-export function inspectClient(adapter, { root = repositoryRoot, run = spawnSync } = {}) {
+export function resolveClientInvocation(adapter, { platform = process.platform, find = spawnSync } = {}) {
+  if (platform !== 'win32') return { executable: adapter.executable, args: adapter.versionArgs };
+  let found;
+  try { found = find('where.exe', [adapter.executable], { encoding: 'utf8', windowsHide: true, shell: false, timeout: 5000, maxBuffer: MAX_OUTPUT_BYTES }); } catch { return null; }
+  if (found.error || found.status !== 0) return null;
+  const directories = [...new Set(String(found.stdout ?? '').split(/\r?\n/).map(value => value.trim()).filter(Boolean).map(dirname))];
+  for (const directory of directories) for (const target of adapter.windowsTargets ?? []) {
+    const entrypoint = resolve(directory, target.path);
+    if (!existsSync(entrypoint)) continue;
+    return target.runtime === 'node' ? { executable: process.execPath, args: [entrypoint, ...adapter.versionArgs] } : { executable: entrypoint, args: adapter.versionArgs };
+  }
+  return null;
+}
+
+export function inspectClient(adapter, { root = repositoryRoot, run = spawnSync, resolveInvocation = resolveClientInvocation } = {}) {
   const config = resolve(root, adapter.configPath);
   const configText = existsSync(config) ? readFileSync(config, 'utf8') : '';
   let result;
-  try { result = run(adapter.executable, adapter.versionArgs, { cwd: root, encoding: 'utf8', windowsHide: true, shell: false, timeout: 10_000, maxBuffer: MAX_OUTPUT_BYTES }); } catch (error) { result = { error }; }
+  const invocation = resolveInvocation(adapter);
+  try { result = invocation ? run(invocation.executable, invocation.args, { cwd: root, encoding: 'utf8', windowsHide: true, shell: false, timeout: 10_000, maxBuffer: MAX_OUTPUT_BYTES }) : { error: new Error('client unavailable') }; } catch (error) { result = { error }; }
   const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
   const detected = !result.error && result.status === 0 && Boolean(normalizedVersion(output));
   const configMatches = Boolean(configText) && adapter.expected.every(value => configText.includes(value));
@@ -85,6 +100,12 @@ export async function collectLocalCompatibilityEvidence(options = {}) {
   };
 }
 
+export function reuseGeneratedAtWhenUnchanged(previous, current) {
+  const comparable = value => JSON.stringify({ ...value, generatedAt: null });
+  if (previous && comparable(previous) === comparable(current)) return { ...current, generatedAt: previous.generatedAt };
+  return current;
+}
+
 function validateOutput(value) {
   if (value !== OUTPUT_PATH || isAbsolute(value)) throw new Error(`output must be ${OUTPUT_PATH}`);
   const target = resolve(repositoryRoot, value);
@@ -95,7 +116,13 @@ function validateOutput(value) {
 async function main() {
   const outputIndex = process.argv.indexOf('--output');
   if (outputIndex < 0 || !process.argv[outputIndex + 1]) throw new Error(`usage: local-compatibility-probe.mjs --output ${OUTPUT_PATH}`);
-  const target = validateOutput(process.argv[outputIndex + 1]), evidence = await collectLocalCompatibilityEvidence();
+  const target = validateOutput(process.argv[outputIndex + 1]); let evidence = await collectLocalCompatibilityEvidence();
+  if (existsSync(target)) {
+    try {
+      const previous = JSON.parse(readFileSync(target, 'utf8'));
+      evidence = reuseGeneratedAtWhenUnchanged(previous, evidence);
+    } catch { /* replace damaged generated evidence atomically */ }
+  }
   const text = `${JSON.stringify(evidence, null, 2)}\n`;
   if (Buffer.byteLength(text) > 256 * 1024) throw new Error('evidence exceeds 256 KiB');
   mkdirSync(dirname(target), { recursive: true });
