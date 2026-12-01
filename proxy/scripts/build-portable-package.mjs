@@ -23,6 +23,8 @@ for (const file of collectLocalModulePaths(projectRoot, ['proxy/proxy.js', 'prox
 cpSync(join(projectRoot, 'constraint-hub', 'schemas'), join(output, 'constraint-hub', 'schemas'), { recursive: true });
 copyFileSync(join(projectRoot, 'constraint-hub', 'routing', 'routing-profile.json'), join(output, 'constraint-hub', 'routing', 'routing-profile.json'));
 for (const file of ['package.json', 'README.md']) copyFileSync(join(root, file), join(output, file));
+mkdirSync(join(output, 'proxy', 'scripts'), { recursive: true });
+copyFileSync(join(root, 'scripts', 'agent-cli.mjs'), join(output, 'proxy', 'scripts', 'agent-cli.mjs'));
 writeFileSync(join(output, 'proxy.js'), "import { startServer } from './proxy/proxy.js';\nstartServer();\n");
 cpSync(join(root, 'node_modules'), join(output, 'node_modules'), { recursive: true });
 

@@ -21,6 +21,7 @@ import { createPartDocumentService, extractOfficialDocuments } from './server/pa
 import { createPartDetailService } from './server/part-detail-service.js';
 import { createConstraintHubService } from './server/constraint-hub-service.js';
 import { createConstraintPackageStore } from './server/constraint-package-store.js';
+import { resolveAgentDataRoot } from './server/agent-data-root.js';
 import { registerAiServiceRoutes } from './routes/ai-services.js';
 import { registerBuildArtifactRoutes } from './routes/build-artifacts.js';
 import { registerBuildRoutes } from './routes/build.js';
@@ -62,6 +63,7 @@ const PART_DOCUMENT_MAX_HTML_BYTES = 2 * 1024 * 1024;
 const PART_DOCUMENT_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const PART_DOCUMENT_MAX_RESULTS = 24;
 const PART_DOCUMENT_CACHE_TTL_MS = 10 * 60 * 1000;
+const AGENT_DATA_ROOT = resolveAgentDataRoot();
 const systemSerialAdapter = {
   list: () => SerialPort.list(),
   create: options => new SerialPort(options),
@@ -220,7 +222,7 @@ const buildService = createBuildService({
   maxHashJobs: MAX_ARTIFACT_HASH_JOBS,
   maxArtifactBytes: MAX_SELECTED_FILE_BYTES,
 });
-const constraintPackageStore = createConstraintPackageStore({ rootDir: join(process.cwd(), '.embedkit-state', 'constraint-hub'), getSelection: fileSelectionService.getSelection });
+const constraintPackageStore = createConstraintPackageStore({ rootDir: join(AGENT_DATA_ROOT, 'constraint-hub'), getSelection: fileSelectionService.getSelection });
 const constraintHubService = createConstraintHubService({ candidateEnabled: process.env.EMBEDKIT_CONSTRAINT_CANDIDATE_PREVIEW === '1', packageStore: constraintPackageStore });
 
 export { createBuildCommand, parseBuildDiagnostic };

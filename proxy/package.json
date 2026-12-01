@@ -7,6 +7,8 @@
   "scripts": {
     "start": "node proxy.js",
     "package:portable": "node scripts/build-portable-package.mjs",
+    "constraints:status": "node scripts/agent-cli.mjs constraints status --json",
+    "diagnostics:export": "node scripts/agent-cli.mjs diagnostics export",
     "test": "node --test",
     "serial:list": "node scripts/serial-device-acceptance.mjs --list",
     "serial:self-test": "node scripts/serial-device-acceptance.mjs --self-test",

@@ -224,6 +224,55 @@
       "tests": ["authorized selections, explicit confirmation, external trust root, symlink and size rejection, staged verification, duplicate import, damaged-registry recovery and portable dependency loading"],
       "humanGateIds": [],
       "checkpointGroup": "phase-1-formal-package-store"
+    },
+    {
+      "id": "phase-1-local-diagnostics",
+      "phase": 1,
+      "requirementIds": ["CH-LIFE-01", "CH-PRIV-01"],
+      "dependsOn": ["phase-1-formal-package-store"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "read-only-parallel",
+      "inputGlobs": [
+        "proxy/server/agent-data-root.js",
+        "proxy/server/agent-data-root.test.js",
+        "proxy/scripts/agent-cli.mjs",
+        "proxy/scripts/agent-cli.test.mjs",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/scripts/build-portable-package.mjs"
+      ],
+      "writeAllowlist": [
+        "proxy/server/agent-data-root.js",
+        "proxy/server/agent-data-root.test.js",
+        "proxy/scripts/agent-cli.mjs",
+        "proxy/scripts/agent-cli.test.mjs",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/scripts/build-portable-package.mjs"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "proxy/server/agent-data-root.test.js", "proxy/scripts/agent-cli.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "--test"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["proxy/scripts/agent-cli.mjs", "proxy/server/agent-data-root.js"],
+      "artifactBytesLimit": 262144,
+      "tests": ["documented per-user data roots, absolute override validation, Pages-independent status, damaged-registry recovery exit and path-free diagnostic export"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-local-diagnostics"
     }
   ]
 }
