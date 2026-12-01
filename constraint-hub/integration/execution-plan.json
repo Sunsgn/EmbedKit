@@ -42,10 +42,50 @@
       "checkpointGroup": "phase-0-bootstrap"
     },
     {
+      "id": "phase-0-local-compatibility-probe",
+      "phase": 0,
+      "requirementIds": ["CH-COMP-01", "CH-RUN-01", "CH-AUTO-01"],
+      "dependsOn": ["phase-0-orchestrator-bootstrap"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "constraint-hub/integration/probes/local-compatibility-probe.mjs",
+        "constraint-hub/integration/probes/local-compatibility-probe.test.mjs",
+        "constraint-hub/mcp/project-server.mjs",
+        ".codex/config.toml",
+        ".mcp.json",
+        ".gemini/settings.json"
+      ],
+      "writeAllowlist": ["constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json"],
+      "commands": [
+        {
+          "argv": ["node", "--test", "constraint-hub/integration/probes/local-compatibility-probe.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "constraint-hub/integration/probes/local-compatibility-probe.mjs", "--output", "constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json"],
+      "artifactBytesLimit": 262144,
+      "tests": ["shell-free client detection, bounded stdio call, redacted evidence and candidate-only degradation"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-0-probes"
+    },
+    {
       "id": "phase-0-external-compatibility-probes",
       "phase": 0,
       "requirementIds": ["CH-COMP-01", "CH-PAGE-01", "CH-RUN-01", "CH-LIFE-01"],
-      "dependsOn": ["phase-0-orchestrator-bootstrap"],
+      "dependsOn": ["phase-0-local-compatibility-probe"],
       "platforms": ["win32", "linux", "darwin"],
       "executionMode": "read-only-parallel",
       "inputGlobs": ["docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md", "constraint-hub/compatibility/**"],
