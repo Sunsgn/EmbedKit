@@ -3,10 +3,13 @@ import { access, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const root = resolve(import.meta.dirname, '..');
-const html = await readFile(resolve(root, 'dist', 'index.html'), 'utf8');
+const buildDirectory = process.env.EMBEDKIT_PAGES_BUILD_DIR
+  ? resolve(process.env.EMBEDKIT_PAGES_BUILD_DIR)
+  : resolve(root, 'dist');
+const html = await readFile(resolve(buildDirectory, 'index.html'), 'utf8');
 const app = await readFile(resolve(root, 'src', 'App.tsx'), 'utf8');
-const manifest = JSON.parse(await readFile(resolve(root, 'dist', 'manifest.webmanifest'), 'utf8'));
-const serviceWorker = await readFile(resolve(root, 'dist', 'sw.js'), 'utf8');
+const manifest = JSON.parse(await readFile(resolve(buildDirectory, 'manifest.webmanifest'), 'utf8'));
+const serviceWorker = await readFile(resolve(buildDirectory, 'sw.js'), 'utf8');
 const references = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(match => match[1]);
 const localReferences = references.filter(value => value.startsWith('/'));
 
@@ -24,7 +27,7 @@ assert.match(serviceWorker, /pathname\.startsWith\(`\$\{scope\.pathname\}api\/`\
 for (const reference of localReferences) {
   const relative = reference.slice('/EmbedKit/'.length);
   assert.ok(relative && !relative.includes('..'), `Invalid production asset path: ${reference}`);
-  await access(resolve(root, 'dist', relative));
+  await access(resolve(buildDirectory, relative));
 }
 
 console.log(`GitHub Pages build verified: ${localReferences.length} local references use /EmbedKit/ and exist.`);

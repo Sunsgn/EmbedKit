@@ -298,6 +298,8 @@
         "frontend/package.json",
         "frontend/package-lock.json",
         "frontend/scripts/check-dependency-security.mjs",
+        "frontend/scripts/build-pages-verification.mjs",
+        "frontend/scripts/verify-pages-build.mjs",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "writeAllowlist": [
@@ -317,6 +319,8 @@
         "frontend/package.json",
         "frontend/package-lock.json",
         "frontend/scripts/check-dependency-security.mjs",
+        "frontend/scripts/build-pages-verification.mjs",
+        "frontend/scripts/verify-pages-build.mjs",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "commands": [
@@ -353,7 +357,7 @@
           "expectedExitCodes": [0]
         },
         {
-          "argv": ["node", "node_modules/vite/bin/vite.js", "build"],
+          "argv": ["node", "scripts/build-pages-verification.mjs"],
           "workingDirectory": "frontend",
           "timeoutMs": 300000,
           "networkPolicy": "deny",
