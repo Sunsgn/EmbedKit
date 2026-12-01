@@ -10,6 +10,7 @@ import { createAiDiscovery } from './server/ai-discovery.js';
 import { createForwardProxy } from './server/forward-proxy.js';
 import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './server/build-service.js';
 import { scanProjectDirectory } from './server/project-scanner.js';
+import { createProjectDirectoryService } from './server/project-directory-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
 import { createSerialSessionService, receiveSerialData, validateSerialOptions } from './server/serial-session-service.js';
@@ -179,6 +180,7 @@ const fileSelectionService = createFileSelectionService({
   maxChunkBytes: MAX_FILE_CHUNK_BYTES,
   ttlMs: FILE_SELECTION_TTL_MS,
 });
+const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
 const serialDriverService = createSerialDriverService({
   listPorts: systemSerialAdapter.list,
@@ -260,6 +262,8 @@ registerFileAnalysisRoutes(agentRouter, {
     const body = await readJSONBody(req);
     return scanSelectedProject(body.selectionId, body);
   },
+  createProjectDirectory: async req => projectDirectoryService.create(await readJSONBody(req)),
+  rollbackProjectDirectory: projectDirectoryService.rollback,
   revokeSelection: fileSelectionService.revoke,
   getSelection: fileSelectionService.getSelection,
   readChunk: fileSelectionService.readChunk,

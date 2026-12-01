@@ -284,6 +284,9 @@
       "inputGlobs": [
         "frontend/src/pages/EngineeringProjectsPage.tsx",
         "frontend/src/pages/EngineeringProjectsPage.test.tsx",
+        "frontend/src/application/agent/routes.ts",
+        "frontend/src/services/projectDirectory.ts",
+        "frontend/src/services/projectDirectory.test.ts",
         "frontend/src/features/project/constraintIntegrationIntent.ts",
         "frontend/src/features/project/constraintIntegrationIntent.test.ts",
         "frontend/src/features/project/engineeringProjectArchive.ts",
@@ -300,11 +303,23 @@
         "frontend/scripts/check-dependency-security.mjs",
         "frontend/scripts/build-pages-verification.mjs",
         "frontend/scripts/verify-pages-build.mjs",
+        "contracts/agent-api.js",
+        "contracts/agent-api.test.js",
+        "proxy/proxy.js",
+        "proxy/proxy.test.js",
+        "proxy/routes/files-analysis.js",
+        "proxy/server/project-directory-service.js",
+        "proxy/server/project-directory-service.test.js",
+        "proxy/README.md",
+        "docs/ENGINEERING_PROJECT_WORKBENCH.md",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "writeAllowlist": [
         "frontend/src/pages/EngineeringProjectsPage.tsx",
         "frontend/src/pages/EngineeringProjectsPage.test.tsx",
+        "frontend/src/application/agent/routes.ts",
+        "frontend/src/services/projectDirectory.ts",
+        "frontend/src/services/projectDirectory.test.ts",
         "frontend/src/features/project/constraintIntegrationIntent.ts",
         "frontend/src/features/project/constraintIntegrationIntent.test.ts",
         "frontend/src/features/project/engineeringProjectArchive.ts",
@@ -321,9 +336,26 @@
         "frontend/scripts/check-dependency-security.mjs",
         "frontend/scripts/build-pages-verification.mjs",
         "frontend/scripts/verify-pages-build.mjs",
+        "contracts/agent-api.js",
+        "contracts/agent-api.test.js",
+        "proxy/proxy.js",
+        "proxy/proxy.test.js",
+        "proxy/routes/files-analysis.js",
+        "proxy/server/project-directory-service.js",
+        "proxy/server/project-directory-service.test.js",
+        "proxy/README.md",
+        "docs/ENGINEERING_PROJECT_WORKBENCH.md",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "commands": [
+        {
+          "argv": ["node", "--test", "server/project-directory-service.test.js", "proxy.test.js", "../contracts/agent-api.test.js"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA"],
+          "expectedExitCodes": [0]
+        },
         {
           "argv": ["node", "--test", "tests/traceKit.test.mjs", "tests/testFlow.test.mjs", "tests/statusTextContrast.test.mjs", "tests/runtimeTrace.test.mjs", "tests/projectArchitecture.test.mjs", "tests/programBehavior.test.mjs", "tests/mapAnalyzer.test.mjs", "tests/learningProgress.test.mjs", "tests/executionAdapters.test.mjs", "tests/embeddedTools.test.mjs", "tests/embeddedSources.test.mjs"],
           "workingDirectory": "frontend",
@@ -375,7 +407,7 @@
       ],
       "expectedArtifacts": ["frontend/src/pages/EngineeringProjectsPage.tsx", "frontend/src/features/project/constraintIntegrationIntent.ts"],
       "artifactBytesLimit": 1048576,
-      "tests": ["create, scan and archive-import intent generation; canonical digest validation; v4-to-v5 migration; Agent offline and write-disabled status; Pages production build"],
+      "tests": ["exclusive local project directory creation and empty-only rollback; create, scan and archive-import intent generation; canonical digest validation; v4-to-v5 migration; Agent offline and write-disabled status; Pages production build"],
       "humanGateIds": [],
       "checkpointGroup": "phase-1-project-entry-surface"
     }

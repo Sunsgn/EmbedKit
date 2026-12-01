@@ -9,12 +9,14 @@ import { scanSelectedProject } from '../services/projectScan';
 import { getConstraintHubStatus } from '../services/constraintHub';
 import { createEngineeringProjectArchive } from '../features/project/engineeringProjectArchive';
 import { createEngineeringProject } from '../types/product';
+import { createProjectDirectory, rollbackProjectDirectory } from '../services/projectDirectory';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
 vi.mock('../services/localFiles', () => ({ selectLocalDirectory: vi.fn(), revokeLocalPath: vi.fn() }));
 vi.mock('../services/projectScan', () => ({ scanSelectedProject: vi.fn() }));
 vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
+vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
@@ -25,9 +27,10 @@ describe('EngineeringProjectsPage', () => {
     vi.clearAllMocks();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-create', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
     vi.mocked(getConstraintHubStatus).mockResolvedValue({ schemaVersion: 1, available: true, enabled: false, mode: 'disabled', readOnly: true, formalRelease: false, projectWrites: false, health: 'not-run', packageStore: { schemaVersion: 1, state: 'ready', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] } });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
+    vi.mocked(rollbackProjectDirectory).mockResolvedValue({ rolledBack: true });
   });
 
   it('shows project recognition as the primary workspace and keeps descriptive fields in details', async () => {
@@ -82,6 +85,38 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '空白档案' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 5, constraintIntent: expect.objectContaining({ schemaVersion: 1, releasePolicy: 'formal-only', intentDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }) })));
     expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toMatch(/[A-Z]:\\|selectionId|token/i);
+  });
+
+  it('creates one local project directory before saving the project archive', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\projects', name: 'projects', selectionId: 'parent-1' });
+    vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', name: 'motor-controller', path: 'D:\\projects\\motor-controller', createdAt: '2026-12-01T00:00:00.000Z' });
+    renderPage();
+    await screen.findByText('从真实工程目录开始');
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'motor-controller' } });
+    fireEvent.click(screen.getByRole('button', { name: '选择父目录并创建' }));
+    await waitFor(() => expect(createProjectDirectory).toHaveBeenCalledWith('parent-1', 'motor-controller'));
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'motor-controller', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'motor-controller' }, pathStatus: 'available' })));
+    expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toContain('D:\\projects');
+    expect(revokeLocalPath).toHaveBeenCalledWith('parent-1');
+    expect(rollbackProjectDirectory).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the unchanged empty directory when project archive persistence fails', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', selectionId: 'parent-1' });
+    vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', name: 'demo', path: 'D:\\projects\\demo', createdAt: '2026-12-01T00:00:00.000Z' });
+    vi.mocked(saveEngineeringProject).mockRejectedValueOnce(new Error('storage unavailable'));
+    renderPage();
+    await screen.findByText('从真实工程目录开始');
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
+    fireEvent.click(screen.getByRole('button', { name: '选择父目录并创建' }));
+    await waitFor(() => expect(rollbackProjectDirectory).toHaveBeenCalledWith('operation-1'));
+    expect(await screen.findByText(/已回滚本次创建的空目录/)).toBeVisible();
   });
 
   it('generates or preserves the constraint intent when importing a project archive', async () => {

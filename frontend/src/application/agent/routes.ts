@@ -12,6 +12,8 @@ export const agentPaths = Object.freeze({
   fileSelection: (id: string) => `/api/files/selections/${segment(id)}`,
   fileChunk: (id: string, offset: number, length: number) => `/api/files/selections/${segment(id)}/chunk?offset=${segment(offset)}&length=${segment(length)}`,
   projectScan: AGENT_ROUTES.projectScan.path,
+  projectDirectoryCreate: AGENT_ROUTES.projectDirectoryCreate.path,
+  projectDirectoryRollback: (id: string) => AGENT_ROUTES.projectDirectoryRollback.path.replace(':operationId', segment(id)),
   buildDetect: AGENT_ROUTES.buildDetect.path,
   buildJobs: AGENT_ROUTES.buildJobs.path,
   buildJob: (id: string, after?: number) => `${AGENT_ROUTES.buildJob.path.replace(':jobId', segment(id))}${after === undefined ? '' : `?after=${segment(after)}`}`,

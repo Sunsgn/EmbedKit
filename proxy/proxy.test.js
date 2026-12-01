@@ -423,6 +423,27 @@ test('opens a controlled system picker and validates the selected path type', as
   } finally { configureFilePickerAdapter(null); }
 });
 
+test('creates and safely rolls back a local project root through the Agent API', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'embedkit-project-api-'));
+  configureFilePickerAdapter({ select: async () => ({ path: parent }) });
+  try {
+    const selected = await (await fetch(`${agentBaseUrl}/api/files/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'directory' }) })).json();
+    const createResponse = await fetch(`${agentBaseUrl}/api/projects/directories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentSelectionId: selected.selectionId, name: 'motor-controller' }) });
+    assert.equal(createResponse.status, 201);
+    const created = await createResponse.json();
+    assert.equal(created.path, join(parent, 'motor-controller'));
+    assert.equal((await stat(created.path)).isDirectory(), true);
+
+    const conflict = await fetch(`${agentBaseUrl}/api/projects/directories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentSelectionId: selected.selectionId, name: 'MOTOR-CONTROLLER' }) });
+    assert.equal(conflict.status, 400);
+
+    const rollback = await fetch(`${agentBaseUrl}/api/projects/directories/${created.operationId}`, { method: 'DELETE' });
+    assert.equal(rollback.status, 200);
+    assert.deepEqual(await rollback.json(), { rolledBack: true });
+    await assert.rejects(stat(created.path), { code: 'ENOENT' });
+  } finally { configureFilePickerAdapter(null); await rm(parent, { recursive: true, force: true }); }
+});
+
 test('reads selected files only through bounded revocable selection tokens', async () => {
   const selectedPath = resolve(process.cwd(), 'package.json');
   configureFilePickerAdapter({ select: async () => ({ path: selectedPath }) });

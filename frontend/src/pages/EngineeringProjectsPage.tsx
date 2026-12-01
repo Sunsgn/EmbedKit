@@ -13,6 +13,7 @@ import { inferProjectEnvironmentRequirements } from '../features/project/project
 import { downloadBrowserText } from '../services/browserDownload';
 import { getConstraintHubStatus, type ConstraintHubStatus } from '../services/constraintHub';
 import { createPortableConstraintIntent } from '../features/project/constraintIntegrationIntent';
+import { createProjectDirectory, rollbackProjectDirectory } from '../services/projectDirectory';
 
 type AgentState = 'checking' | 'ready' | 'offline' | 'incompatible';
 type WorkspaceTab = 'overview' | 'structure' | 'details';
@@ -23,16 +24,17 @@ export default function EngineeringProjectsPage() {
   const navigate = useNavigate();
   const [projects, setProjects] = useState<EngineeringProject[]>([]), [selectedId, setSelectedId] = useState(''), [message, setMessage] = useState('');
   const [search, setSearch] = useState(''), [tab, setTab] = useState<WorkspaceTab>('overview'), [agentState, setAgentState] = useState<AgentState>('checking'), [scanning, setScanning] = useState(false);
+  const [canCreateLocalProject, setCanCreateLocalProject] = useState(false), [showCreate, setShowCreate] = useState(false), [projectName, setProjectName] = useState(''), [creating, setCreating] = useState(false);
   const [prepareConstraints, setPrepareConstraints] = useState(true), [constraintStatus, setConstraintStatus] = useState<ConstraintHubStatus | null>(null), [constraintStatusState, setConstraintStatusState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const project = projects.find(item => item.id === selectedId) ?? projects[0] ?? null;
   const binding = project ? getProjectLocalBinding(project.id) : null;
   const filteredProjects = useMemo(() => projects.filter(item => `${item.name} ${item.group ?? ''} ${item.tags.join(' ')}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || (b.lastOpenedAt ?? b.updatedAt).localeCompare(a.lastOpenedAt ?? a.updatedAt)), [projects, search]);
 
-  useEffect(() => { let stopped = false; void listEngineeringProjects().then(loaded => { if (stopped) return; setProjects(loaded); setSelectedId(loaded[0]?.id ?? ''); }).catch(reason => setMessage(`加载失败：${reason instanceof Error ? reason.message : String(reason)}`)); void getAgentStatus().then(async status => { if (stopped) return; setAgentState(hasAgentCapability(status, 'project-scan') ? 'ready' : 'incompatible'); if (!hasAgentCapability(status, 'constraint-hub-readonly-diagnostics')) { setConstraintStatusState('unavailable'); return; } try { const value = await getConstraintHubStatus(); if (!stopped) { setConstraintStatus(value); setConstraintStatusState('ready'); } } catch { if (!stopped) setConstraintStatusState('unavailable'); } }).catch(() => { if (!stopped) { setAgentState('offline'); setConstraintStatusState('unavailable'); } }); return () => { stopped = true; }; }, []);
+  useEffect(() => { let stopped = false; void listEngineeringProjects().then(loaded => { if (stopped) return; setProjects(loaded); setSelectedId(loaded[0]?.id ?? ''); }).catch(reason => setMessage(`加载失败：${reason instanceof Error ? reason.message : String(reason)}`)); void getAgentStatus().then(async status => { if (stopped) return; setAgentState(hasAgentCapability(status, 'project-scan') ? 'ready' : 'incompatible'); setCanCreateLocalProject(hasAgentCapability(status, 'project-create')); if (!hasAgentCapability(status, 'constraint-hub-readonly-diagnostics')) { setConstraintStatusState('unavailable'); return; } try { const value = await getConstraintHubStatus(); if (!stopped) { setConstraintStatus(value); setConstraintStatusState('ready'); } } catch { if (!stopped) setConstraintStatusState('unavailable'); } }).catch(() => { if (!stopped) { setAgentState('offline'); setCanCreateLocalProject(false); setConstraintStatusState('unavailable'); } }); return () => { stopped = true; }; }, []);
 
   const commit = async (next: EngineeringProject, success = '已保存') => {
-    try { await saveEngineeringProject(next); setProjects(all => all.some(item => item.id === next.id) ? all.map(item => item.id === next.id ? next : item) : [next, ...all]); setMessage(success); }
-    catch (reason) { setMessage(`保存失败：${reason instanceof Error ? reason.message : String(reason)}`); }
+    try { await saveEngineeringProject(next); setProjects(all => all.some(item => item.id === next.id) ? all.map(item => item.id === next.id ? next : item) : [next, ...all]); setMessage(success); return true; }
+    catch (reason) { setMessage(`保存失败：${reason instanceof Error ? reason.message : String(reason)}`); return false; }
   };
   const updateProject = (patch: Partial<EngineeringProject>) => { if (project) void commit({ ...project, ...patch, updatedAt: new Date().toISOString() }); };
   const openProject = (item: EngineeringProject) => { const next = { ...item, lastOpenedAt: new Date().toISOString() }; setSelectedId(item.id); setTab('overview'); setProjects(all => all.map(current => current.id === item.id ? next : current)); void saveEngineeringProject(next).catch(() => setMessage('最近打开时间保存失败，工程内容未受影响')); };
@@ -56,6 +58,28 @@ export default function EngineeringProjectsPage() {
   };
 
   const addManualProject = () => { const created = prepareConstraintIntent(createEngineeringProject(`工程项目 ${projects.length + 1}`)); void commit(created, created.constraintIntent ? '已创建空白工程档案并生成约束接入意图' : '已创建空白工程档案'); setSelectedId(created.id); setTab('details'); };
+  const createLocalProject = async () => {
+    if (!canCreateLocalProject) { setMessage('Local Agent 不支持本地工程目录创建，请更新本地助手'); return; }
+    setCreating(true); setMessage('请选择新工程的父目录…'); let parentSelectionId = '', operationId = '', saved = false;
+    try {
+      const parent = await selectLocalDirectory();
+      if (parent.cancelled || !parent.selectionId) { setMessage('已取消父目录选择，未创建工程'); return; }
+      parentSelectionId = parent.selectionId;
+      const created = await createProjectDirectory(parentSelectionId, projectName), now = new Date().toISOString();
+      operationId = created.operationId;
+      const next = prepareConstraintIntent({ ...createEngineeringProject(created.name), source: { kind: 'local-directory', displayName: created.name }, pathStatus: 'available', lastOpenedAt: now, updatedAt: now });
+      saved = await commit(next, `已创建本地工程目录“${created.name}”`);
+      if (!saved) throw new Error('工程目录已创建，但工程档案保存失败');
+      saveProjectLocalBinding({ projectId: next.id, path: created.path, verifiedAt: now }); setSelectedId(next.id); setTab('overview'); setShowCreate(false); setProjectName('');
+    } catch (reason) {
+      let rollback = '';
+      if (operationId && !saved) {
+        try { await rollbackProjectDirectory(operationId); rollback = '；已回滚本次创建的空目录'; }
+        catch { rollback = '；空目录未能自动回滚，请检查其中是否已出现用户文件'; }
+      }
+      setMessage(`本地工程创建失败：${reason instanceof Error ? reason.message : String(reason)}${rollback}`);
+    } finally { if (parentSelectionId) await revokeLocalPath(parentSelectionId).catch(() => undefined); setCreating(false); }
+  };
   const removeProject = async () => { if (!project || !window.confirm(`删除工程项目“${project.name}”？本地源码不会被删除。`)) return; await deleteEngineeringProject(project.id); deleteProjectLocalBinding(project.id); const rest = projects.filter(item => item.id !== project.id); setProjects(rest); setSelectedId(rest[0]?.id ?? ''); setMessage('工程记录已删除，本地目录未改变'); };
   const downloadProject = () => { if (project) downloadBrowserText(createEngineeringProjectArchive(project), `embedkit-project-${project.name || project.id}.json`, 'application/json;charset=utf-8'); };
   const importProject = async (file: File) => {
@@ -74,7 +98,7 @@ export default function EngineeringProjectsPage() {
   return <div className="h-full overflow-hidden p-4"><div className="mx-auto grid h-full max-w-[1700px] grid-cols-[250px_minmax(0,1fr)] gap-3">
     <aside className="flex min-h-0 flex-col rounded-xl border border-[#30363d] bg-[#0d1117]"><div className="border-b border-[#30363d] p-3"><div className="flex items-center justify-between"><div><h1 className="text-sm font-semibold">工程中心</h1><p className="text-[10px] text-gray-600">程序说明、目录证据与已有材料</p></div><button onClick={() => void chooseAndScan()} disabled={scanning} className="rounded bg-blue-600 p-1.5 disabled:opacity-40" title="选择本地工程目录"><FolderOpen size={14} /></button></div><label className="mt-3 flex items-center gap-2 rounded border border-[#30363d] bg-[#111820] px-2"><Search size={12} className="text-gray-600" /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="搜索工程、分组或标签" className="min-w-0 flex-1 bg-transparent py-1.5 text-[11px] outline-none" /></label></div>
       <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2 scrollbar-thin">{filteredProjects.map(item => <button key={item.id} onClick={() => openProject(item)} className={`w-full rounded-lg border p-2.5 text-left ${item.id === project?.id ? 'border-blue-500/50 bg-blue-500/10' : 'border-transparent hover:bg-[#161b22]'}`}><span className="flex items-center gap-1"><b className="block min-w-0 flex-1 truncate text-xs">{item.name}</b>{item.favorite && <Star size={10} className="fill-yellow-400 text-yellow-400" />}</span><small className="mt-1 block truncate text-[9px] text-gray-600">{item.source?.kind === 'local-directory' ? '本地目录' : '手工档案'} · {item.inventory ? `${item.inventory.sourceFileCount} 源码` : '未扫描'}</small></button>)}{filteredProjects.length === 0 && <p className="px-3 py-8 text-center text-xs text-gray-600">没有匹配的工程</p>}</div>
-      <div className="border-t border-[#30363d] p-2"><label className="mb-2 flex items-start gap-2 rounded bg-blue-500/5 p-2 text-[9px] leading-4 text-gray-400"><input type="checkbox" checked={prepareConstraints} onChange={event => setPrepareConstraints(event.target.checked)} className="mt-0.5" /><span><b className="block text-blue-300">创建/导入时准备约束接入</b>只生成无路径、无凭据的正式包接入意图；写入工程配置仍需本机批准。</span></label><div className="grid grid-cols-2 gap-1"><button onClick={addManualProject} className="flex items-center justify-center gap-1 rounded border border-[#30363d] py-1.5 text-[10px] text-gray-400"><Plus size={11} />空白档案</button><label className="flex cursor-pointer items-center justify-center gap-1 rounded border border-[#30363d] py-1.5 text-[10px] text-gray-400"><FileUp size={11} />导入<input type="file" accept="application/json,.json" className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) void importProject(file); event.currentTarget.value = ''; }} /></label></div></div>
+      <div className="border-t border-[#30363d] p-2"><label className="mb-2 flex items-start gap-2 rounded bg-blue-500/5 p-2 text-[9px] leading-4 text-gray-400"><input type="checkbox" checked={prepareConstraints} onChange={event => setPrepareConstraints(event.target.checked)} className="mt-0.5" /><span><b className="block text-blue-300">创建/导入时准备约束接入</b>只生成无路径、无凭据的正式包接入意图；写入工程配置仍需本机批准。</span></label><button onClick={() => setShowCreate(true)} disabled={!canCreateLocalProject || creating} className="mb-1 flex w-full items-center justify-center gap-1 rounded bg-blue-600 py-1.5 text-[10px] text-white disabled:opacity-40"><FolderOpen size={11} />新建本地工程</button><div className="grid grid-cols-2 gap-1"><button onClick={addManualProject} className="flex items-center justify-center gap-1 rounded border border-[#30363d] py-1.5 text-[10px] text-gray-400"><Plus size={11} />空白档案</button><label className="flex cursor-pointer items-center justify-center gap-1 rounded border border-[#30363d] py-1.5 text-[10px] text-gray-400"><FileUp size={11} />导入<input type="file" accept="application/json,.json" className="hidden" onChange={event => { const file = event.target.files?.[0]; if (file) void importProject(file); event.currentTarget.value = ''; }} /></label></div></div>
     </aside>
     <main className="min-h-0 overflow-y-auto rounded-xl border border-[#30363d] bg-[#0d1117] scrollbar-thin">
       {!project ? <div className="flex h-full min-h-[420px] flex-col items-center justify-center p-8 text-center"><span className="mb-4 rounded-2xl bg-blue-500/10 p-4 text-blue-400"><FolderSearch size={30} /></span><h2 className="text-lg font-semibold">从真实工程目录开始</h2><p className="mt-2 max-w-xl text-xs leading-6 text-gray-500">Local Agent 只在你明确选择的目录内进行有界扫描，返回工程标记、相对路径证据和构建产物元数据；不会上传源码，也不会替代 Keil、IAR 或现有工具链。</p><button onClick={() => void chooseAndScan()} disabled={scanning || agentState !== 'ready'} className="mt-5 flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm disabled:opacity-40"><FolderOpen size={15} />选择本地工程目录</button><p className="mt-3 text-[10px] text-gray-600">{agentState === 'checking' ? '正在检查 Local Agent…' : agentState === 'ready' ? 'Local Agent 已就绪' : agentState === 'incompatible' ? '请更新 Local Agent 以支持工程扫描' : 'Local Agent 离线；仍可导入已有工程档案或创建空白档案'}</p></div> : <>
@@ -97,5 +121,6 @@ export default function EngineeringProjectsPage() {
         </div>
       </>}
     </main>
+    {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="create-local-project-title" className="w-full max-w-md rounded-xl border border-[#30363d] bg-[#161b22] p-5 shadow-2xl"><h2 id="create-local-project-title" className="text-base font-semibold">新建本地工程</h2><p className="mt-2 text-xs leading-5 text-gray-500">输入工程目录名，然后选择父目录。Local Agent 只会排他创建一个新的空工程根目录，不预建芯片、RTOS、IDE 或业务模板。</p><label className="mt-4 block text-xs text-gray-400">工程目录名<input autoFocus value={projectName} onChange={event => setProjectName(event.target.value)} placeholder="例如 motor-controller" maxLength={80} className="field mt-1" /></label><p className="mt-2 text-[10px] text-gray-600">名称按约束文档执行跨平台字符、保留名和大小写冲突检查。</p>{message && <p className="mt-3 rounded border border-yellow-500/20 bg-yellow-500/5 p-2 text-[10px] text-yellow-300">{message}</p>}<div className="mt-5 flex justify-end gap-2"><button onClick={() => { setShowCreate(false); setProjectName(''); }} disabled={creating} className="rounded border border-[#30363d] px-3 py-2 text-xs text-gray-400 disabled:opacity-40">取消</button><button onClick={() => void createLocalProject()} disabled={creating || !projectName.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-40">{creating ? '正在创建…' : '选择父目录并创建'}</button></div></section></div>}
   </div></div>;
 }
