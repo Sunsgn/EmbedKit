@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Download, FileSearch, Search } from 'lucide-react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { analyzeSelectedElf, lookupElfAddress, type ElfAddressLookup, type ElfAnalysis } from '../../services/elfAgent';
@@ -7,6 +7,7 @@ import { parseBuildArtifactRouteState, routeStateContext, saveBuildAnalysisRecor
 import BuildAnalysisAssociation from '../../features/project/BuildAnalysisAssociation';
 import { downloadBrowserText } from '../../services/browserDownload';
 import { elfBatchCsv, parseElfAddressBatch, resolveElfAddressBatch, type ElfBatchDiagnostic, type ElfBatchResolution } from './elfBatch';
+import { compareElfAnalyses, elfSectionComparisonCsv } from './elfCompare';
 
 const size = (value: number) => value >= 1024 * 1024 ? `${(value / 1024 / 1024).toFixed(2)} MiB` : value >= 1024 ? `${(value / 1024).toFixed(2)} KiB` : `${value} B`;
 function Value({ label, value }: { label: string; value: string | number }) { return <div className="rounded-lg bg-[#0d1117] px-3 py-2"><span className="block text-[10px] text-gray-600">{label}</span><code className="mt-1 block break-all text-xs text-gray-200">{value}</code></div>; }
@@ -15,6 +16,7 @@ export default function ElfTool() {
   const [searchParams] = useSearchParams();
   const location = useLocation(), navigate = useNavigate(), consumedIncoming = useRef(false);
   const [analysis, setAnalysis] = useState<ElfAnalysis | null>(null);
+  const [baseline, setBaseline] = useState<ElfAnalysis | null>(null), [baselineName, setBaselineName] = useState(''), [baselineBusy, setBaselineBusy] = useState(false), [baselineError, setBaselineError] = useState('');
   const [fileName, setFileName] = useState('');
   const [address, setAddress] = useState(() => searchParams.get('address') || '');
   const [lookup, setLookup] = useState<ElfAddressLookup | null>(null);
@@ -25,6 +27,7 @@ export default function ElfTool() {
   const [batchSource, setBatchSource] = useState(''), [batchResults, setBatchResults] = useState<ElfBatchResolution[]>([]), [batchDiagnostics, setBatchDiagnostics] = useState<ElfBatchDiagnostic[]>([]), [batchError, setBatchError] = useState(''), [batchProgress, setBatchProgress] = useState(''), [batchBusy, setBatchBusy] = useState(false);
   const batchAbort = useRef<AbortController | null>(null);
   const [associationContext, setAssociationContext] = useState<BuildAnalysisContext | null>(null), [associationRevision, setAssociationRevision] = useState(0);
+  const comparison = useMemo(() => baseline && analysis ? compareElfAnalyses(baseline, analysis) : null, [analysis, baseline]);
 
   const consumeSelection = useCallback(async (selectionId: string, name: string, context: BuildAnalysisContext | null = null) => {
     setAssociationContext(context);
@@ -37,6 +40,7 @@ export default function ElfTool() {
     finally { setBusy(false); }
   }, []);
   const select = async () => { setBusy(true); setError(''); try { const selected = await selectLocalFile(); if (!selected.cancelled && selected.selectionId) await consumeSelection(selected.selectionId, selected.name || 'ELF'); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } finally { setBusy(false); } };
+  const selectBaseline = async () => { setBaselineBusy(true); setBaselineError(''); try { const selected = await selectLocalFile(); if (selected.cancelled || !selected.selectionId) return; let nextBaseline: ElfAnalysis; try { nextBaseline = await analyzeSelectedElf(selected.selectionId); } finally { await revokeLocalPath(selected.selectionId).catch(() => undefined); } setBaseline(nextBaseline); setBaselineName(selected.name || 'ELF 基线'); } catch (reason) { setBaselineError(reason instanceof Error ? reason.message : String(reason)); } finally { setBaselineBusy(false); } };
   useEffect(() => {
     const incoming = parseBuildArtifactRouteState(location.state);
     if (consumedIncoming.current || !incoming) return;
@@ -73,10 +77,11 @@ export default function ElfTool() {
     <BuildAnalysisAssociation context={associationContext} revision={associationRevision} />
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <button onClick={() => void select()} disabled={busy} className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-40"><FileSearch size={14} />{busy ? '正在分析…' : '选择 ELF / AXF / OUT'}</button>
+      <button onClick={() => void selectBaseline()} disabled={baselineBusy} className="inline-flex items-center gap-1 rounded border border-[#30363d] px-3 py-2 text-xs text-gray-300 disabled:opacity-40"><FileSearch size={13} />{baselineBusy ? '分析基线…' : '选择比较基线'}</button>
       <span className="min-w-0 flex-1 truncate text-xs text-gray-500">{fileName || '通过 Local Agent 系统选择器读取，不要求重新编译'}</span>
       <button onClick={download} disabled={!analysis} className="inline-flex items-center gap-1 rounded border border-[#30363d] px-3 py-2 text-xs text-gray-400 disabled:opacity-30"><Download size={13} />导出 JSON</button>
     </div>
-    {error && <div className="mb-3 rounded border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">{error}</div>}
+    {(error || baselineError) && <div className="mb-3 rounded border border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">{error || baselineError}</div>}
     {analysis && <>
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         <Value label="格式" value={`${analysis.bits}-bit ${analysis.byteOrder}-endian`} /><Value label="目标架构" value={`${analysis.machine} (${analysis.machineId})`} />
@@ -85,6 +90,8 @@ export default function ElfTool() {
         <Value label="DWARF" value={analysis.hasDwarf ? `${analysis.dwarfSections.join(', ')}${analysis.dwarfVersions.length ? ` / v${analysis.dwarfVersions.join(', v')}` : ''}` : '未发现'} /><Value label="源码定位能力" value={analysis.hasSourceLines ? `${analysis.dwarfLineCount} 条源码行` : analysis.hasSymbols ? '函数/对象级' : '仅地址/节区级'} />
       </div>
       {analysis.warnings.length > 0 && <div className="mt-3 rounded border border-yellow-500/20 bg-yellow-500/5 p-3 text-xs text-yellow-300">{analysis.warnings.join('；')}</div>}
+
+      {comparison && <section className="mt-3 rounded border border-[#30363d] bg-[#0d1117] p-3"><div className="flex flex-wrap items-center gap-2"><div className="min-w-0 flex-1"><h3 className="text-xs font-semibold text-blue-300">ELF 节区版本比较</h3><p className="mt-1 truncate text-[10px] text-gray-600">基线：{baselineName} · 当前：{fileName}</p></div><button onClick={() => downloadBrowserText(`\uFEFF${elfSectionComparisonCsv(comparison)}`, `elf-sections-${Date.now()}.csv`, 'text/csv;charset=utf-8')} disabled={!comparison.compatible} className="flex items-center gap-1 rounded border border-[#30363d] px-2 py-1 text-xs disabled:opacity-30"><Download size={12} />导出比较 CSV</button></div>{!comparison.compatible ? <p role="alert" className="mt-2 text-xs text-yellow-300">不可比较：{comparison.incompatibilities.join('；')}</p> : <><div className="mt-2 flex flex-wrap gap-3 text-[10px] text-gray-400"><span>节区合计 {size(comparison.summary.baselineBytes)} → {size(comparison.summary.currentBytes)}</span><span className={comparison.summary.deltaBytes > 0 ? 'text-red-300' : 'text-green-300'}>Δ {comparison.summary.deltaBytes >= 0 ? '+' : ''}{size(Math.abs(comparison.summary.deltaBytes))}</span><span>新增 {comparison.summary.added} · 删除 {comparison.summary.removed} · 变化 {comparison.summary.changed}</span></div><div className="mt-2 max-h-56 overflow-auto"><table className="w-full min-w-[620px] text-left text-[10px]"><thead className="text-gray-600"><tr><th>节区</th><th>状态</th><th>基线</th><th>当前</th><th>增量</th><th>类型/标志</th></tr></thead><tbody>{comparison.rows.filter(item => item.status !== 'unchanged').map(item => <tr key={item.name} className="border-t border-[#30363d]"><td className="font-mono">{item.name}</td><td>{item.status}</td><td>{item.baselineSize === null ? '—' : size(item.baselineSize)}</td><td>{item.currentSize === null ? '—' : size(item.currentSize)}</td><td>{item.delta === null ? '—' : `${item.delta >= 0 ? '+' : ''}${item.delta} B`}</td><td>{item.baselineType ?? '—'}/{item.baselineFlags ?? '—'} → {item.currentType ?? '—'}/{item.currentFlags ?? '—'}</td></tr>)}</tbody></table></div><p className="mt-2 text-[9px] text-gray-600">{comparison.boundary}</p></>}</section>}
 
       <section className="mt-3 rounded border border-[#30363d] bg-[#0d1117] p-3">
         <div className="mb-2 flex flex-wrap items-end gap-2">

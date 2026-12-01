@@ -72,4 +72,29 @@ describe('ElfTool real artifact workflow', () => {
     expect(screen.getByText('Arm (40)')).toBeVisible();
     expect(screen.getByText('当前产物已记录')).toBeVisible();
   });
+
+  it('compares two authorized ELF files and preserves the last valid baseline after a failed replacement', async () => {
+    const current = vi.mocked(analyzeSelectedElf).getMockImplementation();
+    renderTool();
+    fireEvent.click(screen.getByRole('button', { name: '选择 ELF / AXF / OUT' }));
+    await screen.findByText('Arm (40)');
+
+    vi.mocked(selectLocalFile).mockResolvedValueOnce({ cancelled: false, kind: 'file', name: 'baseline.axf', path: 'D:\\build\\baseline.axf', selectionId: 'selection-baseline' });
+    vi.mocked(analyzeSelectedElf).mockResolvedValueOnce({ ...(await current!('selection-1')), analysisId: 'analysis-baseline', sections: [{ index: 1, name: '.text', type: 'PROGBITS', flags: '0x6', address: '0x8000000', offset: 256, size: 900, entrySize: 0, link: 0 }] });
+    fireEvent.click(screen.getByRole('button', { name: '选择比较基线' }));
+
+    expect(await screen.findByText('ELF 节区版本比较')).toBeVisible();
+    expect(screen.getByText('基线：baseline.axf · 当前：app.axf')).toBeVisible();
+    expect(screen.getByText('+124 B')).toBeVisible();
+    expect(screen.getByRole('button', { name: '导出比较 CSV' })).toBeEnabled();
+    await waitFor(() => expect(revokeLocalPath).toHaveBeenCalledWith('selection-baseline'));
+
+    vi.mocked(selectLocalFile).mockResolvedValueOnce({ cancelled: false, kind: 'file', name: 'broken.axf', path: 'D:\\build\\broken.axf', selectionId: 'selection-broken' });
+    vi.mocked(analyzeSelectedElf).mockRejectedValueOnce(new Error('ELF 文件损坏'));
+    fireEvent.click(screen.getByRole('button', { name: '选择比较基线' }));
+
+    expect(await screen.findByText('ELF 文件损坏')).toBeVisible();
+    expect(screen.getByText('基线：baseline.axf · 当前：app.axf')).toBeVisible();
+    await waitFor(() => expect(revokeLocalPath).toHaveBeenCalledWith('selection-broken'));
+  });
 });
