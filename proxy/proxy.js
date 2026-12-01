@@ -19,6 +19,7 @@ import { classifySerialDriverDevice, createSerialDriverService, extractUsbHardwa
 import { createAgentLogger } from './server/agent-logger.js';
 import { createPartDocumentService, extractOfficialDocuments } from './server/part-document-service.js';
 import { createPartDetailService } from './server/part-detail-service.js';
+import { createConstraintHubService } from './server/constraint-hub-service.js';
 import { registerAiServiceRoutes } from './routes/ai-services.js';
 import { registerBuildArtifactRoutes } from './routes/build-artifacts.js';
 import { registerBuildRoutes } from './routes/build.js';
@@ -28,6 +29,7 @@ import { registerNetworkSessionRoutes } from './routes/network-sessions.js';
 import { registerPartRoutes } from './routes/parts.js';
 import { registerSerialSessionRoutes } from './routes/serial-sessions.js';
 import { registerSerialSystemRoutes } from './routes/serial-system.js';
+import { registerConstraintHubRoutes } from './routes/constraint-hub.js';
 
 const PORT = process.env.EMBEDKIT_PROXY_PORT || 9999;
 const HOST = process.env.EMBEDKIT_PROXY_HOST || '127.0.0.1';
@@ -217,6 +219,7 @@ const buildService = createBuildService({
   maxHashJobs: MAX_ARTIFACT_HASH_JOBS,
   maxArtifactBytes: MAX_SELECTED_FILE_BYTES,
 });
+const constraintHubService = createConstraintHubService({ candidateEnabled: process.env.EMBEDKIT_CONSTRAINT_CANDIDATE_PREVIEW === '1' });
 
 export { createBuildCommand, parseBuildDiagnostic };
 export { scanProjectDirectory };
@@ -244,6 +247,7 @@ const agentRouter = new AgentRouter().register({
   handler: async ({ res }) => jsonRes(res, 200, { available: true, name: 'EmbedKit Local Agent', version: AGENT_VERSION, protocolVersion: AGENT_PROTOCOL_VERSION, uptimeSeconds: Math.floor(process.uptime()), serialSessions: serialSessionService.size(), networkSessions: networkSessionService.size(), buildJobs: buildService.size(), capabilities: listAgentCapabilities(process.platform) }),
 });
 registerAiServiceRoutes(agentRouter, { jsonResponse: jsonRes, detectServers, proxyRequest });
+registerConstraintHubRoutes(agentRouter, { jsonResponse: jsonRes, service: constraintHubService });
 registerPartRoutes(agentRouter, { jsonResponse: jsonRes, discoverDocuments: partDocumentService.discover, readDocument: partDocumentService.read, readPartDetails: partDetailService.lookup, maxDocumentResults: PART_DOCUMENT_MAX_RESULTS });
 registerFileAnalysisRoutes(agentRouter, {
   jsonResponse: jsonRes,

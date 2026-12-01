@@ -68,6 +68,16 @@ test('allows the development and deployed frontend origins', () => {
   assert.equal(isAllowedOrigin('https://example.com'), false);
 });
 
+test('keeps Constraint Hub candidate diagnostics disabled without affecting other Agent capabilities', async () => {
+  const statusResponse = await fetch(`${agentBaseUrl}/api/constraints/status`);
+  assert.equal(statusResponse.status, 200);
+  const status = await statusResponse.json();
+  assert.equal(status.schemaVersion, 1); assert.equal(status.enabled, false); assert.equal(status.readOnly, true); assert.equal(status.formalRelease, false); assert.equal(status.projectWrites, false);
+  const selfTest = await fetch(`${agentBaseUrl}/api/constraints/self-test`, { method: 'POST' });
+  assert.equal(selfTest.status, 409); assert.equal((await selfTest.json()).error.code, 'candidate-preview-disabled');
+  assert.equal((await fetch(`${agentBaseUrl}/api/serial/status`)).status, 200);
+});
+
 test('allows known loopback AI endpoints', () => {
   assert.equal(validateProxyTarget('http://localhost:11434/v1/chat/completions').port, '11434');
   assert.equal(validateProxyTarget('http://127.0.0.1:1234/v1/models').port, '1234');
