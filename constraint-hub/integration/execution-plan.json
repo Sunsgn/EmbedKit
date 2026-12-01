@@ -82,29 +82,42 @@
       "checkpointGroup": "phase-0-probes"
     },
     {
-      "id": "phase-0-external-compatibility-probes",
+      "id": "phase-0-safe-degradation-decisions",
       "phase": 0,
-      "requirementIds": ["CH-COMP-01", "CH-PAGE-01", "CH-RUN-01", "CH-LIFE-01"],
+      "requirementIds": ["CH-COMP-01", "CH-RUN-01"],
       "dependsOn": ["phase-0-local-compatibility-probe"],
       "platforms": ["win32", "linux", "darwin"],
-      "executionMode": "read-only-parallel",
-      "inputGlobs": ["docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md", "constraint-hub/compatibility/**"],
-      "writeAllowlist": ["constraint-hub/integration/evidence/**"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json",
+        "constraint-hub/integration/probes/phase-0-degradation-decisions.mjs",
+        "constraint-hub/integration/probes/phase-0-degradation-decisions.test.mjs"
+      ],
+      "writeAllowlist": ["constraint-hub/integration/evidence/phase-0-degradation-decisions.json"],
       "commands": [
         {
-          "argv": ["node", "scripts/constraint-integration-orchestrator.mjs", "probe", "--task", "phase-0-external-compatibility-probes"],
+          "argv": ["node", "--test", "constraint-hub/integration/probes/phase-0-degradation-decisions.test.mjs"],
           "workingDirectory": ".",
-          "timeoutMs": 300000,
-          "networkPolicy": "human-gate",
-          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "HOME"],
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "constraint-hub/integration/probes/phase-0-degradation-decisions.mjs", "--output", "constraint-hub/integration/evidence/phase-0-degradation-decisions.json"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
           "expectedExitCodes": [0]
         }
       ],
-      "expectedArtifacts": ["constraint-hub/integration/evidence/phase-0-compatibility-summary.json"],
-      "artifactBytesLimit": 2097152,
-      "tests": ["D0-01 through D0-08 evidence and explicit degradation decisions"],
-      "humanGateIds": ["HG-02", "HG-04", "HG-06"],
-      "checkpointGroup": "phase-0-probes"
+      "expectedArtifacts": ["constraint-hub/integration/evidence/phase-0-degradation-decisions.json"],
+      "artifactBytesLimit": 262144,
+      "tests": ["D0-01 through D0-08 fail closed to explicit read-only or unsupported capability declarations"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-0-decisions"
     }
   ]
 }
