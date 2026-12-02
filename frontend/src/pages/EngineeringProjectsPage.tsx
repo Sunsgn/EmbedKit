@@ -5,7 +5,7 @@ import { getAgentStatus, hasAgentCapability } from '../services/agentClient';
 import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
 import { createEngineeringProject, type EngineeringProject, type ProjectEnvironmentRequirement, type ProjectFeature } from '../types/product';
 import { createEnvironmentRequirement, createProjectFeature } from '../services/projectModel';
-import { selectLocalDirectory, revokeLocalPath } from '../services/localFiles';
+import { selectLocalDirectory, revokeLocalPath, type LocalPathSelection } from '../services/localFiles';
 import { scanSelectedProject } from '../services/projectScan';
 import { deleteProjectLocalBinding, getProjectLocalBinding, saveProjectLocalBinding } from '../services/projectLocalBindings';
 import { createEngineeringProjectArchive, ENGINEERING_PROJECT_ARCHIVE_MAX_BYTES, parseEngineeringProjectArchive } from '../features/project/engineeringProjectArchive';
@@ -20,6 +20,7 @@ type AgentState = 'checking' | 'ready' | 'offline' | 'incompatible';
 type WorkspaceTab = 'overview' | 'structure' | 'details';
 const joined = (values?: string[]) => values?.length ? values.join(' · ') : '未识别';
 const formatSize = (value: number) => value < 1024 ? `${value} B` : value < 1024 * 1024 ? `${(value / 1024).toFixed(1)} KiB` : `${(value / 1024 / 1024).toFixed(1)} MiB`;
+const displayProjectPath = (parent: string, name: string) => `${parent}${/[\\/]$/.test(parent) ? '' : parent.includes('\\') ? '\\' : '/'}${name}`;
 
 export default function EngineeringProjectsPage() {
   const navigate = useNavigate();
@@ -27,6 +28,7 @@ export default function EngineeringProjectsPage() {
   const [projects, setProjects] = useState<EngineeringProject[]>([]), [selectedId, setSelectedId] = useState(''), [message, setMessage] = useState('');
   const [search, setSearch] = useState(''), [tab, setTab] = useState<WorkspaceTab>('overview'), [agentState, setAgentState] = useState<AgentState>('checking'), [scanning, setScanning] = useState(false);
   const [canCreateLocalProject, setCanCreateLocalProject] = useState(false), [showCreate, setShowCreate] = useState(false), [projectName, setProjectName] = useState(''), [creating, setCreating] = useState(false);
+  const [selectingParent, setSelectingParent] = useState(false), [projectParent, setProjectParent] = useState<LocalPathSelection | null>(null);
   const [canInstallConstraints, setCanInstallConstraints] = useState(false);
   const [prepareConstraints, setPrepareConstraints] = useState(true), [constraintStatus, setConstraintStatus] = useState<ConstraintHubStatus | null>(null), [constraintStatusState, setConstraintStatusState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const project = projects.find(item => item.id === selectedId) ?? projects[0] ?? null;
@@ -65,15 +67,27 @@ export default function EngineeringProjectsPage() {
   };
 
   const addManualProject = () => { const created = prepareConstraintIntent(createEngineeringProject(`工程项目 ${projects.length + 1}`)); void commit(created, created.constraintIntent ? '已创建空白工程档案并生成约束接入意图' : '已创建空白工程档案'); setSelectedId(created.id); setTab('details'); };
+  const chooseProjectParent = async () => {
+    if (pickerInFlight.current) { setMessage('系统目录选择器已经打开，请完成或取消当前选择'); return; }
+    pickerInFlight.current = true; setSelectingParent(true); setMessage('请选择新工程的本地父目录…');
+    try {
+      const selected = await selectLocalDirectory();
+      if (selected.cancelled || !selected.selectionId || !selected.path) { setMessage(projectParent ? '已取消重新选择，保留原父目录' : '已取消父目录选择，未创建工程'); return; }
+      if (projectParent?.selectionId) await revokeLocalPath(projectParent.selectionId).catch(() => undefined);
+      setProjectParent(selected); setMessage(`已选择父目录：${selected.path}`);
+    } catch (reason) { setMessage(`父目录选择失败：${reason instanceof Error ? reason.message : String(reason)}`); }
+    finally { pickerInFlight.current = false; setSelectingParent(false); }
+  };
+  const closeLocalProjectDialog = async () => {
+    if (projectParent?.selectionId) await revokeLocalPath(projectParent.selectionId).catch(() => undefined);
+    setProjectParent(null); setShowCreate(false); setProjectName(''); setMessage('');
+  };
   const createLocalProject = async () => {
     if (!canCreateLocalProject) { setMessage('Local Agent 不支持本地工程目录创建，请更新本地助手'); return; }
     if (pickerInFlight.current) { setMessage('系统目录选择器已经打开，请完成或取消当前选择'); return; }
-    pickerInFlight.current = true;
-    setCreating(true); setMessage('请选择新工程的父目录…'); let parentSelectionId = '', targetSelectionId = '', operationId = '', constraintOperationId = '', saved = false; let installation: ProjectConstraintInstallation | null = null;
+    if (!projectParent?.selectionId || !projectParent.path) { setMessage('请先选择并确认本地父目录'); return; }
+    setCreating(true); setMessage('正在创建本地工程目录…'); let parentSelectionId = projectParent.selectionId, targetSelectionId = '', operationId = '', constraintOperationId = '', saved = false; let installation: ProjectConstraintInstallation | null = null;
     try {
-      const parent = await selectLocalDirectory();
-      if (parent.cancelled || !parent.selectionId) { setMessage('已取消父目录选择，未创建工程'); return; }
-      parentSelectionId = parent.selectionId;
       const created = await createProjectDirectory(parentSelectionId, projectName), now = new Date().toISOString();
       operationId = created.operationId; targetSelectionId = created.selectionId ?? '';
       if (prepareConstraints) { if (!canInstallConstraints || !targetSelectionId) throw new Error('Local Agent 不支持新工程约束文档安装，请更新本地助手'); setMessage('目录已创建，正在校验并安装约束文档…'); installation = await installProjectConstraints(targetSelectionId); constraintOperationId = installation.operationId; }
@@ -89,7 +103,7 @@ export default function EngineeringProjectsPage() {
         catch { rollback += '；空目录未能自动回滚，请检查其中是否已出现用户文件'; }
       }
       setMessage(`本地工程创建失败：${reason instanceof Error ? reason.message : String(reason)}${rollback}`);
-    } finally { if (targetSelectionId) await revokeLocalPath(targetSelectionId).catch(() => undefined); if (parentSelectionId) await revokeLocalPath(parentSelectionId).catch(() => undefined); pickerInFlight.current = false; setCreating(false); }
+    } finally { if (targetSelectionId) await revokeLocalPath(targetSelectionId).catch(() => undefined); if (parentSelectionId) await revokeLocalPath(parentSelectionId).catch(() => undefined); setProjectParent(null); setCreating(false); }
   };
   const removeProject = async () => { if (!project || !window.confirm(`删除工程项目“${project.name}”？本地源码不会被删除。`)) return; await deleteEngineeringProject(project.id); deleteProjectLocalBinding(project.id); const rest = projects.filter(item => item.id !== project.id); setProjects(rest); setSelectedId(rest[0]?.id ?? ''); setMessage('工程记录已删除，本地目录未改变'); };
   const downloadProject = () => { if (project) downloadBrowserText(createEngineeringProjectArchive(project), `embedkit-project-${project.name || project.id}.json`, 'application/json;charset=utf-8'); };
@@ -132,6 +146,6 @@ export default function EngineeringProjectsPage() {
         </div>
       </>}
     </main>
-    {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="create-local-project-title" className="w-full max-w-md rounded-xl border border-[#30363d] bg-[#161b22] p-5 shadow-2xl"><h2 id="create-local-project-title" className="text-base font-semibold">新建本地工程</h2><p className="mt-2 text-xs leading-5 text-gray-500">输入工程目录名，然后选择父目录。Local Agent 只会排他创建一个新的空工程根目录，不预建芯片、RTOS、IDE 或业务模板。</p><label className="mt-4 block text-xs text-gray-400">工程目录名<input autoFocus value={projectName} onChange={event => setProjectName(event.target.value)} placeholder="例如 motor-controller" maxLength={80} className="field mt-1" /></label><p className="mt-2 text-[10px] text-gray-600">名称按约束文档执行跨平台字符、保留名和大小写冲突检查。</p>{message && <p className="mt-3 rounded border border-yellow-500/20 bg-yellow-500/5 p-2 text-[10px] text-yellow-300">{message}</p>}<div className="mt-5 flex justify-end gap-2"><button onClick={() => { setShowCreate(false); setProjectName(''); }} disabled={creating} className="rounded border border-[#30363d] px-3 py-2 text-xs text-gray-400 disabled:opacity-40">取消</button><button onClick={() => void createLocalProject()} disabled={creating || !projectName.trim()} className="rounded bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-40">{creating ? '正在创建…' : '选择父目录并创建'}</button></div></section></div>}
+    {showCreate && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-labelledby="create-local-project-title" className="w-full max-w-md rounded-xl border border-[#30363d] bg-[#161b22] p-5 shadow-2xl"><h2 id="create-local-project-title" className="text-base font-semibold">新建本地工程</h2><p className="mt-2 text-xs leading-5 text-gray-500">先选择电脑上的父目录并在此确认，再创建工程。Local Agent 不预建芯片、RTOS、IDE 或业务源码模板。</p><label className="mt-4 block text-xs text-gray-400">工程目录名<input autoFocus value={projectName} onChange={event => setProjectName(event.target.value)} placeholder="例如 motor-controller" maxLength={80} className="field mt-1" /></label><p className="mt-2 text-[10px] text-gray-600">名称按约束文档执行跨平台字符、保留名和大小写冲突检查。</p><div className="mt-4 rounded border border-[#30363d] bg-[#0d1117] p-3"><div className="flex items-center gap-3"><div className="min-w-0 flex-1"><span className="text-[10px] text-gray-600">本地父目录</span><p className={`mt-1 truncate text-xs ${projectParent?.path ? 'text-green-300' : 'text-gray-500'}`} title={projectParent?.path}>{projectParent?.path ?? '尚未选择'}</p></div><button onClick={() => void chooseProjectParent()} disabled={creating || selectingParent} className="shrink-0 rounded border border-blue-500/30 px-3 py-2 text-xs text-blue-300 disabled:opacity-40">{selectingParent ? '选择中…' : projectParent ? '重新选择' : '选择父目录'}</button></div>{projectParent?.path && projectName.trim() ? <p className="mt-2 border-t border-[#30363d] pt-2 text-[10px] text-gray-500">将创建：<span className="text-blue-300">{displayProjectPath(projectParent.path, projectName.trim())}</span></p> : null}</div>{message && <p className="mt-3 rounded border border-yellow-500/20 bg-yellow-500/5 p-2 text-[10px] text-yellow-300">{message}</p>}<div className="mt-5 flex justify-end gap-2"><button onClick={() => void closeLocalProjectDialog()} disabled={creating || selectingParent} className="rounded border border-[#30363d] px-3 py-2 text-xs text-gray-400 disabled:opacity-40">取消</button><button onClick={() => void createLocalProject()} disabled={creating || selectingParent || !projectName.trim() || !projectParent?.selectionId} className="rounded bg-blue-600 px-3 py-2 text-xs text-white disabled:opacity-40">{creating ? '正在创建…' : '创建本地工程'}</button></div></section></div>}
   </div></div>;
 }

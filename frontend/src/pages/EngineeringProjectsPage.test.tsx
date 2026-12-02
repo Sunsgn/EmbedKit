@@ -101,7 +101,10 @@ describe('EngineeringProjectsPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'motor-controller' } });
-    fireEvent.click(screen.getByRole('button', { name: '选择父目录并创建' }));
+    fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
+    expect(await screen.findByText('D:\\projects')).toBeVisible();
+    expect(screen.getByText('D:\\projects\\motor-controller')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
     await waitFor(() => expect(createProjectDirectory).toHaveBeenCalledWith('parent-1', 'motor-controller'));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'motor-controller', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'motor-controller' }, pathStatus: 'available' })));
     expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toContain('D:\\projects');
@@ -120,7 +123,7 @@ describe('EngineeringProjectsPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
-    fireEvent.click(screen.getByRole('button', { name: '选择父目录并创建' }));
+    fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
     fireEvent.click(screen.getByTitle('选择本地工程目录'));
     expect(selectLocalDirectory).toHaveBeenCalledTimes(1);
     expect(await screen.findByText('系统目录选择器已经打开，请完成或取消当前选择')).toBeVisible();
@@ -130,7 +133,7 @@ describe('EngineeringProjectsPage', () => {
 
   it('rolls back the unchanged empty directory when project archive persistence fails', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', selectionId: 'parent-1' });
+    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\projects', selectionId: 'parent-1' });
     vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', selectionId: 'target-1', name: 'demo', path: 'D:\\projects\\demo', createdAt: '2026-12-01T00:00:00.000Z' });
     vi.mocked(saveEngineeringProject).mockRejectedValueOnce(new Error('storage unavailable'));
     renderPage();
@@ -138,7 +141,9 @@ describe('EngineeringProjectsPage', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
-    fireEvent.click(screen.getByRole('button', { name: '选择父目录并创建' }));
+    fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
+    await screen.findByText('D:\\projects');
+    fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
     await waitFor(() => expect(rollbackProjectDirectory).toHaveBeenCalledWith('operation-1'));
     expect(rollbackProjectConstraints).toHaveBeenCalledWith('constraint-op-1');
     expect(await screen.findByText(/已回滚本次创建的空目录/)).toBeVisible();
