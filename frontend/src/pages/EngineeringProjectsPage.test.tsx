@@ -111,6 +111,23 @@ describe('EngineeringProjectsPage', () => {
     expect(rollbackProjectDirectory).not.toHaveBeenCalled();
   });
 
+  it('does not open a second system picker while project creation is awaiting a directory', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    let resolveSelection!: (value: { cancelled: true; kind: 'directory' }) => void;
+    vi.mocked(selectLocalDirectory).mockImplementationOnce(() => new Promise(resolve => { resolveSelection = resolve; }));
+    renderPage();
+    await screen.findByText('从真实工程目录开始');
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
+    fireEvent.click(screen.getByRole('button', { name: '选择父目录并创建' }));
+    fireEvent.click(screen.getByTitle('选择本地工程目录'));
+    expect(selectLocalDirectory).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText('系统目录选择器已经打开，请完成或取消当前选择')).toBeVisible();
+    resolveSelection({ cancelled: true, kind: 'directory' });
+    expect(await screen.findByText('已取消父目录选择，未创建工程')).toBeVisible();
+  });
+
   it('rolls back the unchanged empty directory when project archive persistence fails', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', selectionId: 'parent-1' });

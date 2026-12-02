@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, BadgeCheck, BookOpen, Boxes, Cpu, Download, FileCode2, FileUp, FolderOpen, FolderSearch, MonitorCog, Plus, RefreshCw, Search, ShieldCheck, Star, Trash2, TriangleAlert } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { getAgentStatus, hasAgentCapability } from '../services/agentClient';
@@ -23,6 +23,7 @@ const formatSize = (value: number) => value < 1024 ? `${value} B` : value < 1024
 
 export default function EngineeringProjectsPage() {
   const navigate = useNavigate();
+  const pickerInFlight = useRef(false);
   const [projects, setProjects] = useState<EngineeringProject[]>([]), [selectedId, setSelectedId] = useState(''), [message, setMessage] = useState('');
   const [search, setSearch] = useState(''), [tab, setTab] = useState<WorkspaceTab>('overview'), [agentState, setAgentState] = useState<AgentState>('checking'), [scanning, setScanning] = useState(false);
   const [canCreateLocalProject, setCanCreateLocalProject] = useState(false), [showCreate, setShowCreate] = useState(false), [projectName, setProjectName] = useState(''), [creating, setCreating] = useState(false);
@@ -44,6 +45,8 @@ export default function EngineeringProjectsPage() {
 
   const chooseAndScan = async (target?: EngineeringProject) => {
     if (agentState !== 'ready') { setMessage(agentState === 'incompatible' ? 'Local Agent 版本不支持工程扫描，请更新本地助手' : 'Local Agent 离线；历史结果仍可查看，启动后可导入或重扫'); return; }
+    if (pickerInFlight.current) { setMessage('系统目录选择器已经打开，请完成或取消当前选择'); return; }
+    pickerInFlight.current = true;
     setScanning(true); setMessage('请选择本地工程目录…'); let selectionId = '', constraintOperationId = ''; let installation: ProjectConstraintInstallation | null = null, saved = false;
     try {
       const selection = await selectLocalDirectory();
@@ -58,12 +61,14 @@ export default function EngineeringProjectsPage() {
       if (!saved) throw new Error('工程档案保存失败');
       saveProjectLocalBinding({ projectId: next.id, path: selection.path, verifiedAt: now, constraintInstallation: installation ? { packageDigest: installation.packageDigest, installedAt: installation.installedAt, createdFiles: installation.createdFiles, updatedEntries: installation.updatedEntries } : undefined }); setSelectedId(next.id); setTab('overview');
     } catch (reason) { let rollback = ''; if (constraintOperationId && !saved) { try { await rollbackProjectConstraints(constraintOperationId); rollback = '；已回滚本次约束接入'; } catch { rollback = '；约束接入回滚失败，请检查工程内文件是否已被并发修改'; } } setMessage(`工程导入失败：${reason instanceof Error ? reason.message : String(reason)}${rollback}；原有扫描结果未被覆盖`); }
-    finally { if (selectionId) await revokeLocalPath(selectionId).catch(() => undefined); setScanning(false); }
+    finally { if (selectionId) await revokeLocalPath(selectionId).catch(() => undefined); pickerInFlight.current = false; setScanning(false); }
   };
 
   const addManualProject = () => { const created = prepareConstraintIntent(createEngineeringProject(`工程项目 ${projects.length + 1}`)); void commit(created, created.constraintIntent ? '已创建空白工程档案并生成约束接入意图' : '已创建空白工程档案'); setSelectedId(created.id); setTab('details'); };
   const createLocalProject = async () => {
     if (!canCreateLocalProject) { setMessage('Local Agent 不支持本地工程目录创建，请更新本地助手'); return; }
+    if (pickerInFlight.current) { setMessage('系统目录选择器已经打开，请完成或取消当前选择'); return; }
+    pickerInFlight.current = true;
     setCreating(true); setMessage('请选择新工程的父目录…'); let parentSelectionId = '', targetSelectionId = '', operationId = '', constraintOperationId = '', saved = false; let installation: ProjectConstraintInstallation | null = null;
     try {
       const parent = await selectLocalDirectory();
@@ -84,7 +89,7 @@ export default function EngineeringProjectsPage() {
         catch { rollback += '；空目录未能自动回滚，请检查其中是否已出现用户文件'; }
       }
       setMessage(`本地工程创建失败：${reason instanceof Error ? reason.message : String(reason)}${rollback}`);
-    } finally { if (targetSelectionId) await revokeLocalPath(targetSelectionId).catch(() => undefined); if (parentSelectionId) await revokeLocalPath(parentSelectionId).catch(() => undefined); setCreating(false); }
+    } finally { if (targetSelectionId) await revokeLocalPath(targetSelectionId).catch(() => undefined); if (parentSelectionId) await revokeLocalPath(parentSelectionId).catch(() => undefined); pickerInFlight.current = false; setCreating(false); }
   };
   const removeProject = async () => { if (!project || !window.confirm(`删除工程项目“${project.name}”？本地源码不会被删除。`)) return; await deleteEngineeringProject(project.id); deleteProjectLocalBinding(project.id); const rest = projects.filter(item => item.id !== project.id); setProjects(rest); setSelectedId(rest[0]?.id ?? ''); setMessage('工程记录已删除，本地目录未改变'); };
   const downloadProject = () => { if (project) downloadBrowserText(createEngineeringProjectArchive(project), `embedkit-project-${project.name || project.id}.json`, 'application/json;charset=utf-8'); };

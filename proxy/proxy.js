@@ -94,14 +94,18 @@ function runPickerProcess(executable, args) {
   });
 }
 
+function windowsPickerScript(dialogSetup, selectedProperty) {
+  return `Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.FormBorderStyle='FixedToolWindow'; $owner.StartPosition='Manual'; $owner.Location=New-Object System.Drawing.Point(-32000,-32000); $owner.Size=New-Object System.Drawing.Size(1,1); $d=${dialogSetup}; try{$owner.Show();$owner.Activate();if($d.ShowDialog($owner)-eq 'OK'){[Console]::Out.Write($d.${selectedProperty})}}finally{$d.Dispose();$owner.Close();$owner.Dispose()}`;
+}
+
 const systemFilePickerAdapter = {
   select: ({ kind, purpose }) => {
     if (process.platform === 'win32') {
       const script = kind === 'directory'
-        ? "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Select an embedded project directory'; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.SelectedPath)}"
+        ? windowsPickerScript("New-Object System.Windows.Forms.FolderBrowserDialog -Property @{Description='Select an embedded project directory';ShowNewFolderButton=$true}", 'SelectedPath')
         : purpose === 'serial-driver-inf'
-          ? "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Select an extracted Windows serial driver INF'; $d.Filter='Windows driver INF|*.inf'; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.FileName)}"
-          : "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Select an embedded development file'; $d.Filter='Embedded files|*.map;*.elf;*.axf;*.out;*.bin;*.hex;*.srec;*.s19|All files|*.*'; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.FileName)}";
+          ? windowsPickerScript("New-Object System.Windows.Forms.OpenFileDialog -Property @{Title='Select an extracted Windows serial driver INF';Filter='Windows driver INF|*.inf'}", 'FileName')
+          : windowsPickerScript("New-Object System.Windows.Forms.OpenFileDialog -Property @{Title='Select an embedded development file';Filter='Embedded files|*.map;*.elf;*.axf;*.out;*.bin;*.hex;*.srec;*.s19|All files|*.*'}", 'FileName');
       return runPickerProcess('powershell.exe', ['-NoProfile', '-STA', '-Command', script]);
     }
     if (process.platform === 'darwin') return runPickerProcess('osascript', ['-e', kind === 'directory' ? 'POSIX path of (choose folder with prompt "Select an embedded project directory")' : 'POSIX path of (choose file with prompt "Select an embedded development file")']);
