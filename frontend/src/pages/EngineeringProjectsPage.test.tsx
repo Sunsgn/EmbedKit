@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EngineeringProjectsPage from './EngineeringProjectsPage';
 import { listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
 import { getAgentStatus } from '../services/agentClient';
-import { selectLocalDirectory, revokeLocalPath } from '../services/localFiles';
+import { revokeLocalPath } from '../services/localFiles';
 import { scanSelectedProject } from '../services/projectScan';
 import { getConstraintHubStatus } from '../services/constraintHub';
 import { createEngineeringProjectArchive } from '../features/project/engineeringProjectArchive';
@@ -14,7 +14,7 @@ import { installProjectConstraints, rollbackProjectConstraints } from '../servic
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
-vi.mock('../services/localFiles', () => ({ selectLocalDirectory: vi.fn(), revokeLocalPath: vi.fn() }));
+vi.mock('../services/localFiles', () => ({ revokeLocalPath: vi.fn() }));
 vi.mock('../services/projectScan', () => ({ scanSelectedProject: vi.fn() }));
 vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
 vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
@@ -63,31 +63,32 @@ describe('EngineeringProjectsPage', () => {
   it('does not create a fake default project when storage is empty', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     renderPage();
-    expect(await screen.findByText('从真实工程目录开始')).toBeVisible();
+    expect(await screen.findByText('从本地工程开始')).toBeVisible();
     expect(saveEngineeringProject).not.toHaveBeenCalled();
   });
 
   it('selects, scans and saves a real local project without persisting an absolute path', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\firmware', name: 'firmware', selectionId: 'selection-1' });
     vi.mocked(scanSelectedProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: ['CMake'], chipCandidates: [], confidence: 1, evidence: [{ category: 'buildSystems', value: 'CMake', path: 'CMakeLists.txt', confidence: 'high', detail: '发现 CMakeLists.txt' }], unknowns: ['框架/RTOS未识别'] }, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 2, directoryCount: 1, sourceFileCount: 1, configFileCount: 1, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
     renderPage();
-    await screen.findByText('从真实工程目录开始');
-    const button = screen.getAllByRole('button', { name: '选择本地工程目录' }).find(item => item.textContent?.includes('选择本地工程目录'))!;
+    await screen.findByText('从本地工程开始');
+    const button = screen.getByRole('button', { name: '导入已有工程目录' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
     expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] }, constraintIntent: { schema: 'embedkit.constraint-integration-intent', releasePolicy: 'formal-only' } });
     expect(JSON.stringify(saved)).not.toContain('D:\\firmware');
-    expect(revokeLocalPath).toHaveBeenCalledWith('selection-1');
-    expect(installProjectConstraints).toHaveBeenCalledWith('selection-1');
+    expect(scanSelectedProject).toHaveBeenCalledWith('parent-1');
+    expect(revokeLocalPath).toHaveBeenCalledWith('parent-1');
+    expect(installProjectConstraints).toHaveBeenCalledWith('parent-1');
   });
 
   it('generates a portable constraint intent when creating a blank project', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     renderPage();
-    await screen.findByText('从真实工程目录开始');
+    await screen.findByText('从本地工程开始');
     fireEvent.click(screen.getByRole('button', { name: '空白档案' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 5, constraintIntent: expect.objectContaining({ schemaVersion: 1, releasePolicy: 'formal-only', intentDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }) })));
     expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toMatch(/[A-Z]:\\|selectionId|token/i);
@@ -95,14 +96,12 @@ describe('EngineeringProjectsPage', () => {
 
   it('creates one local project directory before saving the project archive', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\projects', name: 'projects', selectionId: 'parent-1' });
     vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', selectionId: 'target-1', name: 'motor-controller', path: 'D:\\projects\\motor-controller', createdAt: '2026-12-01T00:00:00.000Z' });
     renderPage();
-    await screen.findByText('从真实工程目录开始');
+    await screen.findByText('从本地工程开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'motor-controller' } });
-    fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     expect(await screen.findByText('D:\\projects')).toBeVisible();
     expect(screen.getByText('D:\\projects\\motor-controller')).toBeVisible();
@@ -119,27 +118,23 @@ describe('EngineeringProjectsPage', () => {
   it('selects the project parent inside the page without opening a system picker', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     renderPage();
-    await screen.findByText('从真实工程目录开始');
+    await screen.findByText('从本地工程开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
-    fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
-    expect(selectLocalDirectory).not.toHaveBeenCalled();
     expect(await screen.findByText('D:\\projects\\demo')).toBeVisible();
   });
 
   it('rolls back the unchanged empty directory when project archive persistence fails', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\projects', selectionId: 'parent-1' });
     vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', selectionId: 'target-1', name: 'demo', path: 'D:\\projects\\demo', createdAt: '2026-12-01T00:00:00.000Z' });
     vi.mocked(saveEngineeringProject).mockRejectedValueOnce(new Error('storage unavailable'));
     renderPage();
-    await screen.findByText('从真实工程目录开始');
+    await screen.findByText('从本地工程开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
-    fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await screen.findByText('D:\\projects');
     fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
