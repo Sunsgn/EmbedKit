@@ -13,6 +13,7 @@ import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './
 import { scanProjectDirectory } from './server/project-scanner.js';
 import { createProjectDirectoryService } from './server/project-directory-service.js';
 import { createProjectConstraintInstaller } from './server/project-constraint-installer.js';
+import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
 import { createSerialSessionService, receiveSerialData, validateSerialOptions } from './server/serial-session-service.js';
@@ -91,6 +92,18 @@ function runPickerProcess(executable, args) {
       else if (code === 0 || code === 1) finish(null, { cancelled: true });
       else finish(new Error(stderr.trim() || `System picker exited with code ${code}`));
     });
+  });
+}
+
+function discoverDirectoryRoots() {
+  if (process.platform !== 'win32') return Promise.resolve([{ path: '/', name: '/' }]);
+  return new Promise((resolveRoots, reject) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[IO.DriveInfo]::GetDrives() | Where-Object {$_.IsReady} | ForEach-Object {$_.RootDirectory.FullName}'], { windowsHide: true, shell: false });
+    let stdout = '', stderr = '', finished = false;
+    const timer = setTimeout(() => { if (!finished) child.kill(); }, 5000);
+    const finish = (error, value) => { if (finished) return; finished = true; clearTimeout(timer); if (error) reject(error); else resolveRoots(value); };
+    child.stdout.on('data', data => { stdout += data.toString(); }); child.stderr.on('data', data => { stderr += data.toString(); }); child.on('error', error => finish(error));
+    child.on('close', code => code === 0 ? finish(null, stdout.split(/\r?\n/).map(path => path.trim()).filter(Boolean).map(path => ({ path, name: path }))) : finish(new Error(stderr.trim() || `Drive discovery exited with code ${code}`)));
   });
 }
 
@@ -191,6 +204,7 @@ const fileSelectionService = createFileSelectionService({
 });
 const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
 const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
+const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
 const serialDriverService = createSerialDriverService({
   listPorts: systemSerialAdapter.list,
@@ -268,6 +282,10 @@ registerPartRoutes(agentRouter, { jsonResponse: jsonRes, discoverDocuments: part
 registerFileAnalysisRoutes(agentRouter, {
   jsonResponse: jsonRes,
   selectPath: async req => fileSelectionService.selectPath(await readJSONBody(req)),
+  startDirectoryBrowser: directoryBrowserService.start,
+  listDirectoryNode: directoryBrowserService.list,
+  selectDirectoryNode: directoryBrowserService.select,
+  closeDirectoryBrowser: directoryBrowserService.close,
   scanProject: async req => {
     const body = await readJSONBody(req);
     return scanSelectedProject(body.selectionId, body);

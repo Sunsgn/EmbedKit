@@ -423,6 +423,22 @@ test('opens a controlled system picker and validates the selected path type', as
   } finally { configureFilePickerAdapter(null); }
 });
 
+test('browses local directories through opaque in-page nodes', async () => {
+  const startResponse = await fetch(`${agentBaseUrl}/api/files/directory-browser/sessions`, { method: 'POST' });
+  assert.equal(startResponse.status, 201);
+  const session = await startResponse.json();
+  assert.match(session.sessionId, /^[0-9a-f-]{36}$/i);
+  assert.ok(session.roots.length >= 1);
+  assert.match(session.roots[0].nodeId, /^[0-9a-f-]{36}$/i);
+  const listingResponse = await fetch(`${agentBaseUrl}/api/files/directory-browser/nodes/${session.roots[0].nodeId}`);
+  assert.equal(listingResponse.status, 200);
+  const listing = await listingResponse.json();
+  assert.equal(listing.current.nodeId, session.roots[0].nodeId);
+  assert.ok(listing.directories.length <= listing.maxEntries);
+  const closeResponse = await fetch(`${agentBaseUrl}/api/files/directory-browser/sessions/${session.sessionId}`, { method: 'DELETE' });
+  assert.deepEqual(await closeResponse.json(), { closed: true });
+});
+
 test('creates and safely rolls back a local project root through the Agent API', async () => {
   const parent = await mkdtemp(join(tmpdir(), 'embedkit-project-api-'));
   configureFilePickerAdapter({ select: async () => ({ path: parent }) });

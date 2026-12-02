@@ -19,6 +19,7 @@ vi.mock('../services/projectScan', () => ({ scanSelectedProject: vi.fn() }));
 vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
 vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
 vi.mock('../services/projectConstraints', () => ({ installProjectConstraints: vi.fn(), rollbackProjectConstraints: vi.fn() }));
+vi.mock('../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\projects', displayPath: 'D:\\projects', name: 'projects', selectionId: 'parent-1', modifiedAt: '', expiresAt: '' })}>测试选择目录</button> }));
 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
@@ -29,7 +30,7 @@ describe('EngineeringProjectsPage', () => {
     vi.clearAllMocks();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-create', 'project-constraint-install', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-create', 'project-constraint-install', 'local-directory-browser', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
     vi.mocked(getConstraintHubStatus).mockResolvedValue({ schemaVersion: 1, available: true, enabled: false, mode: 'disabled', readOnly: true, formalRelease: false, projectWrites: false, health: 'not-run', packageStore: { schemaVersion: 1, state: 'ready', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] } });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
     vi.mocked(rollbackProjectDirectory).mockResolvedValue({ rolledBack: true });
@@ -102,6 +103,7 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'motor-controller' } });
     fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     expect(await screen.findByText('D:\\projects')).toBeVisible();
     expect(screen.getByText('D:\\projects\\motor-controller')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
@@ -114,21 +116,17 @@ describe('EngineeringProjectsPage', () => {
     expect(rollbackProjectDirectory).not.toHaveBeenCalled();
   });
 
-  it('does not open a second system picker while project creation is awaiting a directory', async () => {
+  it('selects the project parent inside the page without opening a system picker', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    let resolveSelection!: (value: { cancelled: true; kind: 'directory' }) => void;
-    vi.mocked(selectLocalDirectory).mockImplementationOnce(() => new Promise(resolve => { resolveSelection = resolve; }));
     renderPage();
     await screen.findByText('从真实工程目录开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
     fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
-    fireEvent.click(screen.getByTitle('选择本地工程目录'));
-    expect(selectLocalDirectory).toHaveBeenCalledTimes(1);
-    expect(await screen.findByText('系统目录选择器已经打开，请完成或取消当前选择')).toBeVisible();
-    resolveSelection({ cancelled: true, kind: 'directory' });
-    expect(await screen.findByText('已取消父目录选择，未创建工程')).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    expect(selectLocalDirectory).not.toHaveBeenCalled();
+    expect(await screen.findByText('D:\\projects\\demo')).toBeVisible();
   });
 
   it('rolls back the unchanged empty directory when project archive persistence fails', async () => {
@@ -142,6 +140,7 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
     fireEvent.click(screen.getByRole('button', { name: '选择父目录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await screen.findByText('D:\\projects');
     fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
     await waitFor(() => expect(rollbackProjectDirectory).toHaveBeenCalledWith('operation-1'));
