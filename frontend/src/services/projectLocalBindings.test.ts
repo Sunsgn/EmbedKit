@@ -9,4 +9,9 @@ describe('project local bindings', () => {
     deleteProjectLocalBinding('p1');
     expect(getProjectLocalBinding('p1')).toBeNull();
   });
+
+  it('keeps verified constraint installation evidence only in the local binding', () => {
+    saveProjectLocalBinding({ projectId: 'p2', path: 'D:\\existing', verifiedAt: '2026-12-01T00:00:00.000Z', constraintInstallation: { packageDigest: 'a'.repeat(64), installedAt: '2026-12-01T00:00:00.000Z', createdFiles: 64, updatedEntries: 1 } });
+    expect(getProjectLocalBinding('p2')?.constraintInstallation).toMatchObject({ packageDigest: 'a'.repeat(64), createdFiles: 64, updatedEntries: 1 });
+  });
 });

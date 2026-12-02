@@ -15,7 +15,7 @@ export function normalizeProjectDirectoryName(value) {
 
 const folded = value => value.normalize('NFKC').toLocaleLowerCase('en-US')
 
-export function createProjectDirectoryService({ getSelection, now = Date.now, operationTtlMs = 15 * 60 * 1000, maxOperations = 64 } = {}) {
+export function createProjectDirectoryService({ getSelection, createSelection, now = Date.now, operationTtlMs = 15 * 60 * 1000, maxOperations = 64 } = {}) {
   if (typeof getSelection !== 'function') throw new Error('Project directory service requires authorized directory selections')
   const operations = new Map()
   const activeParents = new Set()
@@ -43,9 +43,10 @@ export function createProjectDirectoryService({ getSelection, now = Date.now, op
         await mkdir(targetPath, { recursive: false })
         const targetInfo = await lstat(targetPath)
         if (!targetInfo.isDirectory() || targetInfo.isSymbolicLink()) throw new Error('Created target is not a direct directory')
+        const targetSelection = typeof createSelection === 'function' ? createSelection('directory', targetPath, targetInfo) : null
         const operationId = randomUUID(), createdAt = new Date(now()).toISOString()
         operations.set(operationId, { path: targetPath, device: targetInfo.dev, inode: targetInfo.ino, expiresAt: now() + operationTtlMs })
-        return { schemaVersion: 1, operationId, name, path: targetPath, createdAt }
+        return { schemaVersion: 1, operationId, selectionId: targetSelection?.selectionId, name, path: targetPath, createdAt }
       } finally { activeParents.delete(parentKey) }
     },
     async rollback(operationId) {

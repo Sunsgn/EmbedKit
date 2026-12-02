@@ -1,4 +1,4 @@
-import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { collectLocalModulePaths } from './portable-module-graph.mjs';
 
@@ -13,6 +13,16 @@ if (isAbsolute(outputRelative) || outputRelative.startsWith('..') || outputRelat
 if (!existsSync(join(root, 'node_modules', 'serialport', 'package.json'))) throw new Error('缺少生产依赖，请先运行 npm ci --omit=dev');
 for (const dependency of ['ajv', 'ajv-formats']) if (!existsSync(join(root, 'node_modules', dependency, 'package.json'))) throw new Error(`缺少 Constraint Hub 验签依赖：${dependency}`);
 
+function copyRegularTree(source, destination) {
+  mkdirSync(destination, { recursive: true });
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const from = join(source, entry.name), to = join(destination, entry.name);
+    if (entry.isDirectory()) copyRegularTree(from, to);
+    else if (entry.isFile()) copyFileSync(from, to);
+    else throw new Error(`便携包源目录含不支持的链接或特殊项：${relative(projectRoot, from)}`);
+  }
+}
+
 rmSync(output, { recursive: true, force: true });
 mkdirSync(join(output, 'runtime'), { recursive: true });
 for (const file of collectLocalModulePaths(projectRoot, ['proxy/proxy.js', 'proxy/websocket-loopback.js'])) {
@@ -21,6 +31,7 @@ for (const file of collectLocalModulePaths(projectRoot, ['proxy/proxy.js', 'prox
   copyFileSync(join(projectRoot, file), target);
 }
 cpSync(join(projectRoot, 'constraint-hub', 'schemas'), join(output, 'constraint-hub', 'schemas'), { recursive: true });
+copyRegularTree(join(projectRoot, 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD'), join(output, 'constraints', 'project-template'));
 copyFileSync(join(projectRoot, 'constraint-hub', 'routing', 'routing-profile.json'), join(output, 'constraint-hub', 'routing', 'routing-profile.json'));
 for (const file of ['package.json', 'README.md']) copyFileSync(join(root, file), join(output, file));
 mkdirSync(join(output, 'proxy', 'scripts'), { recursive: true });

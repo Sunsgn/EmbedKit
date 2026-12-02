@@ -432,11 +432,20 @@ test('creates and safely rolls back a local project root through the Agent API',
     assert.equal(createResponse.status, 201);
     const created = await createResponse.json();
     assert.equal(created.path, join(parent, 'motor-controller'));
+    assert.ok(created.selectionId);
     assert.equal((await stat(created.path)).isDirectory(), true);
+
+    const installResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId: created.selectionId }) });
+    assert.equal(installResponse.status, 201);
+    const installation = await installResponse.json();
+    assert.match(installation.packageDigest, /^[a-f0-9]{64}$/);
+    assert.equal((await stat(join(created.path, '.ai-engineering', 'RULES_INDEX.md'))).isFile(), true);
 
     const conflict = await fetch(`${agentBaseUrl}/api/projects/directories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentSelectionId: selected.selectionId, name: 'MOTOR-CONTROLLER' }) });
     assert.equal(conflict.status, 400);
 
+    const constraintRollback = await fetch(`${agentBaseUrl}/api/projects/constraints/installations/${installation.operationId}`, { method: 'DELETE' });
+    assert.equal(constraintRollback.status, 200);
     const rollback = await fetch(`${agentBaseUrl}/api/projects/directories/${created.operationId}`, { method: 'DELETE' });
     assert.equal(rollback.status, 200);
     assert.deepEqual(await rollback.json(), { rolledBack: true });

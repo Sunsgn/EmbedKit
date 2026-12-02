@@ -1,6 +1,7 @@
 import http from 'http';
 import { SerialPort } from 'serialport';
 import { spawn } from 'child_process';
+import { existsSync } from 'fs';
 import { join } from 'path';
 import { URL, pathToFileURL } from 'url';
 import { AGENT_PROTOCOL_VERSION, listAgentCapabilities, validateAgentContract } from '../contracts/agent-api.js';
@@ -11,6 +12,7 @@ import { createForwardProxy } from './server/forward-proxy.js';
 import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './server/build-service.js';
 import { scanProjectDirectory } from './server/project-scanner.js';
 import { createProjectDirectoryService } from './server/project-directory-service.js';
+import { createProjectConstraintInstaller } from './server/project-constraint-installer.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
 import { createSerialSessionService, receiveSerialData, validateSerialOptions } from './server/serial-session-service.js';
@@ -65,6 +67,9 @@ const PART_DOCUMENT_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const PART_DOCUMENT_MAX_RESULTS = 24;
 const PART_DOCUMENT_CACHE_TTL_MS = 10 * 60 * 1000;
 const AGENT_DATA_ROOT = resolveAgentDataRoot();
+const bundledConstraintRoot = join(import.meta.dirname, '..', 'constraints', 'project-template');
+const sourceConstraintRoot = join(import.meta.dirname, '..', 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD');
+const PROJECT_CONSTRAINT_SOURCE = existsSync(bundledConstraintRoot) ? bundledConstraintRoot : sourceConstraintRoot;
 const systemSerialAdapter = {
   list: () => SerialPort.list(),
   create: options => new SerialPort(options),
@@ -180,7 +185,8 @@ const fileSelectionService = createFileSelectionService({
   maxChunkBytes: MAX_FILE_CHUNK_BYTES,
   ttlMs: FILE_SELECTION_TTL_MS,
 });
-const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection });
+const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
+const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
 const serialDriverService = createSerialDriverService({
   listPorts: systemSerialAdapter.list,
@@ -264,6 +270,8 @@ registerFileAnalysisRoutes(agentRouter, {
   },
   createProjectDirectory: async req => projectDirectoryService.create(await readJSONBody(req)),
   rollbackProjectDirectory: projectDirectoryService.rollback,
+  installProjectConstraints: async req => projectConstraintInstaller.install(await readJSONBody(req)),
+  rollbackProjectConstraints: projectConstraintInstaller.rollback,
   revokeSelection: fileSelectionService.revoke,
   getSelection: fileSelectionService.getSelection,
   readChunk: fileSelectionService.readChunk,

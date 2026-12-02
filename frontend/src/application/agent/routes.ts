@@ -14,6 +14,8 @@ export const agentPaths = Object.freeze({
   projectScan: AGENT_ROUTES.projectScan.path,
   projectDirectoryCreate: AGENT_ROUTES.projectDirectoryCreate.path,
   projectDirectoryRollback: (id: string) => AGENT_ROUTES.projectDirectoryRollback.path.replace(':operationId', segment(id)),
+  projectConstraintInstall: AGENT_ROUTES.projectConstraintInstall.path,
+  projectConstraintRollback: (id: string) => AGENT_ROUTES.projectConstraintRollback.path.replace(':operationId', segment(id)),
   buildDetect: AGENT_ROUTES.buildDetect.path,
   buildJobs: AGENT_ROUTES.buildJobs.path,
   buildJob: (id: string, after?: number) => `${AGENT_ROUTES.buildJob.path.replace(':jobId', segment(id))}${after === undefined ? '' : `?after=${segment(after)}`}`,

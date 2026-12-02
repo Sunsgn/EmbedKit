@@ -287,6 +287,10 @@
         "frontend/src/application/agent/routes.ts",
         "frontend/src/services/projectDirectory.ts",
         "frontend/src/services/projectDirectory.test.ts",
+        "frontend/src/services/projectConstraints.ts",
+        "frontend/src/services/projectConstraints.test.ts",
+        "frontend/src/services/projectLocalBindings.ts",
+        "frontend/src/services/projectLocalBindings.test.ts",
         "frontend/src/features/project/constraintIntegrationIntent.ts",
         "frontend/src/features/project/constraintIntegrationIntent.test.ts",
         "frontend/src/features/project/engineeringProjectArchive.ts",
@@ -310,8 +314,14 @@
         "proxy/routes/files-analysis.js",
         "proxy/server/project-directory-service.js",
         "proxy/server/project-directory-service.test.js",
+        "proxy/server/project-constraint-installer.js",
+        "proxy/server/project-constraint-installer.test.js",
+        "proxy/scripts/build-portable-package.mjs",
+        "proxy/scripts/refresh-project-constraint-manifest.mjs",
         "proxy/README.md",
         "docs/ENGINEERING_PROJECT_WORKBENCH.md",
+        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "writeAllowlist": [
@@ -320,6 +330,10 @@
         "frontend/src/application/agent/routes.ts",
         "frontend/src/services/projectDirectory.ts",
         "frontend/src/services/projectDirectory.test.ts",
+        "frontend/src/services/projectConstraints.ts",
+        "frontend/src/services/projectConstraints.test.ts",
+        "frontend/src/services/projectLocalBindings.ts",
+        "frontend/src/services/projectLocalBindings.test.ts",
         "frontend/src/features/project/constraintIntegrationIntent.ts",
         "frontend/src/features/project/constraintIntegrationIntent.test.ts",
         "frontend/src/features/project/engineeringProjectArchive.ts",
@@ -343,13 +357,19 @@
         "proxy/routes/files-analysis.js",
         "proxy/server/project-directory-service.js",
         "proxy/server/project-directory-service.test.js",
+        "proxy/server/project-constraint-installer.js",
+        "proxy/server/project-constraint-installer.test.js",
+        "proxy/scripts/build-portable-package.mjs",
+        "proxy/scripts/refresh-project-constraint-manifest.mjs",
         "proxy/README.md",
         "docs/ENGINEERING_PROJECT_WORKBENCH.md",
+        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
         "docs/DEPENDENCY_SECURITY.md"
       ],
       "commands": [
         {
-          "argv": ["node", "--test", "server/project-directory-service.test.js", "proxy.test.js", "../contracts/agent-api.test.js"],
+          "argv": ["node", "--test", "server/project-directory-service.test.js", "server/project-constraint-installer.test.js", "proxy.test.js", "../contracts/agent-api.test.js"],
           "workingDirectory": "proxy",
           "timeoutMs": 180000,
           "networkPolicy": "deny",
@@ -405,9 +425,9 @@
           "expectedExitCodes": [0]
         }
       ],
-      "expectedArtifacts": ["frontend/src/pages/EngineeringProjectsPage.tsx", "frontend/src/features/project/constraintIntegrationIntent.ts"],
+      "expectedArtifacts": ["frontend/src/pages/EngineeringProjectsPage.tsx", "frontend/src/features/project/constraintIntegrationIntent.ts", "frontend/src/services/projectConstraints.ts", "proxy/server/project-constraint-installer.js"],
       "artifactBytesLimit": 1048576,
-      "tests": ["exclusive local project directory creation and empty-only rollback; create, scan and archive-import intent generation; canonical digest validation; v4-to-v5 migration; Agent offline and write-disabled status; Pages production build"],
+      "tests": ["exclusive local project directory creation; verified Runtime-MD install, conflict refusal and hash-guarded rollback; create, scan and archive-import intent generation; canonical digest validation; v4-to-v5 migration; Agent offline and write-disabled status; Pages production build"],
       "humanGateIds": [],
       "checkpointGroup": "phase-1-project-entry-surface"
     }

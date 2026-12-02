@@ -5,6 +5,7 @@ import { requestAgentRoute } from './agentClient'
 export interface CreatedProjectDirectory {
   schemaVersion: 1
   operationId: string
+  selectionId?: string
   name: string
   path: string
   createdAt: string
