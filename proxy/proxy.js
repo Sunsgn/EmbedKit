@@ -95,7 +95,7 @@ function runPickerProcess(executable, args) {
 }
 
 function windowsPickerScript(dialogSetup, selectedProperty) {
-  return `Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.FormBorderStyle='FixedToolWindow'; $owner.StartPosition='Manual'; $owner.Location=New-Object System.Drawing.Point(-32000,-32000); $owner.Size=New-Object System.Drawing.Size(1,1); $d=${dialogSetup}; try{$owner.Show();$owner.Activate();if($d.ShowDialog($owner)-eq 'OK'){[Console]::Out.Write($d.${selectedProperty})}}finally{$d.Dispose();$owner.Close();$owner.Dispose()}`;
+  return `Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.FormBorderStyle='FixedToolWindow'; $owner.StartPosition='CenterScreen'; $owner.Size=New-Object System.Drawing.Size(1,1); $owner.Opacity=0.01; $d=${dialogSetup}; try{$owner.Show();$owner.Activate();if($d.ShowDialog($owner)-eq 'OK'){[Console]::Out.Write($d.${selectedProperty})}}finally{$d.Dispose();$owner.Close();$owner.Dispose()}`;
 }
 
 const systemFilePickerAdapter = {
