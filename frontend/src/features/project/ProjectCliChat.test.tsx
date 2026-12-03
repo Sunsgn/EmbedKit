@@ -16,7 +16,7 @@ describe('ProjectCliChat', () => {
   beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
 
   it('uses the short-lived project authorization and sends a CLI message', async () => {
-    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: binding.path, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: '\\\\?\\D:\\projects\\controller\\', expiresAt: new Date(Date.now() + 60_000).toISOString() });
     render(<ProjectCliChat project={project} binding={binding} />);
     await screen.findByText(/已自动连接当前工程/);
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
@@ -24,6 +24,13 @@ describe('ProjectCliChat', () => {
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程');
+  });
+
+  it('shows both paths when a different directory is selected', async () => {
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-2', path: 'D:\\projects\\another', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    render(<ProjectCliChat project={project} binding={binding} />);
+    expect(await screen.findByText(/工程绑定：.*controller.*本次选择：.*another/)).toBeVisible();
+    expect(createAiCliSession).not.toHaveBeenCalled();
   });
 
   it('requests directory authorization after the short-lived grant expires', async () => {

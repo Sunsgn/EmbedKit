@@ -8,7 +8,13 @@ import { revokeLocalPath, type LocalPathSelection } from '../../services/localFi
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
-const samePath = (left: string, right: string) => left.replace(/[\\/]+$/, '').toLowerCase() === right.replace(/[\\/]+$/, '').toLowerCase();
+const normalizeLocalPath = (input: string) => {
+  const replaced = input.trim().replace(/\//g, '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/i, '');
+  const unc = replaced.startsWith('\\\\'), collapsed = replaced.replace(/\\+/g, '\\'), parts = (unc ? collapsed.replace(/^\\/, '') : collapsed).split('\\'), resolved: string[] = [];
+  for (const part of parts) { if (!part || part === '.') continue; if (part === '..') { if (resolved.length > 1 || (resolved.length === 1 && !/^[a-z]:$/i.test(resolved[0]))) resolved.pop(); continue; } resolved.push(part); }
+  return `${unc ? '\\\\' : ''}${resolved.join('\\')}`.replace(/\\+$/, '').toLocaleLowerCase();
+};
+const samePath = (left: string, right: string) => Boolean(left && right) && normalizeLocalPath(left) === normalizeLocalPath(right);
 
 export default function ProjectCliChat({ project, binding }: { project: EngineeringProject; binding: ProjectLocalBinding | null }) {
   const [tools, setTools] = useState<AiCliTool[]>([]), [toolId, setToolId] = useState(''), [session, setSession] = useState<AiCliSession | null>(null);
@@ -19,7 +25,7 @@ export default function ProjectCliChat({ project, binding }: { project: Engineer
   const connect = useCallback(async (selectedToolId: string, selection?: LocalPathSelection) => {
     const authorization = selection ? { projectId: project.id, selectionId: selection.selectionId ?? '', path: selection.path ?? '', expiresAt: selection.expiresAt ?? '' } : getProjectCliAuthorization(project.id);
     if (!authorization?.selectionId) { setAuthorizing(true); return; }
-    if (binding?.path && !samePath(binding.path, authorization.path)) { if (selection?.selectionId) await revokeLocalPath(selection.selectionId).catch(() => undefined); setError('所选目录与当前工程绑定目录不一致，请重新选择'); return; }
+    if (binding?.path && !samePath(binding.path, authorization.path)) { if (selection?.selectionId) await revokeLocalPath(selection.selectionId).catch(() => undefined); setAuthorizing(false); setError(`选择的目录不是当前工程目录。工程绑定：${binding.path}；本次选择：${authorization.path}。如工程已移动，请先使用“定位并扫描”更新绑定。`); return; }
     setLoading(true); setError('');
     try { const created = await createAiCliSession(selectedToolId, authorization.selectionId); setSession(created); setMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
     catch (reason) { clearProjectCliAuthorization(project.id); setError(reason instanceof Error ? reason.message : String(reason)); }
