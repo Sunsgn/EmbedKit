@@ -9,5 +9,6 @@ export interface DirectoryBrowserSelection { cancelled: false; kind: 'directory'
 
 export function startDirectoryBrowser() { return requestAgentRoute<DirectoryBrowserSession>(AGENT_ROUTES.directoryBrowserStart, { method: 'POST' }) }
 export function listDirectoryNode(nodeId: string) { return requestAgentRoute<DirectoryBrowserListing>({ ...AGENT_ROUTES.directoryBrowserNode, path: agentPaths.directoryBrowserNode(nodeId) }) }
+export function createDirectoryNode(nodeId: string, name: string) { return requestAgentRoute<DirectoryBrowserNode>({ ...AGENT_ROUTES.directoryBrowserCreate, path: agentPaths.directoryBrowserCreate(nodeId) }, { method: 'POST', body: JSON.stringify({ name }) }) }
 export function selectDirectoryNode(nodeId: string) { return requestAgentRoute<DirectoryBrowserSelection>({ ...AGENT_ROUTES.directoryBrowserSelect, path: agentPaths.directoryBrowserSelect(nodeId) }, { method: 'POST' }) }
 export function closeDirectoryBrowser(sessionId: string) { return requestAgentRoute<{ closed: boolean }>({ ...AGENT_ROUTES.directoryBrowserClose, path: agentPaths.directoryBrowserClose(sessionId) }, { method: 'DELETE' }) }

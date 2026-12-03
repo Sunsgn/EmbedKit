@@ -281,9 +281,11 @@ registerConstraintHubRoutes(agentRouter, { jsonResponse: jsonRes, readJsonBody: 
 registerPartRoutes(agentRouter, { jsonResponse: jsonRes, discoverDocuments: partDocumentService.discover, readDocument: partDocumentService.read, readPartDetails: partDetailService.lookup, maxDocumentResults: PART_DOCUMENT_MAX_RESULTS });
 registerFileAnalysisRoutes(agentRouter, {
   jsonResponse: jsonRes,
+  readJsonBody: readJSONBody,
   selectPath: async req => fileSelectionService.selectPath(await readJSONBody(req)),
   startDirectoryBrowser: directoryBrowserService.start,
   listDirectoryNode: directoryBrowserService.list,
+  createDirectoryNode: directoryBrowserService.create,
   selectDirectoryNode: directoryBrowserService.select,
   closeDirectoryBrowser: directoryBrowserService.close,
   scanProject: async req => {

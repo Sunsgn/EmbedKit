@@ -22,3 +22,16 @@ test('bounds directory results without following non-directory entries', async t
   const session = await service.start(), listing = await service.list(session.roots[0].nodeId)
   assert.equal(listing.directories.length, 2); assert.equal(listing.truncated, true); assert.equal((await stat(root)).isDirectory(), true)
 })
+
+test('creates a validated child directory only beneath an issued node', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-directory-browser-create-')); t.after(() => rm(root, { recursive: true, force: true }))
+  const service = createDirectoryBrowserService({ getRoots: async () => [{ path: root }], createSelection: () => ({}) })
+  const session = await service.start(), rootNode = session.roots[0]
+  const created = await service.create(rootNode.nodeId, 'firmware-workspace')
+  assert.equal(created.name, 'firmware-workspace'); assert.equal(created.parentNodeId, rootNode.nodeId)
+  assert.equal((await stat(join(root, 'firmware-workspace'))).isDirectory(), true)
+  assert.deepEqual((await service.list(rootNode.nodeId)).directories.map(item => item.name), ['firmware-workspace'])
+  await assert.rejects(service.create(rootNode.nodeId, '../escape'), /unsupported path characters/)
+  await assert.rejects(service.create(rootNode.nodeId, 'FIRMWARE-WORKSPACE'), /same portable name/)
+  await assert.rejects(service.create(rootNode.nodeId, 'CON'), /reserved by the operating system/)
+})

@@ -53,6 +53,7 @@ export const AGENT_ROUTES = Object.freeze({
   fileSelect: route('files.select', 'POST', '/api/files/select', AGENT_CAPABILITIES.LOCAL_PICKER, { timeoutMs: 300_000 }),
   directoryBrowserStart: route('files.directory-browser-start', 'POST', '/api/files/directory-browser/sessions', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER),
   directoryBrowserNode: route('files.directory-browser-node', 'GET', '/api/files/directory-browser/nodes/:nodeId', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER, { timeoutMs: 20_000 }),
+  directoryBrowserCreate: route('files.directory-browser-create', 'POST', '/api/files/directory-browser/nodes/:nodeId/directories', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER, { timeoutMs: 20_000 }),
   directoryBrowserSelect: route('files.directory-browser-select', 'POST', '/api/files/directory-browser/nodes/:nodeId/select', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER),
   directoryBrowserClose: route('files.directory-browser-close', 'DELETE', '/api/files/directory-browser/sessions/:sessionId', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER),
   fileSelection: route('files.selection', 'GET', '/api/files/selections/:selectionId', AGENT_CAPABILITIES.LOCAL_FILE_READ),

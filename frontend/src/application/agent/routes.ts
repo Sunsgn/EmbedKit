@@ -11,6 +11,7 @@ export const agentPaths = Object.freeze({
   fileSelect: AGENT_ROUTES.fileSelect.path,
   directoryBrowserStart: AGENT_ROUTES.directoryBrowserStart.path,
   directoryBrowserNode: (id: string) => AGENT_ROUTES.directoryBrowserNode.path.replace(':nodeId', segment(id)),
+  directoryBrowserCreate: (id: string) => AGENT_ROUTES.directoryBrowserCreate.path.replace(':nodeId', segment(id)),
   directoryBrowserSelect: (id: string) => AGENT_ROUTES.directoryBrowserSelect.path.replace(':nodeId', segment(id)),
   directoryBrowserClose: (id: string) => AGENT_ROUTES.directoryBrowserClose.path.replace(':sessionId', segment(id)),
   fileSelection: (id: string) => `/api/files/selections/${segment(id)}`,

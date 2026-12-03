@@ -1,10 +1,22 @@
 import { randomUUID } from 'node:crypto'
-import { lstat, opendir } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { lstat, mkdir, opendir, readdir } from 'node:fs/promises'
+import { basename, dirname, isAbsolute, resolve } from 'node:path'
+
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i
+const folded = value => value.normalize('NFKC').toLocaleLowerCase('en-US')
+
+export function normalizeDirectoryName(value) {
+  if (typeof value !== 'string') throw new Error('Directory name must be a string')
+  const name = value.normalize('NFC').trim()
+  if (!name || name.length > 80) throw new Error('Directory name must contain 1 to 80 characters')
+  if (name === '.' || name === '..' || /[\0-\x1f<>:"/\\|?*]/.test(name) || /[. ]$/.test(name)) throw new Error('Directory name contains unsupported path characters')
+  if (WINDOWS_RESERVED_NAME.test(name)) throw new Error('Directory name is reserved by the operating system')
+  return name
+}
 
 export function createDirectoryBrowserService({ getRoots, createSelection, now = Date.now, ttlMs = 5 * 60 * 1000, maxSessions = 8, maxNodes = 2048, maxEntries = 256 } = {}) {
   if (typeof getRoots !== 'function' || typeof createSelection !== 'function') throw new Error('Directory browser requires root discovery and selection authorization')
-  const sessions = new Map(), nodes = new Map()
+  const sessions = new Map(), nodes = new Map(), activeParents = new Set()
   const removeSession = sessionId => { sessions.delete(sessionId); for (const [nodeId, node] of nodes) if (node.sessionId === sessionId) nodes.delete(nodeId) }
   const prune = () => { const timestamp = now(); for (const [sessionId, session] of sessions) if (session.expiresAt <= timestamp) removeSession(sessionId) }
   const publicNode = node => ({ nodeId: node.nodeId, name: node.name, displayPath: node.path, parentNodeId: node.parentNodeId })
@@ -49,6 +61,23 @@ export function createDirectoryBrowserService({ getRoots, createSelection, now =
       } finally { await directory.close().catch(() => undefined) }
       directories.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
       return { schemaVersion: 1, current: publicNode(node), directories, truncated, maxEntries }
+    },
+    async create(nodeId, inputName) {
+      const node = getNode(nodeId), name = normalizeDirectoryName(inputName), parentInfo = await lstat(node.path)
+      if (!parentInfo.isDirectory() || parentInfo.isSymbolicLink()) throw new Error('Directory browser target is no longer a direct directory')
+      const parentKey = folded(node.path)
+      if (activeParents.has(parentKey)) throw new Error('Another directory is being created in this location')
+      activeParents.add(parentKey)
+      try {
+        const siblings = await readdir(node.path)
+        if (siblings.some(item => folded(item) === folded(name))) throw new Error('A directory or file with the same portable name already exists')
+        const targetPath = resolve(node.path, name)
+        if (dirname(targetPath) !== node.path || basename(targetPath) !== name) throw new Error('Directory escaped the selected parent')
+        await mkdir(targetPath, { recursive: false })
+        const targetInfo = await lstat(targetPath)
+        if (!targetInfo.isDirectory() || targetInfo.isSymbolicLink()) throw new Error('Created target is not a direct directory')
+        return publicNode(addNode(node.sessionId, targetPath, name, node.nodeId))
+      } finally { activeParents.delete(parentKey) }
     },
     async select(nodeId) {
       const node = getNode(nodeId), info = await lstat(node.path)
