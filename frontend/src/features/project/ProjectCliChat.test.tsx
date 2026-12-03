@@ -33,6 +33,15 @@ describe('ProjectCliChat', () => {
     expect(createAiCliSession).not.toHaveBeenCalled();
   });
 
+  it('does not restart a pending automatic connection when the binding object is recreated', async () => {
+    vi.mocked(createAiCliSession).mockReturnValue(new Promise(() => undefined));
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-3', path: binding.path, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    const view = render(<ProjectCliChat project={project} binding={binding} />);
+    await screen.findByText(/最长等待 20 秒/);
+    view.rerender(<ProjectCliChat project={project} binding={{ ...binding }} />);
+    await waitFor(() => expect(createAiCliSession).toHaveBeenCalledTimes(1));
+  });
+
   it('requests directory authorization after the short-lived grant expires', async () => {
     render(<ProjectCliChat project={project} binding={binding} />);
     await waitFor(() => expect(screen.getByRole('button', { name: '重新授权并连接' })).toBeEnabled());
