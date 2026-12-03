@@ -3,6 +3,7 @@ import { createReadStream } from 'fs';
 import { open, stat } from 'fs/promises';
 import { spawn } from 'child_process';
 import { analyzeElf, lookupElfAddress, parseElfAddress } from '../elf.js';
+import { compareElfSymbols } from '../elf-symbol-comparison.js';
 
 export const ELF_ANALYSIS_SERVICE_API_VERSION = 1;
 
@@ -47,6 +48,10 @@ export function createElfAnalysisService({ getSelection, maxAnalyses = 8, ttlMs 
       } finally { await handle.close(); }
     },
     lookup(id, address) { return lookupElfAddress(getAnalysis(id).analysis, address); },
+    compareSymbols(id, baselineId) {
+      if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(baselineId ?? ''))) throw new Error('A valid baseline analysis ID is required');
+      return compareElfSymbols(getAnalysis(baselineId).analysis, getAnalysis(id).analysis);
+    },
     async disassemble(id, addressValue, beforeValue, afterValue) {
       const cached = getAnalysis(id), requested = parseElfAddress(addressValue), normalized = cached.analysis.machineId === 40 ? requested & ~1n : requested;
       const before = Number(beforeValue ?? 16), after = Number(afterValue ?? 32);

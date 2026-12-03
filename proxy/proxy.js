@@ -257,6 +257,7 @@ registerFileAnalysisRoutes(agentRouter, {
   readChunk: fileSelectionService.readChunk,
   analyzeElf: elfAnalysisService.analyze,
   lookupElf: elfAnalysisService.lookup,
+  compareElfSymbols: elfAnalysisService.compareSymbols,
   disassembleElf: elfAnalysisService.disassemble,
 });
 registerEnvironmentRoutes(agentRouter, {

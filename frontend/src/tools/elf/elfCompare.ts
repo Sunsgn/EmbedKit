@@ -1,4 +1,4 @@
-import type { ElfAnalysis, ElfSection } from '../../services/elfAgent';
+import type { ElfAnalysis, ElfSection, ElfSymbolComparison } from '../../services/elfAgent';
 
 export interface ElfSectionDelta { name: string; status: 'added' | 'removed' | 'changed' | 'unchanged'; baselineSize: number | null; currentSize: number | null; delta: number | null; baselineType: string | null; currentType: string | null; baselineFlags: string | null; currentFlags: string | null }
 
@@ -27,4 +27,9 @@ export function compareElfAnalyses(baseline: ElfAnalysis, current: ElfAnalysis) 
 export function elfSectionComparisonCsv(result: ReturnType<typeof compareElfAnalyses>) {
   const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
   return [['section', 'status', 'baseline_size', 'current_size', 'delta', 'baseline_type', 'current_type', 'baseline_flags', 'current_flags'], ...result.rows.map(item => [item.name, item.status, item.baselineSize ?? '', item.currentSize ?? '', item.delta ?? '', item.baselineType ?? '', item.currentType ?? '', item.baselineFlags ?? '', item.currentFlags ?? ''])].map(row => row.map(cell).join(',')).join('\n');
+}
+
+export function elfSymbolComparisonCsv(result: ElfSymbolComparison) {
+  const cell = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+  return [['symbol', 'type', 'binding', 'visibility', 'section', 'status', 'baseline_size', 'current_size', 'delta', 'baseline_address', 'current_address'], ...result.rows.map(item => [item.name, item.type, item.binding, item.visibility, item.sectionName, item.status, item.baselineSize ?? '', item.currentSize ?? '', item.delta ?? '', item.baselineAddress ?? '', item.currentAddress ?? ''])].map(row => row.map(cell).join(',')).join('\n');
 }

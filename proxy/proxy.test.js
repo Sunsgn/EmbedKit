@@ -455,6 +455,9 @@ test('analyzes authorized ELF symbols and resolves a Thumb fault address after r
     const lookupResponse = await fetch(`${agentBaseUrl}/api/elf/analyses/${analyzed.analysisId}/lookup?address=0x08000109`), lookup = await lookupResponse.json();
     assert.equal(lookupResponse.status, 200); assert.equal(lookup.match, 'inside-symbol'); assert.equal(lookup.symbol.name, 'main'); assert.equal(lookup.symbol.offset, '0x8'); assert.equal(lookup.thumbBitCleared, true);
     assert.equal((await fetch(`${agentBaseUrl}/api/elf/analyses/${analyzed.analysisId}/lookup?address=main%2B4`)).status, 400);
+    const comparisonResponse = await fetch(`${agentBaseUrl}/api/elf/analyses/${analyzed.analysisId}/symbol-comparison?baseline=${analyzed.analysisId}`), comparison = await comparisonResponse.json();
+    assert.equal(comparisonResponse.status, 200); assert.equal(comparison.compatible, true); assert.equal(comparison.summary.compared, 1); assert.equal(comparison.summary.totalChangedRows, 0); assert.equal(comparison.rowsComplete, true);
+    assert.equal((await fetch(`${agentBaseUrl}/api/elf/analyses/${analyzed.analysisId}/symbol-comparison?baseline=invalid`)).status, 400);
     const disassemblyResponse = await fetch(`${agentBaseUrl}/api/elf/analyses/${analyzed.analysisId}/disassemble?address=0x08000109&before=16&after=32`), disassembly = await disassemblyResponse.json();
     assert.equal(disassemblyResponse.status, 200); assert.equal(typeof disassembly.available, 'boolean'); assert.ok(Array.isArray(disassembly.instructions)); assert.ok(Array.isArray(disassembly.warnings));
     assert.equal((await fetch(`${agentBaseUrl}/api/elf/analyses/${analyzed.analysisId}/disassemble?address=main%2B4`)).status, 400);

@@ -49,6 +49,7 @@ export const AGENT_ROUTES = Object.freeze({
   projectScan: route('projects.scan', 'POST', '/api/projects/scan', AGENT_CAPABILITIES.PROJECT_SCAN, { timeoutMs: 20_000 }),
   elfAnalyze: route('elf.analyze', 'GET', '/api/elf/analyze/:selectionId', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfLookup: route('elf.lookup', 'GET', '/api/elf/analyses/:analysisId/lookup', AGENT_CAPABILITIES.ELF_ANALYSIS),
+  elfSymbolComparison: route('elf.symbol-comparison', 'GET', '/api/elf/analyses/:analysisId/symbol-comparison', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfDisassemble: route('elf.disassemble', 'GET', '/api/elf/analyses/:analysisId/disassemble', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 10_000 }),
   buildDetect: route('build.detect', 'POST', '/api/build/detect', AGENT_CAPABILITIES.PROJECT_BUILD),
   buildJobs: route('build.jobs', 'POST', '/api/build/jobs', AGENT_CAPABILITIES.PROJECT_BUILD),

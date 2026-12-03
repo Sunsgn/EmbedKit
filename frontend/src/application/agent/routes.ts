@@ -35,6 +35,7 @@ export const agentPaths = Object.freeze({
   aiProxy: (target: string) => AGENT_ROUTES.aiProxyPost.path.replace(':target', target),
   elfAnalyze: (selectionId: string) => `/api/elf/analyze/${segment(selectionId)}`,
   elfLookup: (analysisId: string, address: string) => `/api/elf/analyses/${segment(analysisId)}/lookup?address=${encodeURIComponent(address)}`,
+  elfSymbolComparison: (analysisId: string, baselineId: string) => `${AGENT_ROUTES.elfSymbolComparison.path.replace(':analysisId', segment(analysisId))}?baseline=${segment(baselineId)}`,
   elfDisassemble: (analysisId: string, address: string, before: number, after: number) => `/api/elf/analyses/${segment(analysisId)}/disassemble?address=${encodeURIComponent(address)}&before=${segment(before)}&after=${segment(after)}`,
   partSources: AGENT_ROUTES.partSources.path,
   partDetails: (model: string) => `${AGENT_ROUTES.partDetails.path}?part=${encodeURIComponent(model)}`,
