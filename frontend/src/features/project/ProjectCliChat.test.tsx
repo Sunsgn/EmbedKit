@@ -18,10 +18,8 @@ describe('ProjectCliChat', () => {
   it('uses the short-lived project authorization and sends a CLI message', async () => {
     saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: binding.path, expiresAt: new Date(Date.now() + 60_000).toISOString() });
     render(<ProjectCliChat project={project} binding={binding} />);
-    await waitFor(() => expect(screen.getByLabelText('命令行 AI 工具')).toHaveValue('codex'));
-    fireEvent.click(screen.getByRole('button', { name: '连接当前工程' }));
-    await screen.findByText(/只读\/计划模式启动/);
-    fireEvent.change(screen.getByPlaceholderText('描述要分析、解释或规划的工程任务'), { target: { value: '分析启动流程' } });
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
@@ -30,8 +28,8 @@ describe('ProjectCliChat', () => {
 
   it('requests directory authorization after the short-lived grant expires', async () => {
     render(<ProjectCliChat project={project} binding={binding} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '连接当前工程' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '连接当前工程' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '重新授权并连接' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '重新授权并连接' }));
     expect(await screen.findByText('目录重新授权')).toBeVisible();
     expect(createAiCliSession).not.toHaveBeenCalled();
   });
