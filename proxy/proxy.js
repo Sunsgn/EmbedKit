@@ -36,6 +36,8 @@ import { registerPartRoutes } from './routes/parts.js';
 import { registerSerialSessionRoutes } from './routes/serial-sessions.js';
 import { registerSerialSystemRoutes } from './routes/serial-system.js';
 import { registerConstraintHubRoutes } from './routes/constraint-hub.js';
+import { createAiCliService } from './server/ai-cli-service.js';
+import { registerAiCliRoutes } from './routes/ai-cli.js';
 
 const PORT = process.env.EMBEDKIT_PROXY_PORT || 9999;
 const HOST = process.env.EMBEDKIT_PROXY_HOST || '127.0.0.1';
@@ -250,6 +252,7 @@ const buildService = createBuildService({
 });
 const constraintPackageStore = createConstraintPackageStore({ rootDir: join(AGENT_DATA_ROOT, 'constraint-hub'), getSelection: fileSelectionService.getSelection });
 const constraintHubService = createConstraintHubService({ candidateEnabled: process.env.EMBEDKIT_CONSTRAINT_CANDIDATE_PREVIEW === '1', packageStore: constraintPackageStore });
+const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection });
 
 export { createBuildCommand, parseBuildDiagnostic };
 export { scanProjectDirectory };
@@ -278,6 +281,7 @@ const agentRouter = new AgentRouter().register({
 });
 registerAiServiceRoutes(agentRouter, { jsonResponse: jsonRes, detectServers, proxyRequest });
 registerConstraintHubRoutes(agentRouter, { jsonResponse: jsonRes, readJsonBody: readJSONBody, service: constraintHubService });
+registerAiCliRoutes(agentRouter, { jsonResponse: jsonRes, readBody: readJSONBody, service: aiCliService });
 registerPartRoutes(agentRouter, { jsonResponse: jsonRes, discoverDocuments: partDocumentService.discover, readDocument: partDocumentService.read, readPartDetails: partDetailService.lookup, maxDocumentResults: PART_DOCUMENT_MAX_RESULTS });
 registerFileAnalysisRoutes(agentRouter, {
   jsonResponse: jsonRes,

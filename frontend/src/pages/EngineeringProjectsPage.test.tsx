@@ -19,6 +19,7 @@ vi.mock('../services/projectScan', () => ({ scanSelectedProject: vi.fn() }));
 vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
 vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
 vi.mock('../services/projectConstraints', () => ({ installProjectConstraints: vi.fn(), rollbackProjectConstraints: vi.fn() }));
+vi.mock('../services/aiCli', () => ({ listAiCliTools: vi.fn(() => Promise.resolve({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: 'codex 1.0' }] })), createAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn() }));
 vi.mock('../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\projects', displayPath: 'D:\\projects', name: 'projects', selectionId: 'parent-1', modifiedAt: '', expiresAt: '' })}>测试选择目录</button> }));
 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
@@ -58,6 +59,16 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: /工程分析/ }));
 
     expect(screen.getByTestId('location')).toHaveTextContent('/projects?projectId=project-1');
+  });
+
+  it('opens the AI CLI workspace inside the selected project', async () => {
+    renderPage();
+    await screen.findAllByText('控制器工程');
+
+    fireEvent.click(screen.getByRole('button', { name: /本机 AI 命令行/ }));
+
+    expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
+    expect(screen.getByText(/Codex 只读/)).toBeVisible();
   });
 
   it('does not create a fake default project when storage is empty', async () => {

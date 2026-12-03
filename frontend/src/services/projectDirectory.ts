@@ -6,6 +6,7 @@ export interface CreatedProjectDirectory {
   schemaVersion: 1
   operationId: string
   selectionId?: string
+  expiresAt?: string
   name: string
   path: string
   createdAt: string

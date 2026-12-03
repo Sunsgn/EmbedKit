@@ -46,7 +46,7 @@ export function createProjectDirectoryService({ getSelection, createSelection, n
         const targetSelection = typeof createSelection === 'function' ? createSelection('directory', targetPath, targetInfo) : null
         const operationId = randomUUID(), createdAt = new Date(now()).toISOString()
         operations.set(operationId, { path: targetPath, device: targetInfo.dev, inode: targetInfo.ino, expiresAt: now() + operationTtlMs })
-        return { schemaVersion: 1, operationId, selectionId: targetSelection?.selectionId, name, path: targetPath, createdAt }
+        return { schemaVersion: 1, operationId, selectionId: targetSelection?.selectionId, expiresAt: targetSelection?.expiresAt, name, path: targetPath, createdAt }
       } finally { activeParents.delete(parentKey) }
     },
     async rollback(operationId) {

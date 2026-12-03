@@ -1,0 +1,6 @@
+const KEY = 'embedkit.project-cli-authorizations';
+export interface ProjectCliAuthorization { projectId: string; selectionId: string; path: string; expiresAt: string }
+function read(storage: Storage = sessionStorage): ProjectCliAuthorization[] { try { const value = JSON.parse(storage.getItem(KEY) || '[]'); return Array.isArray(value) ? value.filter(item => item && typeof item.projectId === 'string' && typeof item.selectionId === 'string' && typeof item.path === 'string' && typeof item.expiresAt === 'string') : []; } catch { return []; } }
+export function getProjectCliAuthorization(projectId: string, storage: Storage = sessionStorage) { const item = read(storage).find(value => value.projectId === projectId); return item && Date.parse(item.expiresAt) > Date.now() ? item : null; }
+export function saveProjectCliAuthorization(value: ProjectCliAuthorization, storage: Storage = sessionStorage) { storage.setItem(KEY, JSON.stringify([value, ...read(storage).filter(item => item.projectId !== value.projectId)].slice(0, 20))); }
+export function clearProjectCliAuthorization(projectId: string, storage: Storage = sessionStorage) { storage.setItem(KEY, JSON.stringify(read(storage).filter(item => item.projectId !== projectId))); }

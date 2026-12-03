@@ -28,6 +28,7 @@ export const AGENT_CAPABILITIES = Object.freeze({
   PART_DOCUMENT_READ: 'part-document-read',
   CONSTRAINT_HUB_READONLY_DIAGNOSTICS: 'constraint-hub-readonly-diagnostics',
   CONSTRAINT_HUB_PACKAGE_IMPORT: 'constraint-hub-package-import',
+  AI_CLI: 'ai-cli',
 });
 
 const route = (id, method, path, capability, options = {}) => Object.freeze({
@@ -64,6 +65,12 @@ export const AGENT_ROUTES = Object.freeze({
   projectDirectoryRollback: route('projects.directory-rollback', 'DELETE', '/api/projects/directories/:operationId', AGENT_CAPABILITIES.PROJECT_CREATE),
   projectConstraintInstall: route('projects.constraint-install', 'POST', '/api/projects/constraints/install', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_INSTALL, { timeoutMs: 30_000 }),
   projectConstraintRollback: route('projects.constraint-rollback', 'DELETE', '/api/projects/constraints/installations/:operationId', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_INSTALL, { timeoutMs: 20_000 }),
+  aiCliTools: route('ai-cli.tools', 'GET', '/api/ai-cli/tools', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 10_000 }),
+  aiCliSessions: route('ai-cli.sessions', 'POST', '/api/ai-cli/sessions', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 20_000 }),
+  aiCliSession: route('ai-cli.session', 'GET', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
+  aiCliSessionClose: route('ai-cli.session-close', 'DELETE', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
+  aiCliMessage: route('ai-cli.message', 'POST', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 310_000 }),
+  aiCliMessageCancel: route('ai-cli.message-cancel', 'DELETE', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI),
   elfAnalyze: route('elf.analyze', 'GET', '/api/elf/analyze/:selectionId', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfLookup: route('elf.lookup', 'GET', '/api/elf/analyses/:analysisId/lookup', AGENT_CAPABILITIES.ELF_ANALYSIS),
   elfDisassemble: route('elf.disassemble', 'GET', '/api/elf/analyses/:analysisId/disassemble', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 10_000 }),
