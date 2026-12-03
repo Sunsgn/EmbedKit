@@ -8,6 +8,7 @@ const MAX_PROMPT_CHARS = 16_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_SESSIONS = 8;
 const SESSION_TTL_MS = 30 * 60 * 1000;
+const TOOL_PROBE_TIMEOUT_MS = 10_000;
 
 const pathDirectories = () => String(process.env.PATH || '').split(delimiter).filter(Boolean);
 const windowsCandidates = {
@@ -57,7 +58,7 @@ export function createAiCliService({ getDirectorySelection, adapters = defaultAi
         const child = processSpawner(executable, adapter.versionArgs, { windowsHide: true, shell: false }); let output = '', settled = false;
         const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '' }); };
         const append = chunk => { output += chunk.toString().slice(0, 500 - output.length); };
-        const timer = setTimeout(() => { child.kill(); finish(false); }, 5_000); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
+        const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
