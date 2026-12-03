@@ -80,14 +80,16 @@ function parseRecognition(value: unknown): ProjectRecognition | undefined | null
 
 function parseInventory(value: unknown): ProjectInventory | undefined | null {
   if (value === undefined) return undefined;
-  if (!isObject(value) || !Array.isArray(value.entries) || value.entries.length > PROJECT_INVENTORY_ENTRY_LIMIT || !Array.isArray(value.warnings) || value.warnings.length > 100) return null;
+  if (!isObject(value) || !Array.isArray(value.entries) || value.entries.length > PROJECT_INVENTORY_ENTRY_LIMIT || !Array.isArray(value.warnings) || value.warnings.length > 100 || (Array.isArray(value.limitReasons) && value.limitReasons.length > 3)) return null;
   const entries = value.entries.map(item => {
     if (!isObject(item) || typeof item.path !== 'string' || !['file', 'directory'].includes(String(item.kind))) return null;
     const category = ['source', 'config', 'artifact', 'other'].includes(String(item.category)) ? item.category as 'source' | 'config' | 'artifact' | 'other' : undefined;
     return { path: text(item.path, 1000), kind: item.kind as 'file' | 'directory', ...(category ? { category } : {}), ...(Number.isSafeInteger(item.byteLength) && Number(item.byteLength) >= 0 ? { byteLength: Number(item.byteLength) } : {}) };
   });
   if (entries.some(item => item === null)) return null;
-  return { scannedAt: text(value.scannedAt, 100), fileCount: nonNegativeInteger(value.fileCount), directoryCount: nonNegativeInteger(value.directoryCount), sourceFileCount: nonNegativeInteger(value.sourceFileCount), configFileCount: nonNegativeInteger(value.configFileCount), artifactCount: nonNegativeInteger(value.artifactCount), maxFiles: nonNegativeInteger(value.maxFiles), maxDepth: nonNegativeInteger(value.maxDepth), truncated: value.truncated === true, entries: entries as ProjectInventory['entries'], warnings: textList(value.warnings, 100) };
+  const scanMode = value.scanMode === 'extended' ? 'extended' : value.scanMode === 'standard' ? 'standard' : undefined;
+  const limitReasons = Array.isArray(value.limitReasons) ? value.limitReasons.filter(item => ['file-count', 'depth', 'timeout'].includes(String(item))) as ProjectInventory['limitReasons'] : undefined;
+  return { scannedAt: text(value.scannedAt, 100), ...(scanMode ? { scanMode } : {}), fileCount: nonNegativeInteger(value.fileCount), directoryCount: nonNegativeInteger(value.directoryCount), sourceFileCount: nonNegativeInteger(value.sourceFileCount), configFileCount: nonNegativeInteger(value.configFileCount), artifactCount: nonNegativeInteger(value.artifactCount), maxFiles: nonNegativeInteger(value.maxFiles), maxDepth: nonNegativeInteger(value.maxDepth), truncated: value.truncated === true, ...(limitReasons ? { limitReasons } : {}), ...(value.unscannedDirectoryCount !== undefined ? { unscannedDirectoryCount: nonNegativeInteger(value.unscannedDirectoryCount) } : {}), entries: entries as ProjectInventory['entries'], warnings: textList(value.warnings, 100) };
 }
 
 function parseArtifacts(value: unknown): ProjectArtifactSummary[] | null {

@@ -42,6 +42,7 @@ test('uses bounded traversal and does not follow symbolic links', async context 
 
     assert.equal(result.inventory.fileCount, 1);
     assert.equal(result.inventory.truncated, true);
+    assert.ok(result.inventory.limitReasons.includes('file-count'));
     assert.ok(result.inventory.entries.length <= 800);
   } finally { await rm(root, { recursive: true, force: true }); }
 });

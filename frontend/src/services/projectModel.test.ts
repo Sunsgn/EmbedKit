@@ -27,8 +27,14 @@ describe('project model', () => {
   });
 
   it('preserves bounded scan evidence while removing an absolute source path', () => {
-    const result = normalizeEngineeringProject({ ...legacyProject(), source: { kind: 'local-directory', displayName: 'D:\\secret\\firmware' }, recognition: { projectTypes: [], frameworks: ['FreeRTOS'], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0.8, evidence: [{ category: 'frameworks', value: 'FreeRTOS', path: 'FreeRTOSConfig.h', confidence: 'high', detail: 'marker' }], unknowns: [] }, inventory: { scannedAt: '2026-10-15T00:00:00.000Z', fileCount: 1, directoryCount: 0, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [{ path: 'main.c', kind: 'file', category: 'source', byteLength: 10 }], warnings: [] }, artifacts: [] });
+    const result = normalizeEngineeringProject({ ...legacyProject(), source: { kind: 'local-directory', displayName: 'D:\\secret\\firmware' }, recognition: { projectTypes: [], frameworks: ['FreeRTOS'], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0.8, evidence: [{ category: 'frameworks', value: 'FreeRTOS', path: 'FreeRTOSConfig.h', confidence: 'high', detail: 'marker' }], unknowns: [] }, inventory: { scannedAt: '2026-10-15T00:00:00.000Z', scanMode: 'extended', fileCount: 1, directoryCount: 0, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 50000, maxDepth: 32, truncated: true, limitReasons: ['depth'], unscannedDirectoryCount: 2, entries: [{ path: 'main.c', kind: 'file', category: 'source', byteLength: 10 }], warnings: [] }, artifacts: [] });
     expect(result?.source?.displayName).toBe('firmware');
     expect(result?.recognition?.evidence[0].path).toBe('FreeRTOSConfig.h');
+    expect(result?.inventory).toMatchObject({ scanMode: 'extended', limitReasons: ['depth'], unscannedDirectoryCount: 2 });
+  });
+
+  it('rejects unbounded imported scan limit evidence', () => {
+    const inventory = { scannedAt: '', fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, entries: [], warnings: [], limitReasons: ['depth', 'timeout', 'file-count', 'depth'] };
+    expect(normalizeEngineeringProject({ ...legacyProject(), inventory })).toBeNull();
   });
 });

@@ -62,6 +62,7 @@ export interface ProjectInventoryEntry {
 
 export interface ProjectInventory {
   scannedAt: string;
+  scanMode?: 'standard' | 'extended';
   fileCount: number;
   directoryCount: number;
   sourceFileCount: number;
@@ -70,6 +71,8 @@ export interface ProjectInventory {
   maxFiles: number;
   maxDepth: number;
   truncated: boolean;
+  limitReasons?: Array<'file-count' | 'depth' | 'timeout'>;
+  unscannedDirectoryCount?: number;
   entries: ProjectInventoryEntry[];
   warnings: string[];
 }

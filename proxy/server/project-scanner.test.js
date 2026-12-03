@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROJECT_SCAN_LIMITS, scanProjectDirectory } from './project-scanner.js';
+import { PROJECT_SCAN_LIMITS, PROJECT_SCAN_PROFILES, scanProjectDirectory } from './project-scanner.js';
 
 const withProject = async (files, callback) => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-adapter-'));
@@ -32,10 +32,23 @@ test('unknown source projects degrade without guessing a chip, IDE, toolchain or
   });
 });
 
-test('caps caller-provided traversal limits at the public scanner limits', async () => {
+test('uses fixed standard and extended profiles instead of accepting unbounded traversal', async () => {
   await withProject({ 'main.c': '' }, async root => {
     const result = await scanProjectDirectory(root, { maxFiles: Number.MAX_SAFE_INTEGER, maxDepth: Number.MAX_SAFE_INTEGER });
-    assert.equal(result.inventory.maxFiles, PROJECT_SCAN_LIMITS.maxFiles);
-    assert.equal(result.inventory.maxDepth, PROJECT_SCAN_LIMITS.maxDepth);
+    assert.equal(result.inventory.maxFiles, PROJECT_SCAN_PROFILES.standard.maxFiles);
+    assert.equal(result.inventory.maxDepth, PROJECT_SCAN_PROFILES.standard.maxDepth);
+    const extended = await scanProjectDirectory(root, { scanMode: 'extended', maxFiles: Number.MAX_SAFE_INTEGER, maxDepth: Number.MAX_SAFE_INTEGER });
+    assert.equal(extended.inventory.maxFiles, PROJECT_SCAN_LIMITS.maxFiles);
+    assert.equal(extended.inventory.maxDepth, PROJECT_SCAN_LIMITS.maxDepth);
+    assert.equal(extended.inventory.scanMode, 'extended');
+  });
+});
+
+test('does not report truncation when a complete tree exactly matches the file limit', async () => {
+  await withProject({ 'a.c': '', 'b.c': '' }, async root => {
+    const result = await scanProjectDirectory(root, { maxFiles: 2 });
+    assert.equal(result.inventory.fileCount, 2);
+    assert.equal(result.inventory.truncated, false);
+    assert.deepEqual(result.inventory.limitReasons, []);
   });
 });

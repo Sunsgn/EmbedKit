@@ -66,6 +66,28 @@ describe('EngineeringProjectsPage', () => {
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
     expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 4, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] } });
     expect(JSON.stringify(saved)).not.toContain('D:\\firmware');
+    expect(scanSelectedProject).toHaveBeenCalledWith('selection-1', 'standard');
     expect(revokeLocalPath).toHaveBeenCalledWith('selection-1');
+  });
+
+  it('offers a bounded extended rescan when the standard scan is incomplete', async () => {
+    const truncatedProject = { ...project, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', scanMode: 'standard' as const, fileCount: 5000, directoryCount: 120, sourceFileCount: 3000, configFileCount: 20, artifactCount: 2, maxFiles: 5000, maxDepth: 12, truncated: true, limitReasons: ['file-count' as const], unscannedDirectoryCount: 8, entries: [], warnings: ['已达到文件数量上限 5000，仍有目录未完成扫描'] }, artifacts: [] };
+    vi.mocked(listEngineeringProjects).mockResolvedValue([truncatedProject]);
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-scan-extended'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\firmware', name: 'firmware', selectionId: 'selection-extended' });
+    vi.mocked(scanSelectedProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 100, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { ...truncatedProject.inventory, scanMode: 'extended', fileCount: 8000, maxFiles: 50000, maxDepth: 32, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, warnings: [] }, artifacts: [] });
+    renderPage();
+    const button = await screen.findByRole('button', { name: '扩大范围重扫' });
+    expect(screen.getByText(/至少 8 个目录未完成扫描/)).toBeVisible();
+    fireEvent.click(button);
+    await waitFor(() => expect(scanSelectedProject).toHaveBeenCalledWith('selection-extended', 'extended'));
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
+  });
+
+  it('keeps incomplete evidence visible when the Agent lacks extended scan capability', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 5000, directoryCount: 10, sourceFileCount: 100, configFileCount: 2, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, entries: [], warnings: ['已达到文件数量上限 5000'] }, artifacts: [] }]);
+    renderPage();
+    expect(await screen.findByText(/更新 Local Agent 后可使用扩大范围重扫/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: '扩大范围重扫' })).not.toBeInTheDocument();
   });
 });

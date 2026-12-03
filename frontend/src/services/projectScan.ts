@@ -11,10 +11,12 @@ export interface ProjectScanResult {
   artifacts: ProjectArtifactSummary[];
 }
 
-export function scanSelectedProject(selectionId: string) {
+export type ProjectScanMode = 'standard' | 'extended';
+
+export function scanSelectedProject(selectionId: string, scanMode: ProjectScanMode = 'standard') {
   return agentRequest<ProjectScanResult>(agentPaths.projectScan, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ selectionId, maxFiles: 5000, maxDepth: 12 }),
-  }, 20_000);
+    body: JSON.stringify({ selectionId, scanMode }),
+  }, scanMode === 'extended' ? 45_000 : 20_000);
 }

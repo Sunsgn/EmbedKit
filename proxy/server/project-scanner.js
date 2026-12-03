@@ -2,7 +2,11 @@ import { readdir, realpath, stat } from 'fs/promises';
 import { join, resolve } from 'path';
 
 export const PROJECT_SCANNER_API_VERSION = 1;
-export const PROJECT_SCAN_LIMITS = Object.freeze({ maxFiles: 5000, maxDepth: 12, maxEntries: 800, timeoutMs: 10_000, maxArtifacts: 500 });
+export const PROJECT_SCAN_PROFILES = Object.freeze({
+  standard: Object.freeze({ maxFiles: 5000, maxDepth: 12, timeoutMs: 10_000 }),
+  extended: Object.freeze({ maxFiles: 50_000, maxDepth: 32, timeoutMs: 30_000 }),
+});
+export const PROJECT_SCAN_LIMITS = Object.freeze({ ...PROJECT_SCAN_PROFILES.extended, maxEntries: 800, maxArtifacts: 500 });
 
 const ignoredDirectories = new Set(['.git', '.svn', '.hg', 'node_modules', '.pio', '.cache', '__pycache__', '.idea', '.vscode', 'coverage']);
 const sourceExtensions = new Set(['.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.s', '.asm', '.rs', '.zig']);
@@ -32,21 +36,23 @@ function recognizeFile(recognition, relativePath) {
 }
 
 export async function scanProjectDirectory(rootPath, options = {}) {
-  const maxFiles = Math.min(PROJECT_SCAN_LIMITS.maxFiles, Math.max(1, Number.isSafeInteger(options.maxFiles) ? options.maxFiles : PROJECT_SCAN_LIMITS.maxFiles));
-  const maxDepth = Math.min(PROJECT_SCAN_LIMITS.maxDepth, Math.max(1, Number.isSafeInteger(options.maxDepth) ? options.maxDepth : PROJECT_SCAN_LIMITS.maxDepth));
+  const scanMode = options.scanMode === 'extended' ? 'extended' : 'standard', profile = PROJECT_SCAN_PROFILES[scanMode];
+  const maxFiles = Math.min(profile.maxFiles, Math.max(1, Number.isSafeInteger(options.maxFiles) ? options.maxFiles : profile.maxFiles));
+  const maxDepth = Math.min(profile.maxDepth, Math.max(1, Number.isSafeInteger(options.maxDepth) ? options.maxDepth : profile.maxDepth));
   const startedAt = Date.now(), root = await realpath(resolve(rootPath)), rootInfo = await stat(root);
   if (!rootInfo.isDirectory()) throw new Error('Selected project path is no longer a directory');
   const recognition = { projectTypes: [], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], evidence: [], unknowns: [] };
-  const inventory = { scannedAt: '', fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, artifactCount: 0, maxFiles, maxDepth, truncated: false, entries: [], warnings: [] };
+  const inventory = { scannedAt: '', scanMode, fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, artifactCount: 0, maxFiles, maxDepth, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, entries: [], warnings: [] };
+  const limitReasons = new Set(), depthSamples = [];
   const artifacts = [], queue = [{ path: root, relativePath: '', depth: 0 }];
   while (queue.length && inventory.fileCount < maxFiles) {
-    if (Date.now() - startedAt > PROJECT_SCAN_LIMITS.timeoutMs) { inventory.truncated = true; inventory.warnings.push(`扫描超过 ${PROJECT_SCAN_LIMITS.timeoutMs} ms，已停止并保留当前结果`); break; }
+    if (Date.now() - startedAt > profile.timeoutMs) { limitReasons.add('timeout'); break; }
     const current = queue.shift(); let children;
     try { children = await readdir(current.path, { withFileTypes: true }); }
     catch (error) { inventory.warnings.push(`无法读取 ${current.relativePath || '.'}：${String(error.message || error).slice(0, 160)}`); continue; }
     children.sort((a, b) => a.name.localeCompare(b.name));
     for (const child of children) {
-      if (inventory.fileCount >= maxFiles) { inventory.truncated = true; break; }
+      if (inventory.fileCount >= maxFiles) { limitReasons.add('file-count'); break; }
       const childRelative = current.relativePath ? `${current.relativePath}/${child.name}` : child.name, childPath = join(current.path, child.name);
       if (child.isSymbolicLink()) { inventory.warnings.push(`已跳过符号链接：${childRelative}`); continue; }
       if (child.isDirectory()) {
@@ -54,7 +60,7 @@ export async function scanProjectDirectory(rootPath, options = {}) {
         inventory.directoryCount += 1;
         if (inventory.entries.length < PROJECT_SCAN_LIMITS.maxEntries) inventory.entries.push({ path: childRelative, kind: 'directory' });
         if (current.depth < maxDepth) queue.push({ path: childPath, relativePath: childRelative, depth: current.depth + 1 });
-        else { inventory.truncated = true; inventory.warnings.push(`已达到最大目录深度：${childRelative}`); }
+        else { limitReasons.add('depth'); inventory.unscannedDirectoryCount += 1; if (depthSamples.length < 5) depthSamples.push(childRelative); }
         continue;
       }
       if (!child.isFile()) continue;
@@ -69,7 +75,11 @@ export async function scanProjectDirectory(rootPath, options = {}) {
       recognizeFile(recognition, childRelative);
     }
   }
-  if (queue.length || inventory.fileCount >= maxFiles) inventory.truncated = true;
+  if (queue.length) { if (inventory.fileCount >= maxFiles) limitReasons.add('file-count'); inventory.unscannedDirectoryCount += queue.length; }
+  inventory.limitReasons = [...limitReasons]; inventory.truncated = inventory.limitReasons.length > 0;
+  if (limitReasons.has('file-count')) inventory.warnings.push(`已达到文件数量上限 ${maxFiles}，仍有目录未完成扫描`);
+  if (limitReasons.has('depth')) inventory.warnings.push(`已达到目录深度上限 ${maxDepth}；示例：${depthSamples.join('、')}`);
+  if (limitReasons.has('timeout')) inventory.warnings.push(`扫描超过 ${profile.timeoutMs} ms，已停止并保留当前结果`);
   if (!recognition.projectTypes.length && inventory.sourceFileCount > 0) addRecognition(recognition, 'projectTypes', '通用嵌入式源码工程', recognition.evidence[0]?.path || '', 'low', '发现源码，但未识别到确定的平台或框架标记');
   for (const [field, label] of [['frameworks', '框架/RTOS'], ['ides', 'IDE'], ['toolchains', '工具链'], ['buildSystems', '构建系统'], ['chipCandidates', '芯片型号']]) if (!recognition[field].length) recognition.unknowns.push(`${label}未识别`);
   const scores = { high: 1, medium: 0.65, low: 0.35 }, evidenceScore = recognition.evidence.reduce((sum, item) => sum + scores[item.confidence], 0);
