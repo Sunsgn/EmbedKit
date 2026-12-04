@@ -97,15 +97,26 @@ export default function EngineeringProjectsPage() {
   };
   const scanDirectory = async (selection: LocalPathSelection, target?: EngineeringProject) => {
     if (!selection.selectionId || !selection.path) { setMessage('目录授权无效，请重新选择'); return; }
-    setScanning(true); setMessage('正在有界扫描工程目录…'); const selectionId = selection.selectionId, previousBindingId = target ? getProjectLocalBinding(target.id)?.bindingId : undefined; let constraintOperationId = '', newBindingId = ''; let installation: ProjectConstraintInstallation | null = null, saved = false, retainSelection = false;
+    setScanning(true); setMessage('正在有界扫描工程目录…'); const selectionId = selection.selectionId, previousBindingId = target ? getProjectLocalBinding(target.id)?.bindingId : undefined; let constraintOperationId = '', newBindingId = '', constraintWarning = ''; let installation: ProjectConstraintInstallation | null = null, saved = false, retainSelection = false;
     try {
       if (bindingSupported) newBindingId = (await createProjectBinding(selectionId)).bindingId;
       const scan = newBindingId ? await scanBoundProject(newBindingId) : await scanSelectedProject(selectionId), now = new Date().toISOString();
-      if (prepareConstraints) { if (!canInstallConstraints) throw new Error('Local Agent 不支持约束文档安装，请更新本地助手'); setMessage('正在校验并安装工程约束文档…'); installation = await installProjectConstraints(selectionId); constraintOperationId = installation.operationId; }
+      if (prepareConstraints) {
+        if (!canInstallConstraints) constraintWarning = 'Local Agent 不支持约束文档安装，可更新本地助手后重试';
+        else {
+          setMessage('正在校验并安装工程约束文档…');
+          try { installation = await installProjectConstraints(selectionId); constraintOperationId = installation.operationId; }
+          catch (reason) {
+            const detail = reason instanceof Error ? reason.message : String(reason);
+            constraintWarning = `约束文档未安装：${detail}；工程档案仍会保存，请检查工程目录后再重试安装`;
+          }
+        }
+      }
       const base = target ?? createEngineeringProject(scan.rootName), existingCapabilities = new Set((base.environmentRequirements ?? []).map(item => item.capabilityId));
       const requirements = [...(base.environmentRequirements ?? []), ...inferProjectEnvironmentRequirements(scan).filter(item => !existingCapabilities.has(item.capabilityId))];
       const next: EngineeringProject = prepareConstraintIntent({ ...base, name: target?.name || scan.rootName, source: { kind: 'local-directory', displayName: scan.rootName }, pathStatus: 'available', lastOpenedAt: now, recognition: scan.recognition, inventory: scan.inventory, artifacts: scan.artifacts, environmentRequirements: requirements, chipModel: base.chipModel || scan.recognition.chipCandidates[0] || '', updatedAt: now });
-      saved = await commit(next, prepareConstraints ? '工程已识别，约束文档已安装' : scan.inventory.truncated ? '扫描完成，但已达到资源上限；请查看警告' : '工程已识别并保存');
+      const warnings = [constraintWarning, scan.inventory.truncated ? '扫描已达到资源上限，请查看警告' : ''].filter(Boolean).join('；');
+      saved = await commit(next, installation ? `工程已识别，约束文档已安装${warnings ? `；${warnings}` : ''}` : warnings ? `工程已识别并保存；${warnings}` : '工程已识别并保存');
       if (!saved) throw new Error('工程档案保存失败');
       saveProjectLocalBinding({ projectId: next.id, path: selection.path, bindingId: newBindingId || undefined, verifiedAt: now, constraintInstallation: installation ? { packageDigest: installation.packageDigest, installedAt: installation.installedAt, createdFiles: installation.createdFiles, updatedEntries: installation.updatedEntries } : undefined }); if (previousBindingId && previousBindingId !== newBindingId) await revokeProjectBinding(previousBindingId).catch(() => undefined); if (selection.expiresAt) { saveProjectCliAuthorization({ projectId: next.id, selectionId, path: selection.path, expiresAt: selection.expiresAt }); retainSelection = true; } activateProject(next.id, target ? tab : 'assistant');
     } catch (reason) { let rollback = ''; if (newBindingId && !saved) await revokeProjectBinding(newBindingId).catch(() => undefined); if (constraintOperationId && !saved) { try { await rollbackProjectConstraints(constraintOperationId); rollback = '；已回滚本次约束接入'; } catch { rollback = '；约束接入回滚失败，请检查工程内文件是否已被并发修改'; } } setMessage(`工程导入失败：${reason instanceof Error ? reason.message : String(reason)}${rollback}；原有扫描结果未被覆盖`); }
