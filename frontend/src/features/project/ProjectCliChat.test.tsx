@@ -42,10 +42,21 @@ describe('ProjectCliChat', () => {
     await waitFor(() => expect(createAiCliSession).toHaveBeenCalledTimes(1));
   });
 
+  it('switches models through the existing project session without requesting the directory again', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1' }, { id: 'claude', name: 'Claude Code CLI', available: true, version: '2' }] });
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, id: 'session-2', toolId: 'claude', toolName: 'Claude Code CLI' });
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-4', path: binding.path, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    const view = render(<ProjectCliChat project={project} binding={binding} preferredToolId="codex" />);
+    await screen.findByText(/已自动连接当前工程/);
+    view.rerender(<ProjectCliChat project={project} binding={binding} preferredToolId="claude" />);
+    expect(await screen.findByText(/已切换到 Claude Code CLI/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'claude', '', 'session-1');
+  });
+
   it('requests directory authorization after the short-lived grant expires', async () => {
     render(<ProjectCliChat project={project} binding={binding} />);
-    await waitFor(() => expect(screen.getByRole('button', { name: '重新授权并连接' })).toBeEnabled());
-    fireEvent.click(screen.getByRole('button', { name: '重新授权并连接' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '连接项目目录' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '连接项目目录' }));
     expect(await screen.findByText('目录重新授权')).toBeVisible();
     expect(createAiCliSession).not.toHaveBeenCalled();
   });

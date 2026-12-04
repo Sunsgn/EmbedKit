@@ -35,6 +35,20 @@ test('rejects oversized prompts before starting a process', async () => {
   await assert.rejects(() => service.sendMessage(session.id, 'x'.repeat(16_001)), /1-16000/);
 });
 
+test('switches tools by reusing an authorized session directory', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-switch-'));
+  const adapters = ['codex', 'claude'].map(id => ({ id, name: id, versionArgs: ['--version'], resolve: async () => id, args: () => [], parse: () => ({ content: 'ok' }) }));
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters, processSpawner, platform: 'test' });
+  try {
+    await service.detectTools();
+    const first = await service.createSession({ toolId: 'codex', directorySelectionId: 'selection-1' });
+    const switched = await service.createSession({ toolId: 'claude', sourceSessionId: first.id });
+    assert.equal(switched.toolId, 'claude');
+    assert.equal(switched.state, 'ready');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('stops a CLI response that exceeds the byte limit in one chunk', async () => {
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: output => ({ content: output }) };
   let call = 0, killed = false;

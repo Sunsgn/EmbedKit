@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EngineeringProjectsPage from './EngineeringProjectsPage';
@@ -25,10 +25,11 @@ vi.mock('../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
 const project = { schemaVersion: 4 as const, id: 'project-1', name: '控制器工程', productModel: 'EK-1', chipModel: 'Generic MCU', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' as const, displayName: '' }, createdAt: '', updatedAt: '2026-10-15T00:00:00.000Z' };
+const secondProject = { ...project, id: 'project-2', name: '传感器工程' };
 
 describe('EngineeringProjectsPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
     vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-create', 'project-constraint-install', 'local-directory-browser', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
@@ -41,9 +42,12 @@ describe('EngineeringProjectsPage', () => {
 
   it('shows project recognition as the primary workspace and keeps descriptive fields in details', async () => {
     renderPage();
-    expect((await screen.findAllByText('控制器工程')).length).toBe(2);
+    await screen.findByRole('region', { name: '工程 AI 命令行对话' });
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
     expect(screen.getByText('工程识别结果')).toBeVisible();
     expect(screen.getByRole('region', { name: 'AI 约束接入' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
     fireEvent.click(screen.getByRole('button', { name: '说明与备注' }));
     expect(screen.getByDisplayValue('控制器工程')).toBeVisible();
     expect(screen.getByText('程序功能')).toBeVisible();
@@ -54,7 +58,7 @@ describe('EngineeringProjectsPage', () => {
 
   it('opens project analysis with a refresh-safe project id in the URL', async () => {
     render(<MemoryRouter initialEntries={['/engineering']}><Routes><Route path="*" element={<><EngineeringProjectsPage /><LocationProbe /></>} /></Routes></MemoryRouter>);
-    await screen.findAllByText('控制器工程');
+    await screen.findAllByText('控制器工程'); fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' })); fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
 
     fireEvent.click(screen.getByRole('button', { name: /工程分析/ }));
 
@@ -65,10 +69,20 @@ describe('EngineeringProjectsPage', () => {
     renderPage();
     await screen.findAllByText('控制器工程');
 
-    fireEvent.click(screen.getByRole('button', { name: /本机 AI 命令行/ }));
-
     expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
     expect(screen.getByText(/Codex 只读/)).toBeVisible();
+  });
+
+  it('opens multiple projects as persistent workspace tabs', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([project, secondProject]);
+    renderPage();
+    await screen.findByRole('navigation', { name: '已打开项目' });
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '传感器工程档案' }));
+    const tabs = screen.getByRole('navigation', { name: '已打开项目' });
+    expect(within(tabs).getByRole('button', { name: '控制器工程' })).toBeVisible();
+    expect(within(tabs).getByRole('button', { name: '传感器工程' })).toBeVisible();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('embedkit.engineering-workspace.v1') || '{}').openProjectIds).toEqual(['project-1', 'project-2']));
   });
 
   it('does not create a fake default project when storage is empty', async () => {
@@ -100,7 +114,8 @@ describe('EngineeringProjectsPage', () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     renderPage();
     await screen.findByText('从本地工程开始');
-    fireEvent.click(screen.getByRole('button', { name: '空白档案' }));
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建空白档案' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 5, constraintIntent: expect.objectContaining({ schemaVersion: 1, releasePolicy: 'formal-only', intentDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }) })));
     expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toMatch(/[A-Z]:\\|selectionId|token/i);
   });
@@ -151,12 +166,13 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
     await waitFor(() => expect(rollbackProjectDirectory).toHaveBeenCalledWith('operation-1'));
     expect(rollbackProjectConstraints).toHaveBeenCalledWith('constraint-op-1');
-    expect(await screen.findByText(/已回滚本次创建的空目录/)).toBeVisible();
+    expect((await screen.findAllByText(/已回滚本次创建的空目录/)).length).toBeGreaterThan(0);
   });
 
   it('generates or preserves the constraint intent when importing a project archive', async () => {
     renderPage();
     await screen.findAllByText('控制器工程');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     const archive = new File([createEngineeringProjectArchive(createEngineeringProject('Imported'))], 'project.json', { type: 'application/json' });
     fireEvent.change(input, { target: { files: [archive] } });

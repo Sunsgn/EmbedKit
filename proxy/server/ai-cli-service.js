@@ -63,12 +63,15 @@ export function createAiCliService({ getDirectorySelection, adapters = defaultAi
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };
-  const createSession = async ({ toolId, directorySelectionId }) => {
-    prune(); if (sessions.size >= MAX_SESSIONS) throw new Error(`At most ${MAX_SESSIONS} AI CLI sessions are retained`);
+  const createSession = async ({ toolId, directorySelectionId, sourceSessionId }) => {
+    prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
+    if (!source && sessions.size >= MAX_SESSIONS) throw new Error(`At most ${MAX_SESSIONS} AI CLI sessions are retained`);
     if (!detectedTools) await detectTools();
     const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
     if (!tool || !adapter) throw new Error('Selected AI CLI is unavailable');
-    const selection = getDirectorySelection(directorySelectionId, 'directory'), cwd = await realpath(selection.path), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
+    if (sourceSessionId && !source) throw new Error('Source AI CLI session is missing or expired');
+    if (source && running.has(source.id)) throw new Error('Source AI CLI session is busy');
+    const cwd = source ? source.cwd : await realpath(getDirectorySelection(directorySelectionId, 'directory').path), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
     const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, executable: tool.executable, adapter, cwd, vendorSessionId: '', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
     sessions.set(session.id, session); return publicSession(session);
   };
