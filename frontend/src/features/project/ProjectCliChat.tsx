@@ -16,16 +16,23 @@ const normalizeLocalPath = (input: string) => {
 };
 const samePath = (left: string, right: string) => Boolean(left && right) && normalizeLocalPath(left) === normalizeLocalPath(right);
 
-export default function ProjectCliChat({ project, binding, preferredToolId = '' }: { project: EngineeringProject; binding: ProjectLocalBinding | null; preferredToolId?: string }) {
+export default function ProjectCliChat({ project, binding, preferredToolId = '', availableTools }: { project: EngineeringProject; binding: ProjectLocalBinding | null; preferredToolId?: string; availableTools?: AiCliTool[] | null }) {
   const [tools, setTools] = useState<AiCliTool[]>([]), [toolId, setToolId] = useState(''), [session, setSession] = useState<AiCliSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]), [input, setInput] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true), [connecting, setConnecting] = useState(false), [running, setRunning] = useState(false), [authorizing, setAuthorizing] = useState(false);
-  const bindingPath = binding?.path ?? '';
+  const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
   const sessionRef = useRef<AiCliSession | null>(null);
   const cancelRequestedRef = useRef(false);
   const autoConnectAttemptRef = useRef('');
   const switchAttemptRef = useRef('');
 
   const connect = useCallback(async (selectedToolId: string, selection?: LocalPathSelection) => {
+    if (bindingId && !selection) {
+      setConnecting(true); setError('');
+      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId); setSession(created); setMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); setAuthorizing(false); }
+      catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+      finally { setConnecting(false); }
+      return;
+    }
     const authorization = selection ? { projectId: project.id, selectionId: selection.selectionId ?? '', path: selection.path ?? '', expiresAt: selection.expiresAt ?? '' } : getProjectCliAuthorization(project.id);
     if (!authorization?.selectionId) { setAuthorizing(true); return; }
     if (bindingPath && !samePath(bindingPath, authorization.path)) { if (selection?.selectionId) await revokeLocalPath(selection.selectionId).catch(() => undefined); setAuthorizing(false); setError(`选择的目录不是当前工程目录。工程绑定：${bindingPath}；本次选择：${authorization.path}。如工程已移动，请先使用“定位并扫描”更新绑定。`); return; }
@@ -33,8 +40,23 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '' 
     try { const created = await createAiCliSession(selectedToolId, authorization.selectionId); setSession(created); setMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
     catch (reason) { clearProjectCliAuthorization(project.id); setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setConnecting(false); }
-  }, [project.id, bindingPath]);
-  useEffect(() => { let stopped = false; void listAiCliTools().then(result => { if (stopped) return; const preferred = result.tools.find(item => item.available && item.id === preferredToolId) ?? result.tools.find(item => item.available), authorization = getProjectCliAuthorization(project.id); setTools(result.tools); setToolId(preferred?.id ?? ''); setLoading(false); if (preferred && bindingPath && authorization) { const attemptKey = `${project.id}:${preferred.id}:${authorization.selectionId}`; if (autoConnectAttemptRef.current !== attemptKey) { autoConnectAttemptRef.current = attemptKey; void connect(preferred.id); } } }).catch(reason => { if (!stopped) { setError(reason instanceof Error ? reason.message : String(reason)); setLoading(false); } }); return () => { stopped = true; }; }, [project.id, bindingPath, preferredToolId, connect]);
+  }, [project.id, bindingId, bindingPath]);
+  useEffect(() => {
+    let stopped = false;
+    const applyTools = (detected: AiCliTool[]) => {
+      if (stopped) return;
+      const preferred = detected.find(item => item.available && item.id === preferredToolId) ?? detected.find(item => item.available), authorization = getProjectCliAuthorization(project.id);
+      setTools(detected); setToolId(preferred?.id ?? ''); setLoading(false);
+      if (preferred && bindingPath && (bindingId || authorization)) {
+        const authorizationKey = bindingId || authorization?.selectionId || '', attemptKey = `${project.id}:${preferred.id}:${authorizationKey}`;
+        if (autoConnectAttemptRef.current !== attemptKey) { autoConnectAttemptRef.current = attemptKey; void connect(preferred.id); }
+      }
+    };
+    if (availableTools === null) return () => { stopped = true; };
+    if (availableTools !== undefined) { applyTools(availableTools); return () => { stopped = true; }; }
+    void listAiCliTools().then(result => applyTools(result.tools)).catch(reason => { if (!stopped) { setError(reason instanceof Error ? reason.message : String(reason)); setLoading(false); } });
+    return () => { stopped = true; };
+  }, [project.id, bindingId, bindingPath, preferredToolId, availableTools, connect]);
   useEffect(() => { sessionRef.current = session; }, [session]);
   useEffect(() => () => { if (sessionRef.current) void closeAiCliSession(sessionRef.current.id).catch(() => undefined); }, []);
 

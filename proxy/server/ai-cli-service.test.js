@@ -27,6 +27,17 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('uses a persistent project binding without requiring another directory selection', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-binding-'));
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: ['--version'], resolve: async () => 'test-cli', args: () => [], parse: output => ({ content: output }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1); queueMicrotask(() => { child.stdout.write('test-cli 1.0'); child.emit('close', 0); }); return child; };
+  const service = createAiCliService({ getDirectorySelection: () => { throw new Error('short-lived selection should not be used'); }, resolveProjectBinding: async id => ({ bindingId: id, path: directory }), adapters: [adapter], processSpawner, platform: 'test' });
+  try {
+    const session = await service.createSession({ toolId: 'test-cli', projectBindingId: 'binding-1' });
+    assert.equal(session.toolId, 'test-cli');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('rejects oversized prompts before starting a process', async () => {
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: () => ({ content: 'ok' }) };
   const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };

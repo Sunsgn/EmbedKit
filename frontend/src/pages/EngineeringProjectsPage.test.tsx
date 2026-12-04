@@ -11,6 +11,7 @@ import { createEngineeringProjectArchive } from '../features/project/engineering
 import { createEngineeringProject } from '../types/product';
 import { createProjectDirectory, rollbackProjectDirectory } from '../services/projectDirectory';
 import { installProjectConstraints, rollbackProjectConstraints } from '../services/projectConstraints';
+import { listAiCliTools } from '../services/aiCli';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
@@ -32,7 +33,7 @@ describe('EngineeringProjectsPage', () => {
     vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-scan-extended', 'project-binding', 'project-create', 'project-constraint-install', 'local-directory-browser', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-scan-extended', 'project-binding', 'project-create', 'project-constraint-install', 'local-directory-browser', 'constraint-hub-readonly-diagnostics', 'ai-cli'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
     vi.mocked(getConstraintHubStatus).mockResolvedValue({ schemaVersion: 1, available: true, enabled: false, mode: 'disabled', readOnly: true, formalRelease: false, projectWrites: false, health: 'not-run', packageStore: { schemaVersion: 1, state: 'ready', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] } });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
     vi.mocked(createProjectBinding).mockResolvedValue({ schemaVersion: 1, bindingId: 'binding-1', displayName: 'projects', verifiedAt: '2026-12-01T00:00:00.000Z' });
@@ -73,6 +74,8 @@ describe('EngineeringProjectsPage', () => {
 
     expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
     expect(screen.getByText(/Codex 只读/)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue('codex'));
+    expect(listAiCliTools).toHaveBeenCalledTimes(1);
   });
 
   it('opens multiple projects as persistent workspace tabs', async () => {

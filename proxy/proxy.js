@@ -255,7 +255,7 @@ const buildService = createBuildService({
 });
 const constraintPackageStore = createConstraintPackageStore({ rootDir: join(AGENT_DATA_ROOT, 'constraint-hub'), getSelection: fileSelectionService.getSelection });
 const constraintHubService = createConstraintHubService({ candidateEnabled: process.env.EMBEDKIT_CONSTRAINT_CANDIDATE_PREVIEW === '1', packageStore: constraintPackageStore });
-const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection });
+const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection, resolveProjectBinding: projectBindingService.resolve });
 
 export { createBuildCommand, parseBuildDiagnostic };
 export { scanProjectDirectory };

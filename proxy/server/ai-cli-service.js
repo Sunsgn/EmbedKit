@@ -45,7 +45,7 @@ export const defaultAiCliAdapters = [
   },
 ];
 
-export function createAiCliService({ getDirectorySelection, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, timeoutMs = 300_000 } = {}) {
+export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, timeoutMs = 300_000 } = {}) {
   const sessions = new Map(), running = new Map();
   let detectedTools = null;
   const publicSession = session => ({ id: session.id, toolId: session.toolId, toolName: session.toolName, state: running.has(session.id) ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount });
@@ -63,7 +63,7 @@ export function createAiCliService({ getDirectorySelection, adapters = defaultAi
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };
-  const createSession = async ({ toolId, directorySelectionId, sourceSessionId }) => {
+  const createSession = async ({ toolId, directorySelectionId, projectBindingId, sourceSessionId }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
     if (!source && sessions.size >= MAX_SESSIONS) throw new Error(`At most ${MAX_SESSIONS} AI CLI sessions are retained`);
     if (!detectedTools) await detectTools();
@@ -71,7 +71,8 @@ export function createAiCliService({ getDirectorySelection, adapters = defaultAi
     if (!tool || !adapter) throw new Error('Selected AI CLI is unavailable');
     if (sourceSessionId && !source) throw new Error('Source AI CLI session is missing or expired');
     if (source && running.has(source.id)) throw new Error('Source AI CLI session is busy');
-    const cwd = source ? source.cwd : await realpath(getDirectorySelection(directorySelectionId, 'directory').path), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
+    const authorizedPath = source ? source.cwd : projectBindingId && resolveProjectBinding ? (await resolveProjectBinding(projectBindingId)).path : getDirectorySelection(directorySelectionId, 'directory').path;
+    const cwd = source ? source.cwd : await realpath(authorizedPath), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
     const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, executable: tool.executable, adapter, cwd, vendorSessionId: '', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
     sessions.set(session.id, session); return publicSession(session);
   };

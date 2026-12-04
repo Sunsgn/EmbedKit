@@ -10,6 +10,7 @@ vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: () => <span>
 
 const project = { schemaVersion: 5 as const, id: 'project-1', name: '控制器工程', productModel: '', chipModel: '', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'local-directory' as const, displayName: 'controller' }, createdAt: '', updatedAt: '' };
 const binding = { projectId: 'project-1', path: 'D:\\projects\\controller', verifiedAt: '2026-12-03T00:00:00.000Z' };
+const persistentBinding = { ...binding, bindingId: 'binding-1' };
 const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0 };
 
 describe('ProjectCliChat', () => {
@@ -24,6 +25,13 @@ describe('ProjectCliChat', () => {
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程');
+  });
+
+  it('connects directly through the persistent project binding without selecting the directory again', async () => {
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    expect(await screen.findByText(/已自动连接当前工程/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenCalledWith('codex', '', '', 'binding-1');
+    expect(screen.queryByText('目录重新授权')).not.toBeInTheDocument();
   });
 
   it('shows both paths when a different directory is selected', async () => {
