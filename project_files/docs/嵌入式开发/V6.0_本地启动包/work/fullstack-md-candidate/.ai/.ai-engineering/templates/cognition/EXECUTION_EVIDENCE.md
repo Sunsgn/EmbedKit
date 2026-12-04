@@ -1,0 +1,14 @@
+# 执行证据索引
+- PROJECT_ID: TODO
+- TASK_ID: TODO
+- BASELINE_ID: TODO
+- 环境基线ID: TODO
+- 工具及版本: TODO
+- 实际命令/操作: TODO
+- 开始/结束时间: TODO
+- 退出码/仪器结果: TODO
+- 原始日志相对路径: TODO
+- 原始日志SHA-256: TODO
+- 结果状态: NOT_RUN
+- 验证层级: TODO
+- 证据限制: TODO

@@ -1,0 +1,13 @@
+# 任务方向偏离报告
+- REPORT_ID: TODO
+- PROJECT_ID/TASK_ID: TODO
+- 检测时间: TODO
+- 原任务锚点: TODO
+- 当前实际行为/变更: TODO
+- 偏离类型: TODO
+- 影响文件/功能: TODO
+- 已发生的无效修改: TODO
+- 是否触及已验证功能: TODO
+- 恢复/纠偏动作: TODO
+- 需要用户决策事项: TODO
+- 处理状态: OPEN

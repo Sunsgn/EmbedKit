@@ -15,7 +15,7 @@ const hubRoot = resolve(testDirectory, '..');
 const repositoryRoot = resolve(hubRoot, '..');
 const serverPath = resolve(hubRoot, 'mcp/stdio-server.mjs');
 
-const authoritativeRoot = resolve(repositoryRoot, 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+const authoritativeRoot = resolve(repositoryRoot, 'project_files/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
 
 function createResponseReader(stream) {
   const lines = createInterface({ input: stream, crlfDelay: Infinity });

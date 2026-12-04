@@ -1,0 +1,11 @@
+# 工程风险登记
+- RISK_ID: TODO
+- PROJECT_ID: TODO
+- 风险描述: TODO
+- 发生条件: TODO
+- 影响与严重度: TODO
+- 可能性及依据: TODO
+- 缓解措施: TODO
+- 责任人与期限: TODO
+- 状态: OPEN
+- 关联任务/证据: TODO

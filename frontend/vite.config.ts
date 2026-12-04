@@ -18,7 +18,7 @@ export function buildVersionPlugin(): Plugin {
 }
 
 export function repositoryMarkdownPlugin(): Plugin {
-  const docsRoot = resolve(import.meta.dirname, '../docs')
+  const docsRoot = resolve(import.meta.dirname, '../project_files/docs')
   const publicId = 'virtual:embedkit-repository-markdown'
   const resolvedId = '\0embedkit-repository-markdown'
   const documents = {

@@ -2,7 +2,7 @@
 
 Constraint Hub 是 EmbedKit 的嵌入式 AI 约束知识内部实现。当前阶段包含独立知识契约、确定性编译器、可信运行包加载器、只读任务运行时、网页只读目录和 stdio MCP 候选预览；尚未接入 Local Agent 统一服务或工程模型。
 
-工程自动接入正在按 `docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md` 分阶段实现。阶段 0 引导已提供 `constraint-hub/integration/execution-plan.json` 和 `scripts/constraint-integration-orchestrator.mjs`，用于校验固定任务图、在隔离 worktree 中执行有界命令、检测主工作树重叠、记录哈希链事件并从中断状态恢复。运行状态只写入已忽略的 `.work/constraint-integration/<runId>/`。
+工程自动接入正在按 `project_files/docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md` 分阶段实现。阶段 0 引导已提供 `constraint-hub/integration/execution-plan.json` 和 `scripts/constraint-integration-orchestrator.mjs`，用于校验固定任务图、在隔离 worktree 中执行有界命令、检测主工作树重叠、记录哈希链事件并从中断状态恢复。运行状态只写入已忽略的 `.work/constraint-integration/<runId>/`。
 
 ```text
 node scripts/constraint-integration-orchestrator.mjs plan

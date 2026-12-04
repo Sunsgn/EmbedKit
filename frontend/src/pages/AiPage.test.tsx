@@ -15,6 +15,7 @@ vi.mock('../services/aiService', () => ({
 describe('AiPage local Ollama availability', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.mocked(loadStoredAiConfig).mockReturnValue(null);
     vi.mocked(detectLocalServers).mockResolvedValue([{ name: 'Ollama', url: 'http://localhost:11434', chatUrl: 'http://localhost:11434/v1/chat/completions', models: [] }]);
@@ -64,5 +65,24 @@ describe('AiPage local Ollama availability', () => {
     await waitFor(() => expect(screen.getByLabelText('模型')).toBeDisabled());
     fireEvent.click(screen.getByRole('button', { name: '切换免费云端' }));
     expect(screen.getByLabelText('模型')).toHaveValue('openrouter/free');
+  });
+
+  it('restores the current-session recap after refresh and prefills it for continuation', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
+    vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, onChunk, onDone) => {
+      onChunk('建议先检查时钟和中断配置。');
+      onDone();
+    });
+    const first = render(<AiPage />);
+    fireEvent.change(screen.getByPlaceholderText('问我关于嵌入式开发的问题...'), { target: { value: 'UART 为什么没有输出？' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(await screen.findByText('建议先检查时钟和中断配置。')).toBeVisible();
+    fireEvent(window, new Event('beforeunload'));
+    first.unmount();
+
+    render(<AiPage />);
+    expect(await screen.findByRole('complementary', { name: '上轮会话摘要' })).toHaveTextContent('UART 为什么没有输出');
+    fireEvent.click(screen.getByRole('button', { name: '带摘要继续' }));
+    expect((screen.getByPlaceholderText('问我关于嵌入式开发的问题...') as HTMLInputElement).value).toContain('建议先检查时钟和中断配置');
   });
 });

@@ -13,7 +13,7 @@ const hubRoot = resolve(testDirectory, '..');
 const worktreeRoot = resolve(hubRoot, '..');
 
 test('audits the complete authoritative package without claiming formal release readiness', async () => {
-  const authorityRoot = resolve(worktreeRoot, 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+  const authorityRoot = resolve(worktreeRoot, 'project_files/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
   const report = await auditFullMigration({ authorityRoot });
   assert.deepEqual(report.authority, {
     packageVersion: '1.5.0-alpha.1',
@@ -37,7 +37,7 @@ test('audits the complete authoritative package without claiming formal release 
 });
 
 test('builds and validates all 25 stable rules without claiming a formal release', { timeout: 30_000 }, async () => {
-  const authorityRoot = resolve(worktreeRoot, 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+  const authorityRoot = resolve(worktreeRoot, 'project_files/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
   const output = await mkdtemp(join(tmpdir(), 'embedkit-full-migration-'));
   try {
     const report = await buildRepresentativeCandidate({
@@ -66,7 +66,7 @@ test('builds and validates all 25 stable rules without claiming a formal release
 });
 
 test('refuses to write candidate validation evidence inside the authoritative package', async () => {
-  const authorityRoot = resolve(worktreeRoot, 'docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
+  const authorityRoot = resolve(worktreeRoot, 'project_files/docs/嵌入式开发/V6.0_本地启动包/out/最终版/AI嵌入式全栈开发约束');
   await assert.rejects(
     validateReleaseCandidate({ authorityRoot, candidateRoot: resolve(authorityRoot, 'candidate-output') }),
     /outside the authoritative package/,

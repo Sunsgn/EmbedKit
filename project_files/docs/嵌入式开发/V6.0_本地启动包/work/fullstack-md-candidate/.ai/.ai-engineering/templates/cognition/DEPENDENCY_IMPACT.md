@@ -1,0 +1,12 @@
+# 变更依赖影响分析
+- PROJECT_ID: TODO
+- TASK_ID: TODO
+- BASELINE_ID: TODO
+- 变更对象: TODO
+- 直接依赖: TODO
+- 间接依赖: TODO
+- 公共接口/共享资源: TODO
+- 任务/中断/DMA/Cache/持久化影响: TODO
+- 受保护功能影响: TODO
+- 必须执行的回归: TODO
+- 未覆盖风险: TODO

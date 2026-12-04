@@ -23,6 +23,7 @@ import CodeEditor from '../components/CodeEditor';
 import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
 import { clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
+import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryMessage, type ChatSummaryReason } from '../services/chatSessionSummaries';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -79,6 +80,7 @@ export default function AiPage() {
   const [error, setError] = useState<string | null>(null);
   const [detectedServers, setDetectedServers] = useState<LocalServer[]>([]);
   const [serverLoading, setServerLoading] = useState(true);
+  const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary('assistant'));
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // AI Config (persisted to localStorage)
@@ -96,6 +98,26 @@ export default function AiPage() {
     } catch { /* ignore */ }
     return defaultAiConfig();
   });
+  const summaryMessagesRef = useRef<ChatSummaryMessage[]>([]);
+  const summaryIdRef = useRef(createChatSessionSummaryId('assistant'));
+  const summaryStartedAtRef = useRef(new Date().toISOString());
+  const configRef = useRef(config);
+  const unloadingRef = useRef(false);
+
+  const finalizeSummary = useCallback((reason: ChatSummaryReason, showAsPrevious = false) => {
+    const activeConfig = configRef.current;
+    const summary = buildChatSessionSummary({ id: summaryIdRef.current, scopeId: 'assistant', title: 'AI 助手', toolName: `${AI_PROVIDERS[activeConfig.provider].name} / ${activeConfig.model}`, startedAt: summaryStartedAtRef.current, messages: summaryMessagesRef.current, reason });
+    if (!summary) return null;
+    saveChatSessionSummary(summary);
+    if (showAsPrevious) setPreviousSummary(summary);
+    return summary;
+  }, []);
+
+  const startSummarySession = useCallback(() => {
+    summaryMessagesRef.current = [];
+    summaryIdRef.current = createChatSessionSummaryId('assistant');
+    summaryStartedAtRef.current = new Date().toISOString();
+  }, []);
 
   const applyDetectedServers = useCallback((servers: LocalServer[]) => {
     setDetectedServers(servers);
@@ -116,8 +138,18 @@ export default function AiPage() {
   }, []);
 
   useEffect(() => {
+    configRef.current = config;
     persistAiConfig(config);
   }, [config]);
+
+  useEffect(() => {
+    const handleBeforeUnload = () => { unloadingRef.current = true; finalizeSummary('refresh'); };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+      finalizeSummary(unloadingRef.current ? 'refresh' : 'disconnect');
+    };
+  }, [finalizeSummary]);
 
   // Detect local servers when local provider is selected
   useEffect(() => {
@@ -157,6 +189,7 @@ export default function AiPage() {
     }
 
     const userMsg: Message = { role: 'user', content: input, timestamp: new Date() };
+    summaryMessagesRef.current = [...summaryMessagesRef.current, { role: 'user', content: input }];
     setMessages((prev) => [...prev, userMsg]);
     const userInput = input;
     setInput('');
@@ -196,15 +229,19 @@ export default function AiPage() {
           });
         },
         () => {
+          if (fullContent.trim()) summaryMessagesRef.current = [...summaryMessagesRef.current, { role: 'assistant', content: fullContent }];
+          finalizeSummary('active');
           setIsTyping(false);
         },
         (err) => {
+          finalizeSummary('disconnect');
           setError(err);
           setMessages(prev => prev.slice(0, -1));
           setIsTyping(false);
         },
       );
     } catch {
+      finalizeSummary('disconnect');
       setError('请求失败，请检查网络连接');
       setMessages(prev => prev.slice(0, -1));
       setIsTyping(false);
@@ -233,6 +270,14 @@ export default function AiPage() {
     setConfig(defaultAiConfig());
     setError(null);
     setShowSettings(true);
+  };
+
+  const handleNewConversation = () => {
+    finalizeSummary('new-session', true);
+    startSummarySession();
+    setMessages([{ role: 'assistant', content: '新会话已启动。有什么可以帮你的？', timestamp: new Date() }]);
+    setInput('');
+    setError(null);
   };
 
   const currentModels = config.provider === 'local'
@@ -274,8 +319,9 @@ export default function AiPage() {
               </select>
             </div>
             <button
-              onClick={() => setMessages([{ role: 'assistant', content: '新会话已启动。有什么可以帮你的？', timestamp: new Date() }])}
-              className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#1c2128] transition-colors"
+              onClick={handleNewConversation}
+              disabled={isTyping}
+              className="p-1.5 text-gray-400 hover:text-white rounded-lg hover:bg-[#1c2128] transition-colors disabled:opacity-40"
               title="新对话"
             >
               <RefreshCw size={16} />
@@ -299,6 +345,14 @@ export default function AiPage() {
               <button onClick={() => setError(null)} className="text-red-400 hover:text-red-300" aria-label="关闭错误提示"><X size={14} /></button>
             </div>
           </div>
+        )}
+
+        {previousSummary && (
+          <aside aria-label="上轮会话摘要" className="m-3 mb-0 rounded-lg border border-purple-500/25 bg-purple-500/5 p-3 text-xs text-gray-300">
+            <div className="flex items-center justify-between gap-2"><b className="text-purple-200">上轮会话摘要</b><span className="text-[10px] text-gray-500">{new Date(previousSummary.updatedAt).toLocaleString()}</span></div>
+            <p className="mt-2 whitespace-pre-wrap leading-5">{previousSummary.summary}</p>
+            <div className="mt-2 flex gap-3"><button type="button" onClick={() => setInput(`请基于以下上轮会话摘要继续：\n${previousSummary.summary}\n\n`)} className="text-purple-300 hover:text-purple-200">带摘要继续</button><button type="button" onClick={() => { deleteChatSessionSummary(previousSummary.id); setPreviousSummary(null); }} className="text-gray-500 hover:text-red-300">清除摘要</button></div>
+          </aside>
         )}
 
         {/* Messages */}

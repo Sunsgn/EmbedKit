@@ -89,7 +89,7 @@
       "platforms": ["win32", "linux", "darwin"],
       "executionMode": "write-serial",
       "inputGlobs": [
-        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "project_files/docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
         "constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json",
         "constraint-hub/integration/probes/phase-0-degradation-decisions.mjs",
         "constraint-hub/integration/probes/phase-0-degradation-decisions.test.mjs"
@@ -186,7 +186,7 @@
         "proxy/package.json",
         "proxy/package-lock.json",
         "proxy/scripts/build-portable-package.mjs",
-        "docs/DEPENDENCY_SECURITY.md"
+        "project_files/docs/DEPENDENCY_SECURITY.md"
       ],
       "writeAllowlist": [
         "contracts/agent-api.js",
@@ -199,7 +199,7 @@
         "proxy/package.json",
         "proxy/package-lock.json",
         "proxy/scripts/build-portable-package.mjs",
-        "docs/DEPENDENCY_SECURITY.md"
+        "project_files/docs/DEPENDENCY_SECURITY.md"
       ],
       "commands": [
         {
@@ -324,10 +324,10 @@
         "proxy/scripts/build-portable-package.mjs",
         "proxy/scripts/refresh-project-constraint-manifest.mjs",
         "proxy/README.md",
-        "docs/ENGINEERING_PROJECT_WORKBENCH.md",
-        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
-        "docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
-        "docs/DEPENDENCY_SECURITY.md"
+        "project_files/docs/ENGINEERING_PROJECT_WORKBENCH.md",
+        "project_files/docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "project_files/docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
+        "project_files/docs/DEPENDENCY_SECURITY.md"
       ],
       "writeAllowlist": [
         "frontend/src/pages/EngineeringProjectsPage.tsx",
@@ -372,10 +372,10 @@
         "proxy/scripts/build-portable-package.mjs",
         "proxy/scripts/refresh-project-constraint-manifest.mjs",
         "proxy/README.md",
-        "docs/ENGINEERING_PROJECT_WORKBENCH.md",
-        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
-        "docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
-        "docs/DEPENDENCY_SECURITY.md"
+        "project_files/docs/ENGINEERING_PROJECT_WORKBENCH.md",
+        "project_files/docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "project_files/docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
+        "project_files/docs/DEPENDENCY_SECURITY.md"
       ],
       "commands": [
         {

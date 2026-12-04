@@ -31,7 +31,7 @@ for (const file of collectLocalModulePaths(projectRoot, ['proxy/proxy.js', 'prox
   copyFileSync(join(projectRoot, file), target);
 }
 cpSync(join(projectRoot, 'constraint-hub', 'schemas'), join(output, 'constraint-hub', 'schemas'), { recursive: true });
-copyRegularTree(join(projectRoot, 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD'), join(output, 'constraints', 'project-template'));
+copyRegularTree(join(projectRoot, 'project_files', 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD'), join(output, 'constraints', 'project-template'));
 copyFileSync(join(projectRoot, 'constraint-hub', 'routing', 'routing-profile.json'), join(output, 'constraint-hub', 'routing', 'routing-profile.json'));
 for (const file of ['package.json', 'README.md']) copyFileSync(join(root, file), join(output, file));
 mkdirSync(join(output, 'proxy', 'scripts'), { recursive: true });

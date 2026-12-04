@@ -1,0 +1,31 @@
+{
+  "schema_version": "1.0",
+  "framework_version": "V1.20",
+  "project_id": "待填写",
+  "mode": "ORGANIZE",
+  "status": "PROPOSED",
+  "paths": {
+    "profile": ".ai/PROJECT_PROFILE.md",
+    "project_facts": ".ai/PROJECT_FACTS.md",
+    "environment_baseline": ".ai/ENVIRONMENT_BASELINE.md",
+    "task_root": "项目管理/项目状态报告/任务记录",
+    "decision_ledger": "项目管理/会议与决策/DECISION_LEDGER.md",
+    "failed_approaches": "项目管理/风险与问题/FAILED_APPROACHES.md",
+    "risk_register": "项目管理/风险与问题/RISK_REGISTER.md",
+    "conflict_register": "项目管理/风险与问题/CONFLICT_REGISTER.md",
+    "issue_records": "项目管理/风险与问题/问题闭环",
+    "technical_knowledge": "开发文档/技术文档",
+    "development_records": "开发文档/开发记录",
+    "verified_features": "测试/测试计划/VERIFIED_FEATURES.md",
+    "regression_baseline": "测试/测试计划/REGRESSION_BASELINE.md",
+    "test_evidence": "测试/测试报告",
+    "change_records": "配置与变更管理/ECO工程变更",
+    "change_verification": "配置与变更管理/变更验证",
+    "milestones": "项目管理/计划与里程碑",
+    "retrospectives": "项目管理/项目状态报告/复盘",
+    "stage_reviews": "阶段评审",
+    "release_docs": "开发文档/版本发布",
+    "release_artifacts": "release",
+    "knowledge_index": "开发文档/开发记录/INDEX.md"
+  }
+}

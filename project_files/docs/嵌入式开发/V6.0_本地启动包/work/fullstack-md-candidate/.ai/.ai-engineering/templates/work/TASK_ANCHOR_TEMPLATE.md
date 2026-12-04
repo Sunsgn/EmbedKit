@@ -1,0 +1,13 @@
+# 任务方向锚点
+- PROJECT_ID: TODO
+- TASK_ID: TODO
+- BASELINE_ID: TODO
+- 最终项目目标: TODO
+- 当前阶段目标: TODO
+- 当前唯一主任务: TODO
+- 允许修改范围: TODO
+- 明确排除范围: TODO
+- 已确认技术路线: TODO
+- 验收标准: TODO
+- 风险等级/授权: TODO
+- 完成后下一步: TODO

@@ -3,7 +3,7 @@
 This local agent connects the browser UI to local tools, system file pickers, serial ports, AI servers, and raw TCP/UDP devices.
 It listens on `127.0.0.1:9999`; HTTP proxy targets remain restricted to known loopback AI ports.
 
-Ordinary users should download the self-contained package from GitHub Releases and run `start-agent.cmd` on Windows or `./start-agent.sh` on Linux/macOS. The package includes its Node runtime and platform-native serial dependency. See [Local Agent installation](../docs/LOCAL_AGENT_INSTALLATION.md) for checksum, fallback, and release details.
+Ordinary users should download the self-contained package from GitHub Releases and run `start-agent.cmd` on Windows or `./start-agent.sh` on Linux/macOS. The package includes its Node runtime and platform-native serial dependency. See [Local Agent installation](../project_files/docs/LOCAL_AGENT_INSTALLATION.md) for checksum, fallback, and release details.
 
 Network debugging endpoints create bounded TCP client or UDP sessions, retain at most 2,000 events per session, and allow at most 16 sessions. They are only callable from configured browser origins.
 
@@ -38,7 +38,7 @@ The optional `productUrl` is accepted only when its host belongs to the resolved
 
 `GET /api/parts/document-content?url=...` reads one discovered official PDF for the in-app document workspace. The URL must use HTTPS and match a registered manufacturer domain. The Agent follows at most two redirects that remain within that manufacturer's registered domains, applies a 20-second request timeout and a 50 MiB response limit, and verifies the `%PDF-` file signature before returning bytes. It exposes the final source URL in `X-EmbedKit-Source-Url`; blocked hosts, cross-manufacturer redirects, oversized responses, timeouts, and non-PDF content return structured errors. Content is streamed to the requesting browser session and is not persisted by the Agent.
 
-The test suite also builds a minimal public C source with an installed GNU toolchain, generates real MAP/ELF/BIN/Intel HEX artifacts in a temporary directory, analyzes them, and removes them. It never downloads a compiler or commits generated firmware. See `docs/TOOLCHAIN_ARTIFACT_FIXTURES.md` for platform and proprietary-toolchain boundaries.
+The test suite also builds a minimal public C source with an installed GNU toolchain, generates real MAP/ELF/BIN/Intel HEX artifacts in a temporary directory, analyzes them, and removes them. It never downloads a compiler or commits generated firmware. See `project_files/docs/TOOLCHAIN_ARTIFACT_FIXTURES.md` for platform and proprietary-toolchain boundaries.
 
 ## Controlled local path selection
 

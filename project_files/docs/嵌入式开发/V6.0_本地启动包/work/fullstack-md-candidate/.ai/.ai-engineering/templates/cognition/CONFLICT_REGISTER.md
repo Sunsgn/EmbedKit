@@ -1,0 +1,11 @@
+# 事实与要求冲突登记
+- CONFLICT_ID: TODO
+- PROJECT_ID: TODO
+- 来源A及版本: TODO
+- 来源B及版本: TODO
+- 冲突内容: TODO
+- 影响范围: TODO
+- 临时处理边界: TODO
+- 决策责任人/确认状态: TODO
+- 最终结论及依据: TODO
+- 关联决策/任务/证据: TODO

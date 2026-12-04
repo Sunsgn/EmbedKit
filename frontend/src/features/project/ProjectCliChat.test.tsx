@@ -14,7 +14,7 @@ const persistentBinding = { ...binding, bindingId: 'binding-1' };
 const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0 };
 
 describe('ProjectCliChat', () => {
-  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
 
   it('uses the short-lived project authorization and sends a CLI message', async () => {
     saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: '\\\\?\\D:\\projects\\controller\\', expiresAt: new Date(Date.now() + 60_000).toISOString() });
@@ -67,5 +67,21 @@ describe('ProjectCliChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '连接项目目录' }));
     expect(await screen.findByText('目录重新授权')).toBeVisible();
     expect(createAiCliSession).not.toHaveBeenCalled();
+  });
+
+  it('restores a bounded recap after leaving and can reuse or delete it', async () => {
+    const first = render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    await screen.findByText('只读分析完成');
+    first.unmount();
+
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    expect(await screen.findByRole('complementary', { name: '上轮会话摘要' })).toHaveTextContent('分析启动流程');
+    fireEvent.click(screen.getByRole('button', { name: '带摘要继续' }));
+    expect((screen.getByPlaceholderText(/直接输入问题/) as HTMLTextAreaElement).value).toContain('只读分析完成');
+    fireEvent.click(screen.getByRole('button', { name: '清除摘要' }));
+    expect(screen.queryByRole('complementary', { name: '上轮会话摘要' })).not.toBeInTheDocument();
   });
 });

@@ -1,0 +1,18 @@
+# 上下文检查点
+- PROJECT_ID: TODO
+- TASK_ID: TODO
+- BASELINE_ID: TODO
+- GIT_BASE_COMMIT: TODO
+- CHECKPOINT_ID: TODO
+- 时间: TODO
+- 当前阶段/状态: TODO
+- 当前唯一主任务: TODO
+- 已完成且有证据的工作: TODO
+- 已验证功能及证据: TODO
+- 关键决策ID: TODO
+- 失败方案ID: TODO
+- 未解决问题/阻塞: TODO
+- 最近环境变化: TODO
+- 下一步最小动作: TODO
+- 禁止自动重放/不可逆动作: TODO
+- 恢复前必须重新核验: 工程状态、输入哈希、工具版本、授权、证据有效性
