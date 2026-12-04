@@ -46,7 +46,9 @@ describe('EngineeringProjectsPage', () => {
   it('shows project recognition as the primary workspace and keeps descriptive fields in details', async () => {
     renderPage();
     await screen.findByRole('region', { name: '工程 AI 命令行对话' });
-    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    const projectCenterMenu = screen.getByRole('button', { name: '工程中心菜单' });
+    expect(projectCenterMenu).toHaveClass('text-black');
+    fireEvent.click(projectCenterMenu);
     fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
     expect(screen.getByText('工程识别结果')).toBeVisible();
     expect(screen.getByRole('region', { name: 'AI 约束接入' })).toBeVisible();
