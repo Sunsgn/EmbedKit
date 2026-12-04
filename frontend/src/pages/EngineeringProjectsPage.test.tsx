@@ -5,12 +5,12 @@ import EngineeringProjectsPage from './EngineeringProjectsPage';
 import { listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
 import { getAgentStatus } from '../services/agentClient';
 import { selectLocalDirectory, revokeLocalPath } from '../services/localFiles';
-import { scanSelectedProject } from '../services/projectScan';
+import { revokeProjectBinding, scanBoundProject, scanSelectedProject } from '../services/projectScan';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
 vi.mock('../services/localFiles', () => ({ selectLocalDirectory: vi.fn(), revokeLocalPath: vi.fn() }));
-vi.mock('../services/projectScan', () => ({ scanSelectedProject: vi.fn() }));
+vi.mock('../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(), scanBoundProject: vi.fn(), scanSelectedProject: vi.fn() }));
 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
@@ -19,10 +19,12 @@ const project = { schemaVersion: 4 as const, id: 'project-1', name: '控制器�
 describe('EngineeringProjectsPage', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localStorage.clear();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
     vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
+    vi.mocked(revokeProjectBinding).mockResolvedValue({ revoked: true });
   });
 
   it('shows project recognition as the primary workspace and keeps descriptive fields in details', async () => {
@@ -51,6 +53,17 @@ describe('EngineeringProjectsPage', () => {
     renderPage();
     expect(await screen.findByText('从真实工程目录开始')).toBeVisible();
     expect(saveEngineeringProject).not.toHaveBeenCalled();
+  });
+
+  it('rescans an already authorized project without opening the directory picker again', async () => {
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: '12345678-1234-1234-1234-123456789abc', verifiedAt: '2026-10-15T00:00:00.000Z' }]));
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-binding'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    renderPage();
+    const button = await screen.findByRole('button', { name: '重新扫描' });
+    fireEvent.click(button);
+    await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('12345678-1234-1234-1234-123456789abc', 'standard'));
+    expect(selectLocalDirectory).not.toHaveBeenCalled();
   });
 
   it('selects, scans and saves a real local project without persisting an absolute path', async () => {

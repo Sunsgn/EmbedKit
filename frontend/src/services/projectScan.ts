@@ -13,10 +13,33 @@ export interface ProjectScanResult {
 
 export type ProjectScanMode = 'standard' | 'extended';
 
+export interface AgentProjectBinding {
+  schemaVersion: 1;
+  bindingId: string;
+  displayName: string;
+  verifiedAt: string;
+}
+
 export function scanSelectedProject(selectionId: string, scanMode: ProjectScanMode = 'standard') {
   return agentRequest<ProjectScanResult>(agentPaths.projectScan, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ selectionId, scanMode }),
   }, scanMode === 'extended' ? 45_000 : 20_000);
+}
+
+export function createProjectBinding(selectionId: string) {
+  return agentRequest<AgentProjectBinding>(agentPaths.projectBindings, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId }),
+  });
+}
+
+export function scanBoundProject(bindingId: string, scanMode: ProjectScanMode = 'standard') {
+  return agentRequest<ProjectScanResult>(agentPaths.projectScan, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bindingId, scanMode }),
+  }, scanMode === 'extended' ? 45_000 : 20_000);
+}
+
+export function revokeProjectBinding(bindingId: string) {
+  return agentRequest<{ revoked: boolean }>(agentPaths.projectBinding(bindingId), { method: 'DELETE' });
 }

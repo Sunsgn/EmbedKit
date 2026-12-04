@@ -11,6 +11,7 @@ import { createForwardProxy } from './server/forward-proxy.js';
 import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './server/build-service.js';
 import { scanProjectDirectory } from './server/project-scanner.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
+import { createProjectBindingService } from './server/project-binding-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
 import { createSerialSessionService, receiveSerialData, validateSerialOptions } from './server/serial-session-service.js';
 import { createNetworkSessionService, decodeNetworkPayload, validateHostAndPort } from './server/network-session-service.js';
@@ -55,6 +56,7 @@ const NETWORK_STATE_FILE = process.env.EMBEDKIT_NETWORK_STATE_FILE || join(proce
 const AGENT_LOG_FILE = process.env.EMBEDKIT_AGENT_LOG_FILE || join(process.cwd(), '.embedkit-state', 'agent.log');
 const AGENT_LOG_MAX_BYTES = Number(process.env.EMBEDKIT_AGENT_LOG_MAX_BYTES || 1024 * 1024);
 const SOFTWARE_INSTALLATION_STATE_FILE = process.env.EMBEDKIT_SOFTWARE_STATE_FILE || join(process.cwd(), '.embedkit-state', 'software-installations.json');
+const PROJECT_BINDING_STATE_FILE = process.env.EMBEDKIT_PROJECT_BINDING_STATE_FILE || join(process.cwd(), '.embedkit-state', 'project-bindings.json');
 const PART_DOCUMENT_MAX_HTML_BYTES = 2 * 1024 * 1024;
 const PART_DOCUMENT_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const PART_DOCUMENT_MAX_RESULTS = 24;
@@ -106,9 +108,9 @@ export function configureFilePickerAdapter(adapter) {
   fileSelectionService.configurePicker(adapter || systemFilePickerAdapter);
 }
 
-async function scanSelectedProject(selectionId, options) {
-  const selection = fileSelectionService.getSelection(selectionId, 'directory');
-  return scanProjectDirectory(selection.path, options);
+async function scanSelectedProject(selectionId, bindingId, options) {
+  const path = bindingId ? (await projectBindingService.resolve(bindingId)).path : fileSelectionService.getSelection(selectionId, 'directory').path;
+  return scanProjectDirectory(path, options);
 }
 
 const agentLogger = createAgentLogger({ file: AGENT_LOG_FILE, maxBytes: AGENT_LOG_MAX_BYTES });
@@ -174,6 +176,7 @@ const fileSelectionService = createFileSelectionService({
   maxChunkBytes: MAX_FILE_CHUNK_BYTES,
   ttlMs: FILE_SELECTION_TTL_MS,
 });
+const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
 const serialDriverService = createSerialDriverService({
   listPorts: systemSerialAdapter.list,
@@ -250,8 +253,14 @@ registerFileAnalysisRoutes(agentRouter, {
   selectPath: async req => fileSelectionService.selectPath(await readJSONBody(req)),
   scanProject: async req => {
     const body = await readJSONBody(req);
-    return scanSelectedProject(body.selectionId, body);
+    return scanSelectedProject(body.selectionId, body.bindingId, body);
   },
+  createProjectBinding: async req => {
+    const body = await readJSONBody(req);
+    return projectBindingService.create(fileSelectionService.getSelection(body.selectionId, 'directory').path);
+  },
+  getProjectBinding: projectBindingService.get,
+  revokeProjectBinding: projectBindingService.revoke,
   revokeSelection: fileSelectionService.revoke,
   getSelection: fileSelectionService.getSelection,
   readChunk: fileSelectionService.readChunk,
