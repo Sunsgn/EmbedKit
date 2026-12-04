@@ -1,4 +1,4 @@
-import type { EngineeringProject, TestRunRecord } from '../types/product';
+import { ENGINEERING_PROJECT_SCHEMA_VERSION, type EngineeringProject, type TestRunRecord } from '../types/product';
 import type { BuildArtifact, CommunicationSession, FirmwareIdentity, ProjectRevision } from '../types/lifecycle';
 import type { ProjectAnalysisRun } from '../types/projectAnalysis';
 import { normalizeLifecycleRecords, parseBuildArtifact, parseCommunicationSession, parseFirmwareIdentity, parseProjectRevision } from './lifecycleModel';
@@ -7,7 +7,7 @@ import { normalizeTestRunRecord } from './testRunEvidence';
 import { normalizeEngineeringProject } from './projectModel';
 
 const DATABASE = 'embedkit-product';
-const VERSION = 5;
+const VERSION = 6;
 const PROJECTS = 'projects';
 const RUNS = 'test-runs';
 const LEGACY_SETTINGS = 'settings';
@@ -73,7 +73,7 @@ function openDatabase(): Promise<IDBDatabase> {
             fields.forEach(field => delete next[field]); cursor.update(next); cursor.continue();
           };
         };
-        stripFields(PROJECTS, ['devices'], { schemaVersion: 4, source: { kind: 'manual', displayName: '' }, pathStatus: 'unverified' });
+        stripFields(PROJECTS, ['devices'], { schemaVersion: ENGINEERING_PROJECT_SCHEMA_VERSION, source: { kind: 'manual', displayName: '' }, pathStatus: 'unverified' });
         stripFields(RUNS, ['projectId', 'deviceId', 'device'], { schemaVersion: 3 });
         stripFields(COMMUNICATION_SESSIONS, ['projectId', 'deviceId']);
       }
@@ -82,8 +82,12 @@ function openDatabase(): Promise<IDBDatabase> {
         cursorRequest.onsuccess = () => {
           const cursor = cursorRequest.result; if (!cursor) return;
           const source = cursor.value as Record<string, unknown>;
-          cursor.update({ ...source, schemaVersion: 4, source: source.source ?? { kind: 'manual', displayName: '' }, pathStatus: source.pathStatus ?? 'unverified', artifacts: source.artifacts ?? [] }); cursor.continue();
+          cursor.update({ ...source, schemaVersion: ENGINEERING_PROJECT_SCHEMA_VERSION, source: source.source ?? { kind: 'manual', displayName: '' }, pathStatus: source.pathStatus ?? 'unverified', artifacts: source.artifacts ?? [] }); cursor.continue();
         };
+      }
+      if ((event as IDBVersionChangeEvent).oldVersion >= 4 && (event as IDBVersionChangeEvent).oldVersion < 6 && database.objectStoreNames.contains(PROJECTS)) {
+        const cursorRequest = request.transaction!.objectStore(PROJECTS).openCursor();
+        cursorRequest.onsuccess = () => { const cursor = cursorRequest.result; if (!cursor) return; cursor.update({ ...cursor.value, schemaVersion: ENGINEERING_PROJECT_SCHEMA_VERSION }); cursor.continue(); };
       }
     };
     request.onsuccess = () => resolve(request.result);

@@ -1,6 +1,7 @@
 import http from 'http';
 import { SerialPort } from 'serialport';
 import { spawn } from 'child_process';
+import { existsSync } from 'fs';
 import { join } from 'path';
 import { URL, pathToFileURL } from 'url';
 import { AGENT_PROTOCOL_VERSION, listAgentCapabilities, validateAgentContract } from '../contracts/agent-api.js';
@@ -10,6 +11,9 @@ import { createAiDiscovery } from './server/ai-discovery.js';
 import { createForwardProxy } from './server/forward-proxy.js';
 import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './server/build-service.js';
 import { scanProjectDirectory } from './server/project-scanner.js';
+import { createProjectDirectoryService } from './server/project-directory-service.js';
+import { createProjectConstraintInstaller } from './server/project-constraint-installer.js';
+import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
 import { createProjectBindingService } from './server/project-binding-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
@@ -20,6 +24,9 @@ import { classifySerialDriverDevice, createSerialDriverService, extractUsbHardwa
 import { createAgentLogger } from './server/agent-logger.js';
 import { createPartDocumentService, extractOfficialDocuments } from './server/part-document-service.js';
 import { createPartDetailService } from './server/part-detail-service.js';
+import { createConstraintHubService } from './server/constraint-hub-service.js';
+import { createConstraintPackageStore } from './server/constraint-package-store.js';
+import { resolveAgentDataRoot } from './server/agent-data-root.js';
 import { registerAiServiceRoutes } from './routes/ai-services.js';
 import { registerBuildArtifactRoutes } from './routes/build-artifacts.js';
 import { registerBuildRoutes } from './routes/build.js';
@@ -29,10 +36,13 @@ import { registerNetworkSessionRoutes } from './routes/network-sessions.js';
 import { registerPartRoutes } from './routes/parts.js';
 import { registerSerialSessionRoutes } from './routes/serial-sessions.js';
 import { registerSerialSystemRoutes } from './routes/serial-system.js';
+import { registerConstraintHubRoutes } from './routes/constraint-hub.js';
+import { createAiCliService } from './server/ai-cli-service.js';
+import { registerAiCliRoutes } from './routes/ai-cli.js';
 
 const PORT = process.env.EMBEDKIT_PROXY_PORT || 9999;
 const HOST = process.env.EMBEDKIT_PROXY_HOST || '127.0.0.1';
-const AGENT_VERSION = '1.1.1';
+const AGENT_VERSION = '1.2.0';
 const MAX_REQUEST_BYTES = Number(process.env.EMBEDKIT_MAX_REQUEST_BYTES || 2 * 1024 * 1024);
 const MAX_NETWORK_SESSIONS = 16;
 const MAX_NETWORK_EVENTS = 2000;
@@ -61,6 +71,10 @@ const PART_DOCUMENT_MAX_HTML_BYTES = 2 * 1024 * 1024;
 const PART_DOCUMENT_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const PART_DOCUMENT_MAX_RESULTS = 24;
 const PART_DOCUMENT_CACHE_TTL_MS = 10 * 60 * 1000;
+const AGENT_DATA_ROOT = resolveAgentDataRoot();
+const bundledConstraintRoot = join(import.meta.dirname, '..', 'constraints', 'project-template');
+const sourceConstraintRoot = join(import.meta.dirname, '..', 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD');
+const PROJECT_CONSTRAINT_SOURCE = existsSync(bundledConstraintRoot) ? bundledConstraintRoot : sourceConstraintRoot;
 const systemSerialAdapter = {
   list: () => SerialPort.list(),
   create: options => new SerialPort(options),
@@ -85,14 +99,30 @@ function runPickerProcess(executable, args) {
   });
 }
 
+function discoverDirectoryRoots() {
+  if (process.platform !== 'win32') return Promise.resolve([{ path: '/', name: '/' }]);
+  return new Promise((resolveRoots, reject) => {
+    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', '[IO.DriveInfo]::GetDrives() | Where-Object {$_.IsReady} | ForEach-Object {$_.RootDirectory.FullName}'], { windowsHide: true, shell: false });
+    let stdout = '', stderr = '', finished = false;
+    const timer = setTimeout(() => { if (!finished) child.kill(); }, 5000);
+    const finish = (error, value) => { if (finished) return; finished = true; clearTimeout(timer); if (error) reject(error); else resolveRoots(value); };
+    child.stdout.on('data', data => { stdout += data.toString(); }); child.stderr.on('data', data => { stderr += data.toString(); }); child.on('error', error => finish(error));
+    child.on('close', code => code === 0 ? finish(null, stdout.split(/\r?\n/).map(path => path.trim()).filter(Boolean).map(path => ({ path, name: path }))) : finish(new Error(stderr.trim() || `Drive discovery exited with code ${code}`)));
+  });
+}
+
+function windowsPickerScript(dialogSetup, selectedProperty) {
+  return `Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $owner=New-Object System.Windows.Forms.Form; $owner.TopMost=$true; $owner.ShowInTaskbar=$false; $owner.FormBorderStyle='FixedToolWindow'; $owner.StartPosition='CenterScreen'; $owner.Size=New-Object System.Drawing.Size(1,1); $owner.Opacity=0.01; $d=${dialogSetup}; try{$owner.Show();$owner.Activate();if($d.ShowDialog($owner)-eq 'OK'){[Console]::Out.Write($d.${selectedProperty})}}finally{$d.Dispose();$owner.Close();$owner.Dispose()}`;
+}
+
 const systemFilePickerAdapter = {
   select: ({ kind, purpose }) => {
     if (process.platform === 'win32') {
       const script = kind === 'directory'
-        ? "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.FolderBrowserDialog; $d.Description='Select an embedded project directory'; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.SelectedPath)}"
+        ? windowsPickerScript("New-Object System.Windows.Forms.FolderBrowserDialog -Property @{Description='Select an embedded project directory';ShowNewFolderButton=$true}", 'SelectedPath')
         : purpose === 'serial-driver-inf'
-          ? "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Select an extracted Windows serial driver INF'; $d.Filter='Windows driver INF|*.inf'; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.FileName)}"
-          : "Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.OpenFileDialog; $d.Title='Select an embedded development file'; $d.Filter='Embedded files|*.map;*.elf;*.axf;*.out;*.bin;*.hex;*.srec;*.s19|All files|*.*'; if($d.ShowDialog() -eq 'OK'){[Console]::Out.Write($d.FileName)}";
+          ? windowsPickerScript("New-Object System.Windows.Forms.OpenFileDialog -Property @{Title='Select an extracted Windows serial driver INF';Filter='Windows driver INF|*.inf'}", 'FileName')
+          : windowsPickerScript("New-Object System.Windows.Forms.OpenFileDialog -Property @{Title='Select an embedded development file';Filter='Embedded files|*.map;*.elf;*.axf;*.out;*.bin;*.hex;*.srec;*.s19|All files|*.*'}", 'FileName');
       return runPickerProcess('powershell.exe', ['-NoProfile', '-STA', '-Command', script]);
     }
     if (process.platform === 'darwin') return runPickerProcess('osascript', ['-e', kind === 'directory' ? 'POSIX path of (choose folder with prompt "Select an embedded project directory")' : 'POSIX path of (choose file with prompt "Select an embedded development file")']);
@@ -177,6 +207,9 @@ const fileSelectionService = createFileSelectionService({
   ttlMs: FILE_SELECTION_TTL_MS,
 });
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE });
+const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
+const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
+const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
 const serialDriverService = createSerialDriverService({
   listPorts: systemSerialAdapter.list,
@@ -220,6 +253,9 @@ const buildService = createBuildService({
   maxHashJobs: MAX_ARTIFACT_HASH_JOBS,
   maxArtifactBytes: MAX_SELECTED_FILE_BYTES,
 });
+const constraintPackageStore = createConstraintPackageStore({ rootDir: join(AGENT_DATA_ROOT, 'constraint-hub'), getSelection: fileSelectionService.getSelection });
+const constraintHubService = createConstraintHubService({ candidateEnabled: process.env.EMBEDKIT_CONSTRAINT_CANDIDATE_PREVIEW === '1', packageStore: constraintPackageStore });
+const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection });
 
 export { createBuildCommand, parseBuildDiagnostic };
 export { scanProjectDirectory };
@@ -247,10 +283,18 @@ const agentRouter = new AgentRouter().register({
   handler: async ({ res }) => jsonRes(res, 200, { available: true, name: 'EmbedKit Local Agent', version: AGENT_VERSION, protocolVersion: AGENT_PROTOCOL_VERSION, uptimeSeconds: Math.floor(process.uptime()), serialSessions: serialSessionService.size(), networkSessions: networkSessionService.size(), buildJobs: buildService.size(), capabilities: listAgentCapabilities(process.platform) }),
 });
 registerAiServiceRoutes(agentRouter, { jsonResponse: jsonRes, detectServers, proxyRequest });
+registerConstraintHubRoutes(agentRouter, { jsonResponse: jsonRes, readJsonBody: readJSONBody, service: constraintHubService });
+registerAiCliRoutes(agentRouter, { jsonResponse: jsonRes, readBody: readJSONBody, service: aiCliService });
 registerPartRoutes(agentRouter, { jsonResponse: jsonRes, discoverDocuments: partDocumentService.discover, readDocument: partDocumentService.read, readPartDetails: partDetailService.lookup, maxDocumentResults: PART_DOCUMENT_MAX_RESULTS });
 registerFileAnalysisRoutes(agentRouter, {
   jsonResponse: jsonRes,
+  readJsonBody: readJSONBody,
   selectPath: async req => fileSelectionService.selectPath(await readJSONBody(req)),
+  startDirectoryBrowser: directoryBrowserService.start,
+  listDirectoryNode: directoryBrowserService.list,
+  createDirectoryNode: directoryBrowserService.create,
+  selectDirectoryNode: directoryBrowserService.select,
+  closeDirectoryBrowser: directoryBrowserService.close,
   scanProject: async req => {
     const body = await readJSONBody(req);
     return scanSelectedProject(body.selectionId, body.bindingId, body);
@@ -261,6 +305,10 @@ registerFileAnalysisRoutes(agentRouter, {
   },
   getProjectBinding: projectBindingService.get,
   revokeProjectBinding: projectBindingService.revoke,
+  createProjectDirectory: async req => projectDirectoryService.create(await readJSONBody(req)),
+  rollbackProjectDirectory: projectDirectoryService.rollback,
+  installProjectConstraints: async req => projectConstraintInstaller.install(await readJSONBody(req)),
+  rollbackProjectConstraints: projectConstraintInstaller.rollback,
   revokeSelection: fileSelectionService.revoke,
   getSelection: fileSelectionService.getSelection,
   readChunk: fileSelectionService.readChunk,

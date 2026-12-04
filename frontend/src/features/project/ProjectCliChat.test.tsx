@@ -1,0 +1,63 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import ProjectCliChat from './ProjectCliChat';
+import { createAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
+import { saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
+
+vi.mock('../../services/aiCli', () => ({ listAiCliTools: vi.fn(), createAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
+vi.mock('../../services/localFiles', () => ({ revokeLocalPath: vi.fn(() => Promise.resolve({ revoked: true })) }));
+vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: () => <span>目录重新授权</span> }));
+
+const project = { schemaVersion: 5 as const, id: 'project-1', name: '控制器工程', productModel: '', chipModel: '', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'local-directory' as const, displayName: 'controller' }, createdAt: '', updatedAt: '' };
+const binding = { projectId: 'project-1', path: 'D:\\projects\\controller', verifiedAt: '2026-12-03T00:00:00.000Z' };
+const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0 };
+
+describe('ProjectCliChat', () => {
+  beforeEach(() => { vi.clearAllMocks(); sessionStorage.clear(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
+
+  it('uses the short-lived project authorization and sends a CLI message', async () => {
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: '\\\\?\\D:\\projects\\controller\\', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    render(<ProjectCliChat project={project} binding={binding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    expect(await screen.findByText('只读分析完成')).toBeVisible();
+    expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
+    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程');
+  });
+
+  it('shows both paths when a different directory is selected', async () => {
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-2', path: 'D:\\projects\\another', expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    render(<ProjectCliChat project={project} binding={binding} />);
+    expect(await screen.findByText(/工程绑定：.*controller.*本次选择：.*another/)).toBeVisible();
+    expect(createAiCliSession).not.toHaveBeenCalled();
+  });
+
+  it('does not restart a pending automatic connection when the binding object is recreated', async () => {
+    vi.mocked(createAiCliSession).mockReturnValue(new Promise(() => undefined));
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-3', path: binding.path, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    const view = render(<ProjectCliChat project={project} binding={binding} />);
+    await screen.findByText(/最长等待 20 秒/);
+    view.rerender(<ProjectCliChat project={project} binding={{ ...binding }} />);
+    await waitFor(() => expect(createAiCliSession).toHaveBeenCalledTimes(1));
+  });
+
+  it('switches models through the existing project session without requesting the directory again', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1' }, { id: 'claude', name: 'Claude Code CLI', available: true, version: '2' }] });
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, id: 'session-2', toolId: 'claude', toolName: 'Claude Code CLI' });
+    saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-4', path: binding.path, expiresAt: new Date(Date.now() + 60_000).toISOString() });
+    const view = render(<ProjectCliChat project={project} binding={binding} preferredToolId="codex" />);
+    await screen.findByText(/已自动连接当前工程/);
+    view.rerender(<ProjectCliChat project={project} binding={binding} preferredToolId="claude" />);
+    expect(await screen.findByText(/已切换到 Claude Code CLI/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'claude', '', 'session-1');
+  });
+
+  it('requests directory authorization after the short-lived grant expires', async () => {
+    render(<ProjectCliChat project={project} binding={binding} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: '连接项目目录' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '连接项目目录' }));
+    expect(await screen.findByText('目录重新授权')).toBeVisible();
+    expect(createAiCliSession).not.toHaveBeenCalled();
+  });
+});

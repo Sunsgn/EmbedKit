@@ -20,7 +20,7 @@ export function parseEngineeringProjectArchive(source: string, options: { id?: (
   let payload: { schema?: unknown; version?: unknown; project?: unknown };
   try { payload = JSON.parse(source) as typeof payload; } catch { throw new Error('工程档案不是有效的 JSON'); }
   const legacy = payload.schema === LEGACY_SCHEMA && (payload.version === 1 || payload.version === 2);
-  const current = payload.schema === ENGINEERING_PROJECT_ARCHIVE_SCHEMA && (payload.version === 3 || payload.version === 4);
+  const current = payload.schema === ENGINEERING_PROJECT_ARCHIVE_SCHEMA && (payload.version === 3 || payload.version === 4 || payload.version === 5);
   if (!legacy && !current) throw new Error('不是受支持的工程档案文件');
   const normalized = normalizeEngineeringProject(payload.project);
   if (!normalized) throw new Error('工程档案内容无效或超过资源上限');

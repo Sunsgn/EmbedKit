@@ -68,6 +68,18 @@ test('allows the development and deployed frontend origins', () => {
   assert.equal(isAllowedOrigin('https://example.com'), false);
 });
 
+test('keeps Constraint Hub candidate diagnostics disabled without affecting other Agent capabilities', async () => {
+  const statusResponse = await fetch(`${agentBaseUrl}/api/constraints/status`);
+  assert.equal(statusResponse.status, 200);
+  const status = await statusResponse.json();
+  assert.equal(status.schemaVersion, 1); assert.equal(status.enabled, false); assert.equal(status.readOnly, true); assert.equal(status.formalRelease, false); assert.equal(status.projectWrites, false);
+  const selfTest = await fetch(`${agentBaseUrl}/api/constraints/self-test`, { method: 'POST' });
+  assert.equal(selfTest.status, 409); assert.equal((await selfTest.json()).error.code, 'candidate-preview-disabled');
+  const importAttempt = await fetch(`${agentBaseUrl}/api/constraints/releases/import`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ confirmed: true }) });
+  assert.equal(importAttempt.status, 503); assert.equal((await importAttempt.json()).error.code, 'local-approval-unavailable');
+  assert.equal((await fetch(`${agentBaseUrl}/api/serial/status`)).status, 200);
+});
+
 test('allows known loopback AI endpoints', () => {
   assert.equal(validateProxyTarget('http://localhost:11434/v1/chat/completions').port, '11434');
   assert.equal(validateProxyTarget('http://127.0.0.1:1234/v1/models').port, '1234');
@@ -244,7 +256,7 @@ test('reports local agent version and capabilities', async () => {
   const response = await fetch(`${agentBaseUrl}/api/agent/status`);
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.version, '1.1.1');
+  assert.equal(result.version, '1.2.0');
   assert.equal(result.protocolVersion, 1);
   assert.ok(result.capabilities.includes('session-restore'));
   assert.ok(result.capabilities.includes('network-session-restore'));
@@ -260,6 +272,7 @@ test('reports local agent version and capabilities', async () => {
   assert.ok(result.capabilities.includes('part-source-status'));
   assert.ok(result.capabilities.includes('part-details-online'));
   assert.ok(result.capabilities.includes('part-document-read'));
+  assert.equal(result.capabilities.includes('constraint-hub-package-import'), false);
   assert.equal(response.headers.get('x-embedkit-protocol'), '1');
 });
 
@@ -408,6 +421,52 @@ test('opens a controlled system picker and validates the selected path type', as
     assert.equal(invalidResponse.status, 400);
     assert.equal((await invalidResponse.json()).code, 'INVALID_REQUEST');
   } finally { configureFilePickerAdapter(null); }
+});
+
+test('browses local directories through opaque in-page nodes', async () => {
+  const startResponse = await fetch(`${agentBaseUrl}/api/files/directory-browser/sessions`, { method: 'POST' });
+  assert.equal(startResponse.status, 201);
+  const session = await startResponse.json();
+  assert.match(session.sessionId, /^[0-9a-f-]{36}$/i);
+  assert.ok(session.roots.length >= 1);
+  assert.match(session.roots[0].nodeId, /^[0-9a-f-]{36}$/i);
+  const listingResponse = await fetch(`${agentBaseUrl}/api/files/directory-browser/nodes/${session.roots[0].nodeId}`);
+  assert.equal(listingResponse.status, 200);
+  const listing = await listingResponse.json();
+  assert.equal(listing.current.nodeId, session.roots[0].nodeId);
+  assert.ok(listing.directories.length <= listing.maxEntries);
+  const closeResponse = await fetch(`${agentBaseUrl}/api/files/directory-browser/sessions/${session.sessionId}`, { method: 'DELETE' });
+  assert.deepEqual(await closeResponse.json(), { closed: true });
+});
+
+test('creates and safely rolls back a local project root through the Agent API', async () => {
+  const parent = await mkdtemp(join(tmpdir(), 'embedkit-project-api-'));
+  configureFilePickerAdapter({ select: async () => ({ path: parent }) });
+  try {
+    const selected = await (await fetch(`${agentBaseUrl}/api/files/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'directory' }) })).json();
+    const createResponse = await fetch(`${agentBaseUrl}/api/projects/directories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentSelectionId: selected.selectionId, name: 'motor-controller' }) });
+    assert.equal(createResponse.status, 201);
+    const created = await createResponse.json();
+    assert.equal(created.path, join(parent, 'motor-controller'));
+    assert.ok(created.selectionId);
+    assert.equal((await stat(created.path)).isDirectory(), true);
+
+    const installResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId: created.selectionId }) });
+    assert.equal(installResponse.status, 201);
+    const installation = await installResponse.json();
+    assert.match(installation.packageDigest, /^[a-f0-9]{64}$/);
+    assert.equal((await stat(join(created.path, '.ai-engineering', 'RULES_INDEX.md'))).isFile(), true);
+
+    const conflict = await fetch(`${agentBaseUrl}/api/projects/directories`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ parentSelectionId: selected.selectionId, name: 'MOTOR-CONTROLLER' }) });
+    assert.equal(conflict.status, 400);
+
+    const constraintRollback = await fetch(`${agentBaseUrl}/api/projects/constraints/installations/${installation.operationId}`, { method: 'DELETE' });
+    assert.equal(constraintRollback.status, 200);
+    const rollback = await fetch(`${agentBaseUrl}/api/projects/directories/${created.operationId}`, { method: 'DELETE' });
+    assert.equal(rollback.status, 200);
+    assert.deepEqual(await rollback.json(), { rolledBack: true });
+    await assert.rejects(stat(created.path), { code: 'ENOENT' });
+  } finally { configureFilePickerAdapter(null); await rm(parent, { recursive: true, force: true }); }
 });
 
 test('reads selected files only through bounded revocable selection tokens', async () => {

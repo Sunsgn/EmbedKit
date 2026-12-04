@@ -6,7 +6,7 @@ import { createProjectFeature } from '../../services/projectModel';
 describe('engineering project archive', () => {
   it('exports a versioned portable project without a verified local path', () => {
     const source = createEngineeringProjectArchive({ ...createEngineeringProject('Demo'), pathStatus: 'available' }, '2026-01-01T00:00:00.000Z');
-    expect(JSON.parse(source)).toMatchObject({ schema: 'embedkit.engineering-project', version: 4, exportedAt: '2026-01-01T00:00:00.000Z', project: { pathStatus: 'unverified' } });
+    expect(JSON.parse(source)).toMatchObject({ schema: 'embedkit.engineering-project', version: 5, exportedAt: '2026-01-01T00:00:00.000Z', project: { pathStatus: 'unverified' } });
     expect(source).not.toContain('selectionId');
   });
 

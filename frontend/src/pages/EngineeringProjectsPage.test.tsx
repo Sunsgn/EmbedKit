@@ -1,36 +1,55 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EngineeringProjectsPage from './EngineeringProjectsPage';
-import { listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
+import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
 import { getAgentStatus } from '../services/agentClient';
-import { selectLocalDirectory, revokeLocalPath } from '../services/localFiles';
-import { revokeProjectBinding, scanBoundProject, scanSelectedProject } from '../services/projectScan';
+import { revokeLocalPath } from '../services/localFiles';
+import { createProjectBinding, revokeProjectBinding, scanBoundProject, scanSelectedProject } from '../services/projectScan';
+import { getConstraintHubStatus } from '../services/constraintHub';
+import { createEngineeringProjectArchive } from '../features/project/engineeringProjectArchive';
+import { createEngineeringProject } from '../types/product';
+import { createProjectDirectory, rollbackProjectDirectory } from '../services/projectDirectory';
+import { installProjectConstraints, rollbackProjectConstraints } from '../services/projectConstraints';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
-vi.mock('../services/localFiles', () => ({ selectLocalDirectory: vi.fn(), revokeLocalPath: vi.fn() }));
+vi.mock('../services/localFiles', () => ({ revokeLocalPath: vi.fn() }));
 vi.mock('../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(), scanBoundProject: vi.fn(), scanSelectedProject: vi.fn() }));
+vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
+vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
+vi.mock('../services/projectConstraints', () => ({ installProjectConstraints: vi.fn(), rollbackProjectConstraints: vi.fn() }));
+vi.mock('../services/aiCli', () => ({ listAiCliTools: vi.fn(() => Promise.resolve({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: 'codex 1.0' }] })), createAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn() }));
+vi.mock('../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\projects', displayPath: 'D:\\projects', name: 'projects', selectionId: 'parent-1', modifiedAt: '', expiresAt: '' })}>测试选择目录</button> }));
 
 const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
 const project = { schemaVersion: 4 as const, id: 'project-1', name: '控制器工程', productModel: 'EK-1', chipModel: 'Generic MCU', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' as const, displayName: '' }, createdAt: '', updatedAt: '2026-10-15T00:00:00.000Z' };
+const secondProject = { ...project, id: 'project-2', name: '传感器工程' };
 
 describe('EngineeringProjectsPage', () => {
   beforeEach(() => {
-    vi.clearAllMocks();
-    localStorage.clear();
+    vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear();
     vi.mocked(listEngineeringProjects).mockResolvedValue([project]);
     vi.mocked(saveEngineeringProject).mockResolvedValue();
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-scan-extended', 'project-binding', 'project-create', 'project-constraint-install', 'local-directory-browser', 'constraint-hub-readonly-diagnostics'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(getConstraintHubStatus).mockResolvedValue({ schemaVersion: 1, available: true, enabled: false, mode: 'disabled', readOnly: true, formalRelease: false, projectWrites: false, health: 'not-run', packageStore: { schemaVersion: 1, state: 'ready', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] } });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
+    vi.mocked(createProjectBinding).mockResolvedValue({ schemaVersion: 1, bindingId: 'binding-1', displayName: 'projects', verifiedAt: '2026-12-01T00:00:00.000Z' });
     vi.mocked(revokeProjectBinding).mockResolvedValue({ revoked: true });
+    vi.mocked(rollbackProjectDirectory).mockResolvedValue({ rolledBack: true });
+    vi.mocked(installProjectConstraints).mockResolvedValue({ schemaVersion: 1, operationId: 'constraint-op-1', packageDigest: 'a'.repeat(64), installedAt: '2026-12-01T00:00:00.000Z', createdFiles: 67, updatedEntries: 0, unchangedFiles: 0 });
+    vi.mocked(rollbackProjectConstraints).mockResolvedValue({ rolledBack: true });
   });
 
   it('shows project recognition as the primary workspace and keeps descriptive fields in details', async () => {
     renderPage();
-    expect((await screen.findAllByText('控制器工程')).length).toBe(2);
+    await screen.findByRole('region', { name: '工程 AI 命令行对话' });
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
     expect(screen.getByText('工程识别结果')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'AI 约束接入' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
     fireEvent.click(screen.getByRole('button', { name: '说明与备注' }));
     expect(screen.getByDisplayValue('控制器工程')).toBeVisible();
     expect(screen.getByText('程序功能')).toBeVisible();
@@ -41,66 +60,154 @@ describe('EngineeringProjectsPage', () => {
 
   it('opens project analysis with a refresh-safe project id in the URL', async () => {
     render(<MemoryRouter initialEntries={['/engineering']}><Routes><Route path="*" element={<><EngineeringProjectsPage /><LocationProbe /></>} /></Routes></MemoryRouter>);
-    await screen.findAllByText('控制器工程');
+    await screen.findAllByText('控制器工程'); fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' })); fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
 
     fireEvent.click(screen.getByRole('button', { name: /工程分析/ }));
 
     expect(screen.getByTestId('location')).toHaveTextContent('/projects?projectId=project-1');
   });
 
+  it('opens the AI CLI workspace inside the selected project', async () => {
+    renderPage();
+    await screen.findAllByText('控制器工程');
+
+    expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
+    expect(screen.getByText(/Codex 只读/)).toBeVisible();
+  });
+
+  it('opens multiple projects as persistent workspace tabs', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([project, secondProject]);
+    renderPage();
+    await screen.findByRole('navigation', { name: '已打开项目' });
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '传感器工程档案' }));
+    const tabs = screen.getByRole('navigation', { name: '已打开项目' });
+    expect(within(tabs).getByRole('button', { name: '控制器工程' })).toBeVisible();
+    expect(within(tabs).getByRole('button', { name: '传感器工程' })).toBeVisible();
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('embedkit.engineering-workspace.v1') || '{}').openProjectIds).toEqual(['project-1', 'project-2']));
+  });
+
   it('does not create a fake default project when storage is empty', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     renderPage();
-    expect(await screen.findByText('从真实工程目录开始')).toBeVisible();
+    expect(await screen.findByText('从本地工程开始')).toBeVisible();
     expect(saveEngineeringProject).not.toHaveBeenCalled();
-  });
-
-  it('rescans an already authorized project without opening the directory picker again', async () => {
-    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: '12345678-1234-1234-1234-123456789abc', verifiedAt: '2026-10-15T00:00:00.000Z' }]));
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-binding'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
-    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
-    renderPage();
-    const button = await screen.findByRole('button', { name: '重新扫描' });
-    fireEvent.click(button);
-    await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('12345678-1234-1234-1234-123456789abc', 'standard'));
-    expect(selectLocalDirectory).not.toHaveBeenCalled();
   });
 
   it('selects, scans and saves a real local project without persisting an absolute path', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\firmware', name: 'firmware', selectionId: 'selection-1' });
-    vi.mocked(scanSelectedProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: ['CMake'], chipCandidates: [], confidence: 1, evidence: [{ category: 'buildSystems', value: 'CMake', path: 'CMakeLists.txt', confidence: 'high', detail: '发现 CMakeLists.txt' }], unknowns: ['框架/RTOS未识别'] }, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 2, directoryCount: 1, sourceFileCount: 1, configFileCount: 1, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: ['CMake'], chipCandidates: [], confidence: 1, evidence: [{ category: 'buildSystems', value: 'CMake', path: 'CMakeLists.txt', confidence: 'high', detail: '发现 CMakeLists.txt' }], unknowns: ['框架/RTOS未识别'] }, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 2, directoryCount: 1, sourceFileCount: 1, configFileCount: 1, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
     renderPage();
-    await screen.findByText('从真实工程目录开始');
-    const button = screen.getAllByRole('button', { name: '选择本地工程目录' }).find(item => item.textContent?.includes('选择本地工程目录'))!;
+    await screen.findByText('从本地工程开始');
+    const button = screen.getByRole('button', { name: '导入已有工程目录' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
-    expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 4, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] } });
+    expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] }, constraintIntent: { schema: 'embedkit.constraint-integration-intent', releasePolicy: 'formal-only' } });
     expect(JSON.stringify(saved)).not.toContain('D:\\firmware');
-    expect(scanSelectedProject).toHaveBeenCalledWith('selection-1', 'standard');
-    expect(revokeLocalPath).toHaveBeenCalledWith('selection-1');
+    expect(createProjectBinding).toHaveBeenCalledWith('parent-1');
+    expect(scanBoundProject).toHaveBeenCalledWith('binding-1');
+    expect(scanSelectedProject).not.toHaveBeenCalled();
+    expect(revokeLocalPath).toHaveBeenCalledWith('parent-1');
+    expect(installProjectConstraints).toHaveBeenCalledWith('parent-1');
   });
 
-  it('offers a bounded extended rescan when the standard scan is incomplete', async () => {
-    const truncatedProject = { ...project, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', scanMode: 'standard' as const, fileCount: 5000, directoryCount: 120, sourceFileCount: 3000, configFileCount: 20, artifactCount: 2, maxFiles: 5000, maxDepth: 12, truncated: true, limitReasons: ['file-count' as const], unscannedDirectoryCount: 8, entries: [], warnings: ['已达到文件数量上限 5000，仍有目录未完成扫描'] }, artifacts: [] };
-    vi.mocked(listEngineeringProjects).mockResolvedValue([truncatedProject]);
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-scan-extended'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
-    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\firmware', name: 'firmware', selectionId: 'selection-extended' });
-    vi.mocked(scanSelectedProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 100, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { ...truncatedProject.inventory, scanMode: 'extended', fileCount: 8000, maxFiles: 50000, maxDepth: 32, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, warnings: [] }, artifacts: [] });
-    renderPage();
-    const button = await screen.findByRole('button', { name: '扩大范围重扫' });
-    expect(screen.getByText(/至少 8 个目录未完成扫描/)).toBeVisible();
-    fireEvent.click(button);
-    await waitFor(() => expect(scanSelectedProject).toHaveBeenCalledWith('selection-extended', 'extended'));
-    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
+  it('rescans an authorized project without reopening the directory browser', async () => {
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
+    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 4, recognition: { projectTypes: [], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { scannedAt: '2026-12-04T00:00:00.000Z', fileCount: 1, directoryCount: 0, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    renderPage(); await screen.findAllByText('控制器工程');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '重新扫描' }));
+    await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'standard'));
+    expect(screen.queryByRole('dialog', { name: '导入已有工程目录' })).not.toBeInTheDocument();
   });
 
-  it('keeps incomplete evidence visible when the Agent lacks extended scan capability', async () => {
-    vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 5000, directoryCount: 10, sourceFileCount: 100, configFileCount: 2, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, entries: [], warnings: ['已达到文件数量上限 5000'] }, artifacts: [] }]);
+  it('uses the same binding for an extended rescan after a truncated scan', async () => {
+    const truncated = { ...project, inventory: { scannedAt: '2026-12-01T00:00:00.000Z', fileCount: 5000, directoryCount: 20, sourceFileCount: 100, configFileCount: 5, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, scanMode: 'standard' as const, unscannedDirectoryCount: 2, entries: [], warnings: ['已达到 5000 个文件上限'] } };
+    vi.mocked(listEngineeringProjects).mockResolvedValue([truncated]);
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
+    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 4, recognition: { projectTypes: [], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { ...truncated.inventory, maxFiles: 50000, maxDepth: 32, scanMode: 'extended', truncated: false, warnings: [] }, artifacts: [] });
+    renderPage(); fireEvent.click(await screen.findByRole('button', { name: '扩大范围重扫' }));
+    await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'extended'));
+  });
+
+  it('revokes the persistent binding when deleting a project record', async () => {
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    renderPage(); await screen.findAllByText('控制器工程');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' })); fireEvent.click(screen.getByRole('button', { name: '删除当前项目记录' }));
+    await waitFor(() => expect(deleteEngineeringProject).toHaveBeenCalledWith(project.id));
+    expect(revokeProjectBinding).toHaveBeenCalledWith('binding-existing');
+  });
+
+  it('generates a portable constraint intent when creating a blank project', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     renderPage();
-    expect(await screen.findByText(/更新 Local Agent 后可使用扩大范围重扫/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: '扩大范围重扫' })).not.toBeInTheDocument();
+    await screen.findByText('从本地工程开始');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '新建空白档案' }));
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ schemaVersion: 5, constraintIntent: expect.objectContaining({ schemaVersion: 1, releasePolicy: 'formal-only', intentDigest: expect.stringMatching(/^[a-f0-9]{64}$/) }) })));
+    expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toMatch(/[A-Z]:\\|selectionId|token/i);
+  });
+
+  it('creates one local project directory before saving the project archive', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', selectionId: 'target-1', name: 'motor-controller', path: 'D:\\projects\\motor-controller', createdAt: '2026-12-01T00:00:00.000Z' });
+    renderPage();
+    await screen.findByText('从本地工程开始');
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'motor-controller' } });
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    expect(await screen.findByText('D:\\projects')).toBeVisible();
+    expect(screen.getByText('D:\\projects\\motor-controller')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
+    await waitFor(() => expect(createProjectDirectory).toHaveBeenCalledWith('parent-1', 'motor-controller'));
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'motor-controller', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'motor-controller' }, pathStatus: 'available' })));
+    expect(JSON.stringify(vi.mocked(saveEngineeringProject).mock.calls[0][0])).not.toContain('D:\\projects');
+    expect(revokeLocalPath).toHaveBeenCalledWith('parent-1');
+    expect(revokeLocalPath).toHaveBeenCalledWith('target-1');
+    expect(installProjectConstraints).toHaveBeenCalledWith('target-1');
+    expect(rollbackProjectDirectory).not.toHaveBeenCalled();
+  });
+
+  it('selects the project parent inside the page without opening a system picker', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    renderPage();
+    await screen.findByText('从本地工程开始');
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    expect(await screen.findByText('D:\\projects\\demo')).toBeVisible();
+  });
+
+  it('rolls back the unchanged empty directory when project archive persistence fails', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    vi.mocked(createProjectDirectory).mockResolvedValue({ schemaVersion: 1, operationId: 'operation-1', selectionId: 'target-1', name: 'demo', path: 'D:\\projects\\demo', createdAt: '2026-12-01T00:00:00.000Z' });
+    vi.mocked(saveEngineeringProject).mockRejectedValueOnce(new Error('storage unavailable'));
+    renderPage();
+    await screen.findByText('从本地工程开始');
+    await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    await screen.findByText('D:\\projects');
+    fireEvent.click(screen.getByRole('button', { name: '创建本地工程' }));
+    await waitFor(() => expect(rollbackProjectDirectory).toHaveBeenCalledWith('operation-1'));
+    expect(rollbackProjectConstraints).toHaveBeenCalledWith('constraint-op-1');
+    expect((await screen.findAllByText(/已回滚本次创建的空目录/)).length).toBeGreaterThan(0);
+  });
+
+  it('generates or preserves the constraint intent when importing a project archive', async () => {
+    renderPage();
+    await screen.findAllByText('控制器工程');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+    const archive = new File([createEngineeringProjectArchive(createEngineeringProject('Imported'))], 'project.json', { type: 'application/json' });
+    fireEvent.change(input, { target: { files: [archive] } });
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'Imported（导入）', schemaVersion: 5, constraintIntent: expect.objectContaining({ releasePolicy: 'formal-only' }) })));
   });
 });

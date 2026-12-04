@@ -1,8 +1,17 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { dirname, join, resolve } from 'node:path'
 
-const npmCommand = process.env.npm_execpath ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm'
-const npmPrefix = process.env.npm_execpath ? [process.env.npm_execpath] : []
+const npmCliCandidates = [
+  process.env.npm_execpath,
+  join(dirname(process.execPath), 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  resolve(dirname(process.execPath), '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js'),
+  '/usr/local/lib/node_modules/npm/bin/npm-cli.js',
+  '/usr/lib/node_modules/npm/bin/npm-cli.js',
+].filter(Boolean)
+const npmCli = npmCliCandidates.find(candidate => existsSync(candidate))
+const npmCommand = npmCli ? process.execPath : process.platform === 'win32' ? 'npm.cmd' : 'npm'
+const npmPrefix = npmCli ? [npmCli] : []
 const allowedProductionAdvisories = new Set([])
 const approvedLicenses = new Set([
   '0BSD',

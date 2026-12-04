@@ -1,0 +1,96 @@
+{
+  "schema": "embedkit.constraint-integration-phase-0-decisions",
+  "version": 1,
+  "generatedAt": "2026-12-01T02:10:03.591Z",
+  "basedOn": {
+    "schema": "embedkit.constraint-integration-local-compatibility-evidence",
+    "sha256": "7d5cc9172ebc77cea750a7a1616bd5c84ce20a210bcf2a5a8574eb3495062477"
+  },
+  "outcome": "completed-with-read-only-degradation",
+  "capabilityDeclaration": {
+    "releaseSupportedClients": [],
+    "candidateDetectedClients": [
+      "claude-code",
+      "codex"
+    ],
+    "unsupportedClients": [
+      "gemini-cli"
+    ],
+    "formalRuntime": false,
+    "candidateRuntimeDefaultEnabled": false,
+    "pagesLoopbackManagement": false,
+    "nativeWriteApproval": false,
+    "projectConfigurationWrites": false,
+    "automaticUpdates": false
+  },
+  "decisions": [
+    {
+      "id": "D0-01",
+      "outcome": "degraded",
+      "boundary": "No client is release-supported until a real login, first-trust and MCP call passes.",
+      "reopenGateIds": [
+        "HG-02"
+      ]
+    },
+    {
+      "id": "D0-02",
+      "outcome": "degraded",
+      "boundary": "Pages-to-loopback management is disabled until the browser/PNA matrix passes.",
+      "reopenGateIds": [
+        "HG-06"
+      ]
+    },
+    {
+      "id": "D0-03",
+      "outcome": "degraded",
+      "boundary": "Project writes are disabled because no native approval UI has passed.",
+      "reopenGateIds": [
+        "HG-03",
+        "HG-06"
+      ]
+    },
+    {
+      "id": "D0-04",
+      "outcome": "degraded",
+      "boundary": "Only a default-disabled candidate preview is available; formal mode remains unavailable.",
+      "reopenGateIds": [
+        "HG-04"
+      ]
+    },
+    {
+      "id": "D0-05",
+      "outcome": "degraded",
+      "boundary": "Backup, keystore and cross-process write paths remain disabled pending fault-injection matrices.",
+      "reopenGateIds": [
+        "HG-06"
+      ]
+    },
+    {
+      "id": "D0-06",
+      "outcome": "degraded",
+      "boundary": "Detected versions are evidence only and do not establish a supported version range.",
+      "reopenGateIds": [
+        "HG-02",
+        "HG-06"
+      ]
+    },
+    {
+      "id": "D0-07",
+      "outcome": "degraded",
+      "boundary": "The repository-relative launcher is candidate-only; no installed project launcher is declared portable or trusted.",
+      "reopenGateIds": [
+        "HG-06"
+      ]
+    },
+    {
+      "id": "D0-08",
+      "outcome": "degraded",
+      "boundary": "Automatic Agent updates are disabled; update and uninstall recovery remain unverified.",
+      "reopenGateIds": [
+        "HG-06"
+      ]
+    }
+  ],
+  "nextAllowedScope": "Phase 1 local read-only candidate host and diagnostics only. Persistent project binding, configuration writes and supported-client claims remain prohibited.",
+  "privacy": "This decision record contains no absolute paths, credentials, configuration contents or user source."
+}

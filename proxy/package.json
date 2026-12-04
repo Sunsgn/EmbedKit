@@ -1,18 +1,22 @@
 {
   "name": "embedkit-proxy",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "description": "CORS proxy for EmbedKit local AI provider",
   "main": "proxy.js",
   "type": "module",
   "scripts": {
     "start": "node proxy.js",
     "package:portable": "node scripts/build-portable-package.mjs",
+    "constraints:status": "node scripts/agent-cli.mjs constraints status --json",
+    "diagnostics:export": "node scripts/agent-cli.mjs diagnostics export",
     "test": "node --test",
     "serial:list": "node scripts/serial-device-acceptance.mjs --list",
     "serial:self-test": "node scripts/serial-device-acceptance.mjs --self-test",
     "websocket:loopback": "node scripts/websocket-loopback.mjs"
   },
   "dependencies": {
+    "ajv": "8.17.1",
+    "ajv-formats": "3.0.1",
     "serialport": "^13.0.0"
   }
 }

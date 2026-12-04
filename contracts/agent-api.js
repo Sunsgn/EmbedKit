@@ -16,7 +16,10 @@ export const AGENT_CAPABILITIES = Object.freeze({
   PROJECT_SCAN: 'project-scan',
   PROJECT_SCAN_EXTENDED: 'project-scan-extended',
   PROJECT_BINDING: 'project-binding',
+  PROJECT_CREATE: 'project-create',
+  PROJECT_CONSTRAINT_INSTALL: 'project-constraint-install',
   LOCAL_PICKER: 'local-picker',
+  LOCAL_DIRECTORY_BROWSER: 'local-directory-browser',
   LOCAL_FILE_READ: 'local-file-read',
   ELF_ANALYSIS: 'elf-analysis',
   SOFTWARE_ENVIRONMENT: 'software-environment',
@@ -25,6 +28,9 @@ export const AGENT_CAPABILITIES = Object.freeze({
   PART_DETAILS_ONLINE: 'part-details-online',
   PART_DOCUMENT_DISCOVERY: 'part-document-discovery',
   PART_DOCUMENT_READ: 'part-document-read',
+  CONSTRAINT_HUB_READONLY_DIAGNOSTICS: 'constraint-hub-readonly-diagnostics',
+  CONSTRAINT_HUB_PACKAGE_IMPORT: 'constraint-hub-package-import',
+  AI_CLI: 'ai-cli',
 });
 
 const route = (id, method, path, capability, options = {}) => Object.freeze({
@@ -38,6 +44,9 @@ const route = (id, method, path, capability, options = {}) => Object.freeze({
 
 export const AGENT_ROUTES = Object.freeze({
   status: route('agent.status', 'GET', '/api/agent/status', null, { timeoutMs: 2_000 }),
+  constraintHubStatus: route('constraints.status', 'GET', '/api/constraints/status', AGENT_CAPABILITIES.CONSTRAINT_HUB_READONLY_DIAGNOSTICS, { timeoutMs: 2_000 }),
+  constraintHubSelfTest: route('constraints.self-test', 'POST', '/api/constraints/self-test', AGENT_CAPABILITIES.CONSTRAINT_HUB_READONLY_DIAGNOSTICS, { timeoutMs: 30_000 }),
+  constraintHubImportRelease: route('constraints.import-release', 'POST', '/api/constraints/releases/import', AGENT_CAPABILITIES.CONSTRAINT_HUB_PACKAGE_IMPORT, { timeoutMs: 120_000 }),
   environmentInstallations: route('environment.installations', 'GET', '/api/environment/installations', AGENT_CAPABILITIES.SOFTWARE_ENVIRONMENT, { timeoutMs: 20_000 }),
   environmentInstallManifests: route('environment.install-manifests', 'GET', '/api/environment/install-manifests', AGENT_CAPABILITIES.SOFTWARE_INSTALLATION),
   environmentInstallJobs: route('environment.install-jobs', 'POST', '/api/environment/install-jobs', AGENT_CAPABILITIES.SOFTWARE_INSTALLATION, { timeoutMs: 20_000 }),
@@ -45,6 +54,11 @@ export const AGENT_ROUTES = Object.freeze({
   environmentInstallJobCancel: route('environment.install-job-cancel', 'DELETE', '/api/environment/install-jobs/:jobId', AGENT_CAPABILITIES.SOFTWARE_INSTALLATION),
   environmentInstallJobUnsupported: route('environment.install-job-unsupported', 'POST', '/api/environment/install-jobs/:jobId', AGENT_CAPABILITIES.SOFTWARE_INSTALLATION),
   fileSelect: route('files.select', 'POST', '/api/files/select', AGENT_CAPABILITIES.LOCAL_PICKER, { timeoutMs: 300_000 }),
+  directoryBrowserStart: route('files.directory-browser-start', 'POST', '/api/files/directory-browser/sessions', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER),
+  directoryBrowserNode: route('files.directory-browser-node', 'GET', '/api/files/directory-browser/nodes/:nodeId', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER, { timeoutMs: 20_000 }),
+  directoryBrowserCreate: route('files.directory-browser-create', 'POST', '/api/files/directory-browser/nodes/:nodeId/directories', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER, { timeoutMs: 20_000 }),
+  directoryBrowserSelect: route('files.directory-browser-select', 'POST', '/api/files/directory-browser/nodes/:nodeId/select', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER),
+  directoryBrowserClose: route('files.directory-browser-close', 'DELETE', '/api/files/directory-browser/sessions/:sessionId', AGENT_CAPABILITIES.LOCAL_DIRECTORY_BROWSER),
   fileSelection: route('files.selection', 'GET', '/api/files/selections/:selectionId', AGENT_CAPABILITIES.LOCAL_FILE_READ),
   fileRevoke: route('files.revoke', 'DELETE', '/api/files/selections/:selectionId', AGENT_CAPABILITIES.LOCAL_FILE_READ),
   fileChunk: route('files.chunk', 'GET', '/api/files/selections/:selectionId/chunk', AGENT_CAPABILITIES.LOCAL_FILE_READ),
@@ -52,6 +66,16 @@ export const AGENT_ROUTES = Object.freeze({
   projectBindings: route('projects.bindings', 'POST', '/api/projects/bindings', AGENT_CAPABILITIES.PROJECT_BINDING),
   projectBinding: route('projects.binding', 'GET', '/api/projects/bindings/:bindingId', AGENT_CAPABILITIES.PROJECT_BINDING),
   projectBindingRevoke: route('projects.binding-revoke', 'DELETE', '/api/projects/bindings/:bindingId', AGENT_CAPABILITIES.PROJECT_BINDING),
+  projectDirectoryCreate: route('projects.directory-create', 'POST', '/api/projects/directories', AGENT_CAPABILITIES.PROJECT_CREATE, { timeoutMs: 20_000 }),
+  projectDirectoryRollback: route('projects.directory-rollback', 'DELETE', '/api/projects/directories/:operationId', AGENT_CAPABILITIES.PROJECT_CREATE),
+  projectConstraintInstall: route('projects.constraint-install', 'POST', '/api/projects/constraints/install', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_INSTALL, { timeoutMs: 30_000 }),
+  projectConstraintRollback: route('projects.constraint-rollback', 'DELETE', '/api/projects/constraints/installations/:operationId', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_INSTALL, { timeoutMs: 20_000 }),
+  aiCliTools: route('ai-cli.tools', 'GET', '/api/ai-cli/tools', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 10_000 }),
+  aiCliSessions: route('ai-cli.sessions', 'POST', '/api/ai-cli/sessions', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 20_000 }),
+  aiCliSession: route('ai-cli.session', 'GET', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
+  aiCliSessionClose: route('ai-cli.session-close', 'DELETE', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
+  aiCliMessage: route('ai-cli.message', 'POST', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 310_000 }),
+  aiCliMessageCancel: route('ai-cli.message-cancel', 'DELETE', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI),
   elfAnalyze: route('elf.analyze', 'GET', '/api/elf/analyze/:selectionId', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfLookup: route('elf.lookup', 'GET', '/api/elf/analyses/:analysisId/lookup', AGENT_CAPABILITIES.ELF_ANALYSIS),
   elfSymbolComparison: route('elf.symbol-comparison', 'GET', '/api/elf/analyses/:analysisId/symbol-comparison', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
@@ -110,7 +134,7 @@ export const AGENT_ROUTES = Object.freeze({
 });
 
 export function listAgentCapabilities(platform = '') {
-  const capabilities = Object.values(AGENT_CAPABILITIES).filter(value => value !== AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION);
+  const capabilities = Object.values(AGENT_CAPABILITIES).filter(value => ![AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION, AGENT_CAPABILITIES.CONSTRAINT_HUB_PACKAGE_IMPORT].includes(value));
   if (platform === 'win32') capabilities.push(AGENT_CAPABILITIES.SERIAL_DRIVER_INSTALLATION);
   return capabilities;
 }

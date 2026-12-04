@@ -11,6 +11,7 @@ import {
   type ProjectRecognitionCategory,
   type ProjectRecognitionConfidence,
 } from '../types/product';
+import { parsePortableConstraintIntent } from '../features/project/constraintIntegrationIntent';
 
 export const PROJECT_FEATURE_LIMIT = 200;
 export const PROJECT_ENVIRONMENT_REQUIREMENT_LIMIT = 100;
@@ -108,7 +109,8 @@ export function normalizeEngineeringProject(value: unknown): EngineeringProject 
   const features = rawFeatures.map(parseFeature);
   const environmentRequirements = rawRequirements.map(parseRequirement);
   const recognition = parseRecognition(value.recognition), inventory = parseInventory(value.inventory), artifacts = parseArtifacts(value.artifacts);
-  if (features.some(item => item === null) || environmentRequirements.some(item => item === null) || recognition === null || inventory === null || artifacts === null) return null;
+  const constraintIntent = value.constraintIntent === undefined ? undefined : parsePortableConstraintIntent(value.constraintIntent);
+  if (features.some(item => item === null) || environmentRequirements.some(item => item === null) || recognition === null || inventory === null || artifacts === null || constraintIntent === null) return null;
   const sourceDisplayName = text(isObject(value.source) ? value.source.displayName : '', 300).split(/[\\/]/).filter(Boolean).pop() ?? '';
   const sourceValue = isObject(value.source) && ['local-directory', 'archive', 'manual'].includes(String(value.source.kind)) ? { kind: value.source.kind as 'local-directory' | 'archive' | 'manual', displayName: sourceDisplayName } : { kind: 'manual' as const, displayName: '' };
   const pathStatus = ['available', 'missing', 'unverified'].includes(String(value.pathStatus)) ? value.pathStatus as EngineeringProject['pathStatus'] : 'unverified';
@@ -131,6 +133,7 @@ export function normalizeEngineeringProject(value: unknown): EngineeringProject 
     ...(recognition ? { recognition } : {}),
     ...(inventory ? { inventory } : {}),
     artifacts,
+    ...(constraintIntent ? { constraintIntent } : {}),
     createdAt: typeof value.createdAt === 'string' ? value.createdAt : value.updatedAt,
     updatedAt: value.updatedAt,
   };

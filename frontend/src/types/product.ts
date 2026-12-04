@@ -1,7 +1,7 @@
 import type { EvidenceReference, Finding } from './evidence';
 
 export type ChannelKind = 'serial' | 'tcp' | 'udp' | 'websocket';
-export const ENGINEERING_PROJECT_SCHEMA_VERSION = 4 as const;
+export const ENGINEERING_PROJECT_SCHEMA_VERSION = 5 as const;
 
 export type ProjectFeatureSource = 'user' | 'project-document' | 'deterministic-analysis' | 'imported' | 'external-ai';
 export type ProjectFeatureStatus = 'draft' | 'confirmed' | 'verified';
@@ -84,8 +84,17 @@ export interface ProjectArtifactSummary {
   modifiedAt: string;
 }
 
+export interface PortableConstraintIntent {
+  schema: 'embedkit.constraint-integration-intent';
+  schemaVersion: 1;
+  configContractRange: string;
+  adapters: Array<{ id: string; versionRange: string }>;
+  releasePolicy: 'formal-only' | 'allow-preview';
+  intentDigest: string;
+}
+
 export interface EngineeringProject {
-  schemaVersion?: 3 | typeof ENGINEERING_PROJECT_SCHEMA_VERSION;
+  schemaVersion?: 3 | 4 | typeof ENGINEERING_PROJECT_SCHEMA_VERSION;
   id: string;
   name: string;
   productModel: string;
@@ -103,6 +112,7 @@ export interface EngineeringProject {
   recognition?: ProjectRecognition;
   inventory?: ProjectInventory;
   artifacts?: ProjectArtifactSummary[];
+  constraintIntent?: PortableConstraintIntent;
   createdAt: string;
   updatedAt: string;
 }

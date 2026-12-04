@@ -1,0 +1,445 @@
+{
+  "$schema": "./execution-plan.schema.json",
+  "schema": "embedkit.constraint-integration-execution-plan",
+  "version": 1,
+  "tasks": [
+    {
+      "id": "phase-0-orchestrator-bootstrap",
+      "phase": 0,
+      "requirementIds": ["CH-AUTO-01"],
+      "dependsOn": [],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "scripts/constraint-integration-orchestrator.mjs",
+        "scripts/constraint-integration-orchestrator.test.mjs",
+        "constraint-hub/integration/execution-plan.json",
+        "constraint-hub/integration/execution-plan.schema.json"
+      ],
+      "writeAllowlist": [
+        "scripts/constraint-integration-orchestrator.mjs",
+        "scripts/constraint-integration-orchestrator.test.mjs",
+        "constraint-hub/integration/execution-plan.json",
+        "constraint-hub/integration/execution-plan.schema.json"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "scripts/constraint-integration-orchestrator.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": [
+        "scripts/constraint-integration-orchestrator.mjs",
+        "constraint-hub/integration/execution-plan.json"
+      ],
+      "artifactBytesLimit": 1048576,
+      "tests": ["orchestrator schema, path, corruption, resume and overlap tests"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-0-bootstrap"
+    },
+    {
+      "id": "phase-0-local-compatibility-probe",
+      "phase": 0,
+      "requirementIds": ["CH-COMP-01", "CH-RUN-01", "CH-AUTO-01"],
+      "dependsOn": ["phase-0-orchestrator-bootstrap"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "constraint-hub/integration/probes/local-compatibility-probe.mjs",
+        "constraint-hub/integration/probes/local-compatibility-probe.test.mjs",
+        "constraint-hub/mcp/project-server.mjs",
+        ".codex/config.toml",
+        ".mcp.json",
+        ".gemini/settings.json"
+      ],
+      "writeAllowlist": ["constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json"],
+      "commands": [
+        {
+          "argv": ["node", "--test", "constraint-hub/integration/probes/local-compatibility-probe.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "constraint-hub/integration/probes/local-compatibility-probe.mjs", "--output", "constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json"],
+      "artifactBytesLimit": 262144,
+      "tests": ["shell-free client detection, bounded stdio call, redacted evidence and candidate-only degradation"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-0-probes"
+    },
+    {
+      "id": "phase-0-safe-degradation-decisions",
+      "phase": 0,
+      "requirementIds": ["CH-COMP-01", "CH-RUN-01"],
+      "dependsOn": ["phase-0-local-compatibility-probe"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "constraint-hub/integration/evidence/phase-0-local-compatibility-summary.json",
+        "constraint-hub/integration/probes/phase-0-degradation-decisions.mjs",
+        "constraint-hub/integration/probes/phase-0-degradation-decisions.test.mjs"
+      ],
+      "writeAllowlist": ["constraint-hub/integration/evidence/phase-0-degradation-decisions.json"],
+      "commands": [
+        {
+          "argv": ["node", "--test", "constraint-hub/integration/probes/phase-0-degradation-decisions.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "constraint-hub/integration/probes/phase-0-degradation-decisions.mjs", "--output", "constraint-hub/integration/evidence/phase-0-degradation-decisions.json"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["constraint-hub/integration/evidence/phase-0-degradation-decisions.json"],
+      "artifactBytesLimit": 262144,
+      "tests": ["D0-01 through D0-08 fail closed to explicit read-only or unsupported capability declarations"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-0-decisions"
+    },
+    {
+      "id": "phase-1-agent-readonly-diagnostics",
+      "phase": 1,
+      "requirementIds": ["CH-RUN-01", "CH-LIFE-01"],
+      "dependsOn": ["phase-0-safe-degradation-decisions"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "contracts/agent-api.js",
+        "proxy/server/constraint-hub-service.js",
+        "proxy/server/constraint-hub-service.test.js",
+        "proxy/routes/constraint-hub.js",
+        "proxy/routes/constraint-hub.test.js",
+        "proxy/proxy.js",
+        "proxy/proxy.test.js"
+      ],
+      "writeAllowlist": [
+        "contracts/agent-api.js",
+        "proxy/server/constraint-hub-service.js",
+        "proxy/server/constraint-hub-service.test.js",
+        "proxy/routes/constraint-hub.js",
+        "proxy/routes/constraint-hub.test.js",
+        "proxy/proxy.js",
+        "proxy/proxy.test.js"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "contracts/agent-api.test.js", "proxy/server/constraint-hub-service.test.js", "proxy/routes/constraint-hub.test.js"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "--test"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["proxy/server/constraint-hub-service.js", "proxy/routes/constraint-hub.js"],
+      "artifactBytesLimit": 262144,
+      "tests": ["default-disabled candidate mode, single-flight self-test, failure isolation, redacted status and versioned routes"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-readonly-agent"
+    },
+    {
+      "id": "phase-1-formal-package-store",
+      "phase": 1,
+      "requirementIds": ["CH-RUN-01", "CH-LIFE-01"],
+      "dependsOn": ["phase-1-agent-readonly-diagnostics"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "contracts/agent-api.js",
+        "proxy/server/constraint-package-store.js",
+        "proxy/server/constraint-package-store.test.js",
+        "proxy/server/constraint-hub-service.js",
+        "proxy/routes/constraint-hub.js",
+        "proxy/routes/constraint-hub.test.js",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/package-lock.json",
+        "proxy/scripts/build-portable-package.mjs",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "writeAllowlist": [
+        "contracts/agent-api.js",
+        "proxy/server/constraint-package-store.js",
+        "proxy/server/constraint-package-store.test.js",
+        "proxy/server/constraint-hub-service.js",
+        "proxy/routes/constraint-hub.js",
+        "proxy/routes/constraint-hub.test.js",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/package-lock.json",
+        "proxy/scripts/build-portable-package.mjs",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "contracts/agent-api.test.js", "proxy/server/constraint-package-store.test.js", "proxy/server/constraint-hub-service.test.js", "proxy/routes/constraint-hub.test.js"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "--test"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["proxy/server/constraint-package-store.js", "proxy/routes/constraint-hub.js"],
+      "artifactBytesLimit": 524288,
+      "tests": ["authorized selections, explicit confirmation, external trust root, symlink and size rejection, staged verification, duplicate import, damaged-registry recovery and portable dependency loading"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-formal-package-store"
+    },
+    {
+      "id": "phase-1-local-diagnostics",
+      "phase": 1,
+      "requirementIds": ["CH-LIFE-01", "CH-PRIV-01"],
+      "dependsOn": ["phase-1-formal-package-store"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "read-only-parallel",
+      "inputGlobs": [
+        "proxy/server/agent-data-root.js",
+        "proxy/server/agent-data-root.test.js",
+        "proxy/scripts/agent-cli.mjs",
+        "proxy/scripts/agent-cli.test.mjs",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/scripts/build-portable-package.mjs"
+      ],
+      "writeAllowlist": [
+        "proxy/server/agent-data-root.js",
+        "proxy/server/agent-data-root.test.js",
+        "proxy/scripts/agent-cli.mjs",
+        "proxy/scripts/agent-cli.test.mjs",
+        "proxy/proxy.js",
+        "proxy/package.json",
+        "proxy/scripts/build-portable-package.mjs"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "proxy/server/agent-data-root.test.js", "proxy/scripts/agent-cli.test.mjs"],
+          "workingDirectory": ".",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "--test"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA", "XDG_DATA_HOME"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["proxy/scripts/agent-cli.mjs", "proxy/server/agent-data-root.js"],
+      "artifactBytesLimit": 262144,
+      "tests": ["documented per-user data roots, absolute override validation, Pages-independent status, damaged-registry recovery exit and path-free diagnostic export"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-local-diagnostics"
+    },
+    {
+      "id": "phase-1-project-entry-surface",
+      "phase": 1,
+      "requirementIds": ["CH-PORT-01", "CH-UX-01", "CH-PAGE-01"],
+      "dependsOn": ["phase-1-local-diagnostics"],
+      "platforms": ["win32", "linux", "darwin"],
+      "executionMode": "write-serial",
+      "inputGlobs": [
+        "frontend/src/pages/EngineeringProjectsPage.tsx",
+        "frontend/src/pages/EngineeringProjectsPage.test.tsx",
+        "frontend/src/application/agent/routes.ts",
+        "frontend/src/services/projectDirectory.ts",
+        "frontend/src/services/projectDirectory.test.ts",
+        "frontend/src/services/projectConstraints.ts",
+        "frontend/src/services/projectConstraints.test.ts",
+        "frontend/src/services/directoryBrowser.ts",
+        "frontend/src/services/directoryBrowser.test.ts",
+        "frontend/src/components/LocalDirectoryBrowser.tsx",
+        "frontend/src/services/projectLocalBindings.ts",
+        "frontend/src/services/projectLocalBindings.test.ts",
+        "frontend/src/features/project/constraintIntegrationIntent.ts",
+        "frontend/src/features/project/constraintIntegrationIntent.test.ts",
+        "frontend/src/features/project/engineeringProjectArchive.ts",
+        "frontend/src/features/project/engineeringProjectArchive.test.ts",
+        "frontend/src/services/constraintHub.ts",
+        "frontend/src/services/constraintHub.test.ts",
+        "frontend/src/services/projectModel.ts",
+        "frontend/src/services/projectModel.test.ts",
+        "frontend/src/services/productStorage.ts",
+        "frontend/src/services/projectAnalysisRun.test.ts",
+        "frontend/src/types/product.ts",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "frontend/scripts/check-dependency-security.mjs",
+        "frontend/scripts/build-pages-verification.mjs",
+        "frontend/scripts/verify-pages-build.mjs",
+        "contracts/agent-api.js",
+        "contracts/agent-api.test.js",
+        "proxy/proxy.js",
+        "proxy/proxy.test.js",
+        "proxy/routes/files-analysis.js",
+        "proxy/server/project-directory-service.js",
+        "proxy/server/project-directory-service.test.js",
+        "proxy/server/project-constraint-installer.js",
+        "proxy/server/project-constraint-installer.test.js",
+        "proxy/server/directory-browser-service.js",
+        "proxy/server/directory-browser-service.test.js",
+        "proxy/scripts/build-portable-package.mjs",
+        "proxy/scripts/refresh-project-constraint-manifest.mjs",
+        "proxy/README.md",
+        "docs/ENGINEERING_PROJECT_WORKBENCH.md",
+        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "writeAllowlist": [
+        "frontend/src/pages/EngineeringProjectsPage.tsx",
+        "frontend/src/pages/EngineeringProjectsPage.test.tsx",
+        "frontend/src/application/agent/routes.ts",
+        "frontend/src/services/projectDirectory.ts",
+        "frontend/src/services/projectDirectory.test.ts",
+        "frontend/src/services/projectConstraints.ts",
+        "frontend/src/services/projectConstraints.test.ts",
+        "frontend/src/services/directoryBrowser.ts",
+        "frontend/src/services/directoryBrowser.test.ts",
+        "frontend/src/components/LocalDirectoryBrowser.tsx",
+        "frontend/src/services/projectLocalBindings.ts",
+        "frontend/src/services/projectLocalBindings.test.ts",
+        "frontend/src/features/project/constraintIntegrationIntent.ts",
+        "frontend/src/features/project/constraintIntegrationIntent.test.ts",
+        "frontend/src/features/project/engineeringProjectArchive.ts",
+        "frontend/src/features/project/engineeringProjectArchive.test.ts",
+        "frontend/src/services/constraintHub.ts",
+        "frontend/src/services/constraintHub.test.ts",
+        "frontend/src/services/projectModel.ts",
+        "frontend/src/services/projectModel.test.ts",
+        "frontend/src/services/productStorage.ts",
+        "frontend/src/services/projectAnalysisRun.test.ts",
+        "frontend/src/types/product.ts",
+        "frontend/package.json",
+        "frontend/package-lock.json",
+        "frontend/scripts/check-dependency-security.mjs",
+        "frontend/scripts/build-pages-verification.mjs",
+        "frontend/scripts/verify-pages-build.mjs",
+        "contracts/agent-api.js",
+        "contracts/agent-api.test.js",
+        "proxy/proxy.js",
+        "proxy/proxy.test.js",
+        "proxy/routes/files-analysis.js",
+        "proxy/server/project-directory-service.js",
+        "proxy/server/project-directory-service.test.js",
+        "proxy/server/project-constraint-installer.js",
+        "proxy/server/project-constraint-installer.test.js",
+        "proxy/server/directory-browser-service.js",
+        "proxy/server/directory-browser-service.test.js",
+        "proxy/scripts/build-portable-package.mjs",
+        "proxy/scripts/refresh-project-constraint-manifest.mjs",
+        "proxy/README.md",
+        "docs/ENGINEERING_PROJECT_WORKBENCH.md",
+        "docs/CONSTRAINT_HUB_PROJECT_INTEGRATION_PLAN.md",
+        "docs/嵌入式开发/V6.0_本地启动包/AI-Embedded-Constraints-V6-Runtime-MD/.ai-engineering/installation/PACKAGE_MANIFEST.md",
+        "docs/DEPENDENCY_SECURITY.md"
+      ],
+      "commands": [
+        {
+          "argv": ["node", "--test", "server/project-directory-service.test.js", "server/project-constraint-installer.test.js", "server/directory-browser-service.test.js", "proxy.test.js", "../contracts/agent-api.test.js"],
+          "workingDirectory": "proxy",
+          "timeoutMs": 180000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "--test", "tests/traceKit.test.mjs", "tests/testFlow.test.mjs", "tests/statusTextContrast.test.mjs", "tests/runtimeTrace.test.mjs", "tests/projectArchitecture.test.mjs", "tests/programBehavior.test.mjs", "tests/mapAnalyzer.test.mjs", "tests/learningProgress.test.mjs", "tests/executionAdapters.test.mjs", "tests/embeddedTools.test.mjs", "tests/embeddedSources.test.mjs"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/vitest/vitest.mjs", "run"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 300000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "LOCALAPPDATA"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/oxlint/bin/oxlint"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "node_modules/typescript/bin/tsc", "-b"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 300000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "scripts/build-pages-verification.mjs"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 300000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP"],
+          "expectedExitCodes": [0]
+        },
+        {
+          "argv": ["node", "scripts/check-dependency-security.mjs"],
+          "workingDirectory": "frontend",
+          "timeoutMs": 120000,
+          "networkPolicy": "deny",
+          "envAllowlist": ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "COMSPEC", "PATHEXT"],
+          "expectedExitCodes": [0]
+        }
+      ],
+      "expectedArtifacts": ["frontend/src/pages/EngineeringProjectsPage.tsx", "frontend/src/components/LocalDirectoryBrowser.tsx", "frontend/src/features/project/constraintIntegrationIntent.ts", "frontend/src/services/projectConstraints.ts", "frontend/src/services/directoryBrowser.ts", "proxy/server/project-constraint-installer.js", "proxy/server/directory-browser-service.js"],
+      "artifactBytesLimit": 1048576,
+      "tests": ["exclusive local project directory creation; verified Runtime-MD install, conflict refusal and hash-guarded rollback; create, scan and archive-import intent generation; canonical digest validation; v4-to-v5 migration; Agent offline and write-disabled status; Pages production build"],
+      "humanGateIds": [],
+      "checkpointGroup": "phase-1-project-entry-surface"
+    }
+  ]
+}
