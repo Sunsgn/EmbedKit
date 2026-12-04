@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'embedkit-shell-';
-const CACHE_NAME = 'embedkit-shell-v1';
+const CACHE_NAME = 'embedkit-shell-v2';
 const shell = ['./', './index.html', './manifest.webmanifest', './favicon.svg'];
 
 self.addEventListener('install', event => {

@@ -1,8 +1,21 @@
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { readFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
+
+const repositoryRoot = resolve(import.meta.dirname, '..')
+const buildVersion = process.env.GITHUB_SHA?.trim() || execFileSync('git', ['-c', `safe.directory=${repositoryRoot.replaceAll('\\', '/')}`, 'rev-parse', '--short=12', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).trim()
+
+export function buildVersionPlugin(): Plugin {
+  return {
+    name: 'embedkit-build-version',
+    generateBundle() {
+      this.emitFile({ type: 'asset', fileName: 'version.json', source: JSON.stringify({ schemaVersion: 1, version: buildVersion }) })
+    },
+  }
+}
 
 export function repositoryMarkdownPlugin(): Plugin {
   const docsRoot = resolve(import.meta.dirname, '../docs')
@@ -53,7 +66,8 @@ export function repositoryMarkdownPlugin(): Plugin {
 
 export default defineConfig({
   base: '/EmbedKit/',
-  plugins: [repositoryMarkdownPlugin(), react(), tailwindcss()],
+  define: { __EMBEDKIT_BUILD_VERSION__: JSON.stringify(buildVersion) },
+  plugins: [repositoryMarkdownPlugin(), buildVersionPlugin(), react(), tailwindcss()],
   server: {
     port: 3000,
     proxy: {
