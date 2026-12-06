@@ -28,6 +28,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             frontend/package-lock.json
+            constraint-hub/package-lock.json
             proxy/package-lock.json
 
       - name: Configure GitHub Pages
@@ -56,6 +57,10 @@ jobs:
       - name: Verify GitHub Pages output
         run: npm run verify:pages
         working-directory: frontend
+
+      - name: Install Constraint Hub dependencies
+        run: npm ci
+        working-directory: constraint-hub
 
       - name: Install Local Agent dependencies
         run: npm ci
