@@ -9,6 +9,13 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_SESSIONS = 8;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const TOOL_PROBE_TIMEOUT_MS = 10_000;
+export const AI_CLI_REQUEST_TIMEOUT_MS = 30 * 60 * 1000;
+
+export class AiCliRequestError extends Error {
+  constructor(message, { code, statusCode, recoverable = true } = {}) {
+    super(message); this.name = 'AiCliRequestError'; this.code = code; this.statusCode = statusCode; this.recoverable = recoverable;
+  }
+}
 
 const pathDirectories = () => String(process.env.PATH || '').split(delimiter).filter(Boolean);
 const windowsCandidates = {
@@ -45,7 +52,7 @@ export const defaultAiCliAdapters = [
   },
 ];
 
-export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, timeoutMs = 300_000 } = {}) {
+export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, timeoutMs = AI_CLI_REQUEST_TIMEOUT_MS } = {}) {
   const sessions = new Map(), running = new Map();
   let detectedTools = null;
   const publicSession = session => ({ id: session.id, toolId: session.toolId, toolName: session.toolName, state: running.has(session.id) ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount });
@@ -83,7 +90,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       const child = processSpawner(session.executable, session.adapter.args(session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); running.set(id, child); let stdout = '', stderr = '', outputBytes = 0, settled = false;
       const finish = (error, code) => { if (settled) return; settled = true; clearTimeout(timer); running.delete(id); if (error) { reject(error); return; } if (code !== 0) { reject(new Error((stderr || `AI CLI exited with code ${code}`).slice(0, 1000))); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); session.vendorSessionId = result.vendorSessionId || session.vendorSessionId; session.turnCount += 1; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message: { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) } }); } catch (parseError) { reject(new Error(`AI CLI output could not be parsed: ${parseError.message}`)); } };
       const append = target => chunk => { const byteLength = Buffer.byteLength(chunk); if (outputBytes + byteLength > MAX_OUTPUT_BYTES) { finish(new Error(`AI CLI output exceeded ${MAX_OUTPUT_BYTES} bytes`)); child.kill(); return; } outputBytes += byteLength; if (target === 'stdout') stdout += chunk.toString(); else stderr += chunk.toString(); };
-      const timer = setTimeout(() => { child.kill(); finish(new Error(`AI CLI request timed out after ${timeoutMs} ms`)); }, timeoutMs); child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', code => finish(null, code)); child.stdin.end(prompt, 'utf8');
+      const timer = setTimeout(() => { finish(new AiCliRequestError(`AI CLI task exceeded the ${Math.ceil(timeoutMs / 60_000)} minute execution limit; the session remains available for a narrower follow-up request`, { code: 'AI_CLI_TIMEOUT', statusCode: 504 })); child.kill(); }, timeoutMs); child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', code => finish(null, code)); child.stdin.end(prompt, 'utf8');
     });
   };
   return { detectTools, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const child = running.get(id); if (!child) return false; child.kill(); running.delete(id); return true; }, close(id) { const child = running.get(id); if (child) child.kill(); running.delete(id); return sessions.delete(id); } };

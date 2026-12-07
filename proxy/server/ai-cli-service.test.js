@@ -73,3 +73,24 @@ test('stops a CLI response that exceeds the byte limit in one chunk', async () =
   await assert.rejects(() => service.sendMessage(session.id, 'inspect'), /exceeded 1048576 bytes/);
   assert.equal(killed, true);
 });
+
+test('classifies execution timeout and keeps the session reusable', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: output => ({ content: output }) };
+  let call = 0, killed = false;
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough();
+    child.kill = () => { killed = true; child.emit('close', 1); };
+    const current = call++;
+    queueMicrotask(() => {
+      if (current === 0) child.emit('close', 0);
+      if (current === 2) { child.stdout.write('recovered'); child.emit('close', 0); }
+    });
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', timeoutMs: 5 });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+  await assert.rejects(() => service.sendMessage(session.id, 'long task'), error => error.code === 'AI_CLI_TIMEOUT' && error.statusCode === 504 && error.recoverable === true);
+  assert.equal(killed, true); assert.equal(service.publicSession(service.getSession(session.id)).state, 'ready');
+  const recovered = await service.sendMessage(session.id, 'narrow follow-up');
+  assert.equal(recovered.message.content, 'recovered'); assert.equal(recovered.session.turnCount, 1);
+});
