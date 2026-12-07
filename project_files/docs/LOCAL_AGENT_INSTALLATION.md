@@ -42,7 +42,7 @@ npm start
 2. `npm ci --omit=dev` 安装锁定的生产依赖；平台无关的完整 Agent 测试在 Linux 参考环境执行一次。
 3. 复制该 Runner 的官方 Node 22 运行时、Agent 文件和当前平台原生依赖到隔离目录。
 4. 每个平台都用便携包内的原生运行时启动 Agent，通过正式 Pages Origin 和协议头请求 `/api/agent/status`。
-5. 只有健康检查返回 `available: true` 才压缩产物并生成 SHA-256。
+5. 健康检查除 `available: true` 外，还必须声明 `project-scan`、`project-create`、`local-directory-browser`，并真实启动一次页面内目录浏览会话；避免“能连接但不能新建或导入工程”的不完整发布包。
 6. 四个平台全部通过后，把包和摘要附加到指定版本的 GitHub Release。若任一平台缺少资产，网页会保留发布页入口以便定位失败任务。
 
 GitHub Pages 本身只能提供下载入口，不能静默安装本机程序。若直接下载返回 404，应先检查仓库是否已有正式 Release，以及 Release 是否包含对应平台资产；Actions 页面中的临时 Artifact 不是网页正式下载源。

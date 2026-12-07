@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EngineeringProjectsPage from './EngineeringProjectsPage';
 import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
 import { getAgentStatus } from '../services/agentClient';
-import { revokeLocalPath } from '../services/localFiles';
+import { revokeLocalPath, selectLocalDirectory } from '../services/localFiles';
 import { createProjectBinding, revokeProjectBinding, scanBoundProject, scanSelectedProject } from '../services/projectScan';
 import { getConstraintHubStatus } from '../services/constraintHub';
 import { createEngineeringProjectArchive } from '../features/project/engineeringProjectArchive';
@@ -15,7 +15,7 @@ import { listAiCliTools } from '../services/aiCli';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
-vi.mock('../services/localFiles', () => ({ revokeLocalPath: vi.fn() }));
+vi.mock('../services/localFiles', () => ({ revokeLocalPath: vi.fn(), selectLocalDirectory: vi.fn() }));
 vi.mock('../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(), scanBoundProject: vi.fn(), scanSelectedProject: vi.fn() }));
 vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
 vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
@@ -36,6 +36,7 @@ describe('EngineeringProjectsPage', () => {
     vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'project-scan-extended', 'project-binding', 'project-create', 'project-constraint-install', 'local-directory-browser', 'constraint-hub-readonly-diagnostics', 'ai-cli'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
     vi.mocked(getConstraintHubStatus).mockResolvedValue({ schemaVersion: 1, available: true, enabled: false, mode: 'disabled', readOnly: true, formalRelease: false, projectWrites: false, health: 'not-run', packageStore: { schemaVersion: 1, state: 'ready', releaseCount: 0, activeRuntimeBundleSha256: null, releases: [] } });
     vi.mocked(revokeLocalPath).mockResolvedValue({ revoked: true });
+    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: true, kind: 'directory' });
     vi.mocked(createProjectBinding).mockResolvedValue({ schemaVersion: 1, bindingId: 'binding-1', displayName: 'projects', verifiedAt: '2026-12-01T00:00:00.000Z' });
     vi.mocked(revokeProjectBinding).mockResolvedValue({ revoked: true });
     vi.mocked(rollbackProjectDirectory).mockResolvedValue({ rolledBack: true });
@@ -133,6 +134,34 @@ describe('EngineeringProjectsPage', () => {
     expect(await screen.findByText(/工程已识别并保存；约束文档未安装：Constraint package conflict/)).toBeVisible();
     expect(revokeProjectBinding).not.toHaveBeenCalledWith('binding-1');
     expect(JSON.parse(localStorage.getItem('embedkit.project-local-bindings') || '[]')).toEqual([expect.objectContaining({ projectId: expect.any(String), bindingId: 'binding-1', path: 'D:\\projects' })]);
+  });
+
+  it('falls back to the system directory picker when an older connected Agent lacks the in-page browser', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1.1.1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'local-picker'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\legacy-project', name: 'legacy-project', selectionId: 'legacy-selection' });
+    vi.mocked(scanSelectedProject).mockResolvedValue({ schemaVersion: 1, rootName: 'legacy-project', durationMs: 5, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0.5, evidence: [], unknowns: [] }, inventory: { scannedAt: '2026-12-07T00:00:00.000Z', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    renderPage();
+    await screen.findByText('从本地工程开始');
+    const importButton = screen.getByRole('button', { name: '导入已有工程目录' });
+    await waitFor(() => expect(importButton).toBeEnabled());
+    fireEvent.click(importButton);
+    await waitFor(() => expect(selectLocalDirectory).toHaveBeenCalledOnce());
+    await waitFor(() => expect(scanSelectedProject).toHaveBeenCalledWith('legacy-selection'));
+    expect(createProjectBinding).not.toHaveBeenCalled();
+    expect(await screen.findByText(/工程已识别并保存/)).toBeVisible();
+  });
+
+  it('explains that local directory creation needs a newer Agent instead of silently disabling the action', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([]);
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1.1.1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'local-picker'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    renderPage();
+    await screen.findByText('从本地工程开始');
+    const createButton = screen.getByRole('button', { name: '新建本地工程' });
+    await waitFor(() => expect(createButton).toBeEnabled());
+    fireEvent.click(createButton);
+    expect(await screen.findByText(/版本过旧，不能安全创建本地目录/)).toBeVisible();
+    expect(screen.queryByRole('dialog', { name: '新建本地工程' })).not.toBeInTheDocument();
   });
 
   it('rescans an authorized project without reopening the directory browser', async () => {

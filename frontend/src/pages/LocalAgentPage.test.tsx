@@ -9,12 +9,21 @@ describe('LocalAgentPage', () => {
   beforeEach(() => vi.clearAllMocks());
 
   it('shows verified capabilities and active session counts', async () => {
-    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'EmbedKit Local Agent', version: '1.0.0', protocolVersion: 1, uptimeSeconds: 5, capabilities: ['serial', 'elf-analysis'], serialSessions: 1, networkSessions: 2, buildJobs: 0 });
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'EmbedKit Local Agent', version: '1.2.0', protocolVersion: 1, uptimeSeconds: 5, capabilities: ['serial', 'elf-analysis', 'project-scan', 'project-create', 'local-directory-browser'], serialSessions: 1, networkSessions: 2, buildJobs: 0 });
     render(<LocalAgentPage />);
     expect(await screen.findByText(/已连接 EmbedKit Local Agent/)).toBeVisible();
     expect(screen.getByText('真实串口')).toBeVisible();
     expect(screen.getByText('ELF / DWARF')).toBeVisible();
     expect(screen.getByText('2', { selector: 'b' })).toBeVisible();
+  });
+
+  it('marks an older connected Agent as incomplete and keeps the upgrade download visible', async () => {
+    vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'EmbedKit Local Agent', version: '1.1.1', protocolVersion: 1, uptimeSeconds: 5, capabilities: ['project-scan', 'local-picker'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
+    render(<LocalAgentPage />);
+    expect(await screen.findByText(/已连接 EmbedKit Local Agent/)).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent(/缺少完整项目流程能力/);
+    expect(screen.getByRole('alert')).toHaveTextContent(/新建本地工程需要下载并启动新版/);
+    expect(screen.getByRole('heading', { name: '下载 Local Agent 便携版' })).toBeVisible();
   });
 
   it('keeps browser fallback visible and can retry an offline Agent', async () => {
