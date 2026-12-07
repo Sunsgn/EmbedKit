@@ -59,12 +59,18 @@ jobs:
         with:
           node-version: 22
           cache: npm
-          cache-dependency-path: proxy/package-lock.json
+          cache-dependency-path: |
+            proxy/package-lock.json
+            constraint-hub/package-lock.json
       - name: Verify native runner architecture
         run: node -e "if(process.platform !== '${{ matrix.platform }}' || process.arch !== '${{ matrix.arch }}'){console.error('Runner mismatch, expected ${{ matrix.platform }}/${{ matrix.arch }}, received '+process.platform+'/'+process.arch);process.exit(1)}"
       - name: Install production dependencies
         run: npm ci --omit=dev
         working-directory: proxy
+      - name: Install Constraint Hub dependencies for Local Agent tests
+        if: matrix.platform == 'linux'
+        run: npm ci --omit=dev
+        working-directory: constraint-hub
       - name: Test platform-independent Local Agent behavior
         if: matrix.platform == 'linux'
         run: npm test
