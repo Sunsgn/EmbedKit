@@ -14,7 +14,7 @@ export class AgentClientError extends Error {
 function errorMessage(value: unknown) { if (!value || typeof value !== 'object') return ''; const result = value as { error?: string | { message?: string }; message?: string }; return typeof result.error === 'string' ? result.error : result.error?.message ?? result.message ?? ''; }
 
 export async function agentRequest<T>(path: string, init: RequestInit = {}, timeoutMs = 5000): Promise<T> {
-  const controller = new AbortController(), timer = window.setTimeout(() => controller.abort(), timeoutMs), headers = new Headers(init.headers); headers.set('X-EmbedKit-Protocol', String(AGENT_PROTOCOL_VERSION));
+  const controller = new AbortController(), timer = timeoutMs > 0 ? window.setTimeout(() => controller.abort(), timeoutMs) : null, headers = new Headers(init.headers); headers.set('X-EmbedKit-Protocol', String(AGENT_PROTOCOL_VERSION));
   try {
     let response: Response;
     try { response = await fetch(`${LOCAL_PROXY_BASE}${path}`, { ...init, headers, signal: init.signal ?? controller.signal }); }
@@ -24,7 +24,7 @@ export async function agentRequest<T>(path: string, init: RequestInit = {}, time
     let result: unknown; try { result = await response.json(); } catch { throw new AgentClientError('invalid-response', '本地助手返回了无法解析的响应', response.status); }
     if (!response.ok) { const code = result && typeof result === 'object' ? String((result as { code?: unknown }).code ?? '') || undefined : undefined; throw new AgentClientError('http', `${errorMessage(result) || `本地助手请求失败 (${response.status})`}${code ? ` (${code})` : ''}`, response.status, code); }
     return result as T;
-  } finally { window.clearTimeout(timer); }
+  } finally { if (timer !== null) window.clearTimeout(timer); }
 }
 
 export function requestAgentRoute<T>(route: AgentRouteDefinition, init: RequestInit = {}) {

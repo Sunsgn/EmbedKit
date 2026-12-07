@@ -9,7 +9,10 @@ const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_SESSIONS = 8;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const TOOL_PROBE_TIMEOUT_MS = 10_000;
-export const AI_CLI_REQUEST_TIMEOUT_MS = 30 * 60 * 1000;
+export const DEFAULT_AI_CLI_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+export const MIN_AI_CLI_IDLE_TIMEOUT_MS = 60 * 1000;
+export const MAX_AI_CLI_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
+const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS === undefined ? DEFAULT_AI_CLI_IDLE_TIMEOUT_MS : Number(process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS);
 
 export class AiCliRequestError extends Error {
   constructor(message, { code, statusCode, recoverable = true } = {}) {
@@ -52,7 +55,8 @@ export const defaultAiCliAdapters = [
   },
 ];
 
-export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, timeoutMs = AI_CLI_REQUEST_TIMEOUT_MS } = {}) {
+export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, idleTimeoutMs = configuredDefaultIdleTimeoutMs(), scheduleTimeout = setTimeout, cancelTimeout = clearTimeout } = {}) {
+  if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || idleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
   const sessions = new Map(), running = new Map();
   let detectedTools = null;
   const publicSession = session => ({ id: session.id, toolId: session.toolId, toolName: session.toolName, state: running.has(session.id) ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount });
@@ -83,14 +87,18 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, executable: tool.executable, adapter, cwd, vendorSessionId: '', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
     sessions.set(session.id, session); return publicSession(session);
   };
-  const sendMessage = async (id, promptValue) => {
+  const sendMessage = async (id, promptValue, requestedIdleTimeoutMs) => {
     prune(); const session = sessions.get(id); if (!session) throw new Error('AI CLI session is missing or expired'); if (running.has(id)) throw new Error('AI CLI session already has a running request');
     const prompt = typeof promptValue === 'string' ? promptValue.trim() : ''; if (!prompt || prompt.length > MAX_PROMPT_CHARS || /\0/.test(prompt)) throw new Error(`Prompt must contain 1-${MAX_PROMPT_CHARS} characters`);
+    const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
+    if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     return await new Promise((resolve, reject) => {
       const child = processSpawner(session.executable, session.adapter.args(session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); running.set(id, child); let stdout = '', stderr = '', outputBytes = 0, settled = false;
-      const finish = (error, code) => { if (settled) return; settled = true; clearTimeout(timer); running.delete(id); if (error) { reject(error); return; } if (code !== 0) { reject(new Error((stderr || `AI CLI exited with code ${code}`).slice(0, 1000))); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); session.vendorSessionId = result.vendorSessionId || session.vendorSessionId; session.turnCount += 1; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message: { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) } }); } catch (parseError) { reject(new Error(`AI CLI output could not be parsed: ${parseError.message}`)); } };
-      const append = target => chunk => { const byteLength = Buffer.byteLength(chunk); if (outputBytes + byteLength > MAX_OUTPUT_BYTES) { finish(new Error(`AI CLI output exceeded ${MAX_OUTPUT_BYTES} bytes`)); child.kill(); return; } outputBytes += byteLength; if (target === 'stdout') stdout += chunk.toString(); else stderr += chunk.toString(); };
-      const timer = setTimeout(() => { finish(new AiCliRequestError(`AI CLI task exceeded the ${Math.ceil(timeoutMs / 60_000)} minute execution limit; the session remains available for a narrower follow-up request`, { code: 'AI_CLI_TIMEOUT', statusCode: 504 })); child.kill(); }, timeoutMs); child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', code => finish(null, code)); child.stdin.end(prompt, 'utf8');
+      let idleTimer;
+      const finish = (error, code) => { if (settled) return; settled = true; cancelTimeout(idleTimer); running.delete(id); if (error) { reject(error); return; } if (code !== 0) { reject(new Error((stderr || `AI CLI exited with code ${code}`).slice(0, 1000))); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); session.vendorSessionId = result.vendorSessionId || session.vendorSessionId; session.turnCount += 1; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message: { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) } }); } catch (parseError) { reject(new Error(`AI CLI output could not be parsed: ${parseError.message}`)); } };
+      const armIdleTimer = () => { cancelTimeout(idleTimer); idleTimer = scheduleTimeout(() => { finish(new AiCliRequestError(`AI CLI produced no output for ${Math.ceil(effectiveIdleTimeoutMs / 60_000)} minute(s); the session remains available and the idle timeout can be adjusted`, { code: 'AI_CLI_TIMEOUT', statusCode: 504 })); child.kill(); }, effectiveIdleTimeoutMs); };
+      const append = target => chunk => { const byteLength = Buffer.byteLength(chunk); if (outputBytes + byteLength > MAX_OUTPUT_BYTES) { finish(new Error(`AI CLI output exceeded ${MAX_OUTPUT_BYTES} bytes`)); child.kill(); return; } outputBytes += byteLength; if (target === 'stdout') stdout += chunk.toString(); else stderr += chunk.toString(); armIdleTimer(); };
+      child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', code => finish(null, code)); armIdleTimer(); child.stdin.end(prompt, 'utf8');
     });
   };
   return { detectTools, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const child = running.get(id); if (!child) return false; child.kill(); running.delete(id); return true; }, close(id) { const child = running.get(id); if (child) child.kill(); running.delete(id); return sessions.delete(id); } };

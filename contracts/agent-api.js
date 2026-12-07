@@ -74,7 +74,7 @@ export const AGENT_ROUTES = Object.freeze({
   aiCliSessions: route('ai-cli.sessions', 'POST', '/api/ai-cli/sessions', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 20_000 }),
   aiCliSession: route('ai-cli.session', 'GET', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
   aiCliSessionClose: route('ai-cli.session-close', 'DELETE', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
-  aiCliMessage: route('ai-cli.message', 'POST', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 1_810_000 }),
+  aiCliMessage: route('ai-cli.message', 'POST', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 0 }),
   aiCliMessageCancel: route('ai-cli.message-cancel', 'DELETE', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI),
   elfAnalyze: route('elf.analyze', 'GET', '/api/elf/analyze/:selectionId', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfLookup: route('elf.lookup', 'GET', '/api/elf/analyses/:analysisId/lookup', AGENT_CAPABILITIES.ELF_ANALYSIS),

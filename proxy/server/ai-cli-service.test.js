@@ -5,7 +5,11 @@ import { PassThrough } from 'stream';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createAiCliService } from './ai-cli-service.js';
+import { createAiCliService, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS } from './ai-cli-service.js';
+
+test('defaults AI CLI inactivity monitoring to thirty minutes', () => {
+  assert.equal(DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, 30 * 60 * 1000);
+});
 
 test('runs a registered AI CLI with stdin, shell disabled and the authorized directory', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-'));
@@ -17,7 +21,7 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
     return child;
   };
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: ['--version'], resolve: async () => 'test-cli', args: session => ['chat', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : []), '-'], parse: output => { const value = JSON.parse(output); return { vendorSessionId: value.session, content: value.answer }; } };
-  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', timeoutMs: 1000 });
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   try {
     const tools = await service.detectTools(); assert.deepEqual(tools.tools, [{ id: 'test-cli', name: 'Test CLI', available: true, version: 'Test CLI 1.2.3' }]);
     const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
@@ -44,6 +48,7 @@ test('rejects oversized prompts before starting a process', async () => {
   const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test' });
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
   await assert.rejects(() => service.sendMessage(session.id, 'x'.repeat(16_001)), /1-16000/);
+  await assert.rejects(() => service.sendMessage(session.id, 'valid', 59_999), /60000-3600000/);
 });
 
 test('switches tools by reusing an authorized session directory', async () => {
@@ -68,7 +73,7 @@ test('stops a CLI response that exceeds the byte limit in one chunk', async () =
     queueMicrotask(() => { if (call++ === 0) child.emit('close', 0); else child.stdout.write(Buffer.alloc(1024 * 1024 + 1)); });
     return child;
   };
-  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', timeoutMs: 1000 });
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
   await assert.rejects(() => service.sendMessage(session.id, 'inspect'), /exceeded 1048576 bytes/);
   assert.equal(killed, true);
@@ -87,10 +92,32 @@ test('classifies execution timeout and keeps the session reusable', async () => 
     });
     return child;
   };
-  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', timeoutMs: 5 });
+  let activeTimer;
+  const scheduleTimeout = (callback, delay) => { activeTimer = { callback, delay, cancelled: false }; return activeTimer; };
+  const cancelTimeout = timer => { if (timer) timer.cancelled = true; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000, scheduleTimeout, cancelTimeout });
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
-  await assert.rejects(() => service.sendMessage(session.id, 'long task'), error => error.code === 'AI_CLI_TIMEOUT' && error.statusCode === 504 && error.recoverable === true);
+  const pending = service.sendMessage(session.id, 'long task'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(activeTimer.delay, 60_000); activeTimer.callback();
+  await assert.rejects(() => pending, error => error.code === 'AI_CLI_TIMEOUT' && error.statusCode === 504 && error.recoverable === true);
   assert.equal(killed, true); assert.equal(service.publicSession(service.getSession(session.id)).state, 'ready');
   const recovered = await service.sendMessage(session.id, 'narrow follow-up');
   assert.equal(recovered.message.content, 'recovered'); assert.equal(recovered.session.turnCount, 1);
+});
+
+test('restarts the adjustable idle deadline whenever stdout or stderr is active', async () => {
+  const timers = [];
+  const scheduleTimeout = (callback, delay) => { const timer = { callback, delay, cancelled: false }; timers.push(timer); return timer; };
+  const cancelTimeout = timer => { if (timer) timer.cancelled = true; };
+  let call = 0, messageChild;
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: output => ({ content: output }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1); if (call++ === 0) queueMicrotask(() => child.emit('close', 0)); else messageChild = child; return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000, scheduleTimeout, cancelTimeout });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+  const pending = service.sendMessage(session.id, 'active task', 120_000); await new Promise(resolve => setImmediate(resolve));
+  const initial = timers.at(-1); assert.equal(initial.delay, 120_000);
+  messageChild.stderr.write('progress'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(initial.cancelled, true); assert.equal(timers.at(-1).delay, 120_000);
+  messageChild.stdout.write('done'); messageChild.emit('close', 0);
+  assert.equal((await pending).message.content, 'done');
 });
