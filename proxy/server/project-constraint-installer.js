@@ -1,56 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { TextDecoder } from 'node:util'
-
-const MANIFEST = '.ai-engineering/installation/PACKAGE_MANIFEST.md'
-const ENTRY_FILES = new Set(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'AI-INSTRUCTIONS.md', '.github/copilot-instructions.md'])
-const BEGIN = '<!-- EMBEDKIT-AI-CONSTRAINTS:BEGIN schema=1 -->'
-const END = '<!-- EMBEDKIT-AI-CONSTRAINTS:END -->'
-const ROUTE = `${BEGIN}\n## EmbedKit AI 嵌入式工程约束\n\n开始或继续开发前，读取 \`.ai-engineering/rules/00_规范效力与加载规则.md\`，再按 \`.ai-engineering/RULES_INDEX.md\` 加载当前任务所需规则。保留并同时遵守本文件原有项目规则；约束加载不代表测试、硬件验证或发布已经通过。\n${END}`
-const sha256 = value => createHash('sha256').update(value).digest('hex')
+import { PROJECT_CONSTRAINT_ENTRY_FILES, mergeConstraintEntry } from './project-constraint-entry.js'
+import { collectConstraintPackage, sha256 } from './project-constraint-package.js'
 
 async function pathInfo(path) { try { return await lstat(path) } catch (error) { if (error?.code === 'ENOENT') return null; throw error } }
-
-async function collectSource(root, limits) {
-  const files = new Map(), pending = ['']; let bytes = 0
-  while (pending.length) {
-    const current = pending.pop(), absolute = join(root, current)
-    for (const item of await readdir(absolute, { withFileTypes: true })) {
-      const path = current ? `${current}/${item.name}` : item.name
-      if (item.isSymbolicLink()) throw new Error(`Constraint package contains a symbolic link: ${path}`)
-      if (item.isDirectory()) { pending.push(path); continue }
-      if (!item.isFile()) throw new Error(`Constraint package contains an unsupported entry: ${path}`)
-      const content = await readFile(join(root, ...path.split('/')))
-      if (content.length > limits.maxFileBytes) throw new Error(`Constraint package file exceeds the limit: ${path}`)
-      bytes += content.length
-      if (files.size + 1 > limits.maxFiles || bytes > limits.maxTotalBytes) throw new Error('Constraint package exceeds the file or byte limit')
-      files.set(path, content)
-    }
-  }
-  const manifest = files.get(MANIFEST)
-  if (!manifest) throw new Error('Constraint package integrity manifest is missing')
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(manifest), declared = new Map()
-  for (const match of text.matchAll(/^\| `([^`]+)` \| `([a-f0-9]{64})` \|$/gmu)) declared.set(match[1], match[2])
-  const actualPaths = [...files.keys()].filter(path => path !== MANIFEST).sort()
-  if (declared.size !== actualPaths.length || actualPaths.some(path => !declared.has(path))) throw new Error('Constraint package manifest does not match the file set')
-  for (const path of actualPaths) if (sha256(files.get(path)) !== declared.get(path)) throw new Error(`Constraint package hash mismatch: ${path}`)
-  return { files, packageDigest: sha256(actualPaths.map(path => `${path}\0${declared.get(path)}`).join('\n')) }
-}
-
-function mergeEntry(existing, source) {
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(existing)
-  const beginCount = text.split(BEGIN).length - 1, endCount = text.split(END).length - 1
-  if (beginCount || endCount) {
-    if (beginCount !== 1 || endCount !== 1 || text.indexOf(BEGIN) > text.indexOf(END)) throw new Error('Existing AI entry contains an incomplete or duplicate EmbedKit managed block')
-    const managed = text.slice(text.indexOf(BEGIN), text.indexOf(END) + END.length).replaceAll('\r\n', '\n')
-    if (managed !== ROUTE) throw new Error('Existing EmbedKit managed block differs from the supported version')
-    return existing
-  }
-  if (sha256(existing) === sha256(source)) return existing
-  const newline = text.includes('\r\n') ? '\r\n' : '\n', prefix = text && !text.endsWith('\n') ? `${newline}${newline}` : text ? newline : ''
-  return Buffer.from(`${text}${prefix}${ROUTE.replaceAll('\n', newline)}${newline}`, 'utf8')
-}
 
 async function ensureParentDirectories(root, target, createdDirectories) {
   const targetParent = dirname(target), rel = relative(root, targetParent)
@@ -86,10 +40,10 @@ export function createProjectConstraintInstaller({ sourceRoot, getSelection, now
       prune(); if (operations.size >= maxOperations) throw new Error('Too many constraint installations are awaiting rollback expiry')
       const selection = getSelection(selectionId, 'directory'), root = resolve(selection.path), rootInfo = await lstat(root)
       if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Selected project root is not a direct directory')
-      const { files, packageDigest } = await collectSource(resolve(sourceRoot), limits), plans = []
+      const { files, packageDigest } = await collectConstraintPackage(resolve(sourceRoot), limits), plans = []
       for (const [relativePath, source] of files) {
         if (relativePath === 'README.md') continue
-        if (!relativePath.startsWith('.ai-engineering/') && !ENTRY_FILES.has(relativePath)) continue
+        if (!relativePath.startsWith('.ai-engineering/') && !PROJECT_CONSTRAINT_ENTRY_FILES.has(relativePath)) continue
         const target = join(root, ...relativePath.split('/')), targetRelative = relative(root, target)
         if (targetRelative.startsWith('..') || resolve(root, targetRelative) !== target) throw new Error(`Unsafe constraint target: ${relativePath}`)
         const info = await pathInfo(target)
@@ -100,7 +54,7 @@ export function createProjectConstraintInstaller({ sourceRoot, getSelection, now
           if (sha256(original) !== sha256(source)) throw new Error(`Constraint package conflict: ${relativePath}`)
           continue
         }
-        const content = mergeEntry(original, source)
+        const content = mergeConstraintEntry(original, source)
         if (sha256(content) !== sha256(original)) plans.push({ relativePath, target, original, content })
       }
       const createdDirectories = [], applied = []

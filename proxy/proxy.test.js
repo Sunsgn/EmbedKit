@@ -4,7 +4,7 @@ import net from 'node:net';
 import dgram from 'node:dgram';
 import { EventEmitter, once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { copyFile, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { authorizeBuildArtifact, classifySerialDriverDevice, configureFilePickerAdapter, configureInstallManifestRegistry, configurePartDocumentBinaryFetcher, configurePartDocumentFetcher, configureSerialAdapter, configureSerialDriverAdapter, configureSoftwareInstallerAdapter, createBuildCommand, decodeNetworkPayload, extractOfficialDocuments, extractSoftwareVersion, extractUsbHardwareIdentity, hashBuildArtifact, isAllowedOrigin, parseBuildDiagnostic, parsePnpUtilProblemDevices, receiveSerialData, startServer, validateArchiveEntries, validateHostAndPort, validateInstallManifest, validateOfficialPartDocumentUrl, validateProxyTarget, validateSerialOptions } from './proxy.js';
@@ -256,7 +256,7 @@ test('reports local agent version and capabilities', async () => {
   const response = await fetch(`${agentBaseUrl}/api/agent/status`);
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.version, '1.2.0');
+  assert.equal(result.version, '1.2.2');
   assert.equal(result.protocolVersion, 1);
   assert.ok(result.capabilities.includes('session-restore'));
   assert.ok(result.capabilities.includes('network-session-restore'));
@@ -467,6 +467,35 @@ test('creates and safely rolls back a local project root through the Agent API',
     assert.deepEqual(await rollback.json(), { rolledBack: true });
     await assert.rejects(stat(created.path), { code: 'ENOENT' });
   } finally { configureFilePickerAdapter(null); await rm(parent, { recursive: true, force: true }); }
+});
+
+test('audits an authorized project without changing files or exposing its local path', async () => {
+  const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-audit-api-'));
+  const instructions = '# Existing project instructions\n';
+  await writeFile(join(project, 'AGENTS.md'), instructions);
+  configureFilePickerAdapter({ select: async () => ({ path: project }) });
+  try {
+    const selected = await (await fetch(`${agentBaseUrl}/api/files/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'directory' }) })).json();
+    const response = await fetch(`${agentBaseUrl}/api/projects/constraints/audits`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId: selected.selectionId }) });
+    assert.equal(response.status, 201);
+    const audit = await response.json();
+    assert.equal(audit.schema, 'embedkit.constraint-project-audit');
+    assert.equal(audit.schemaVersion, 1);
+    assert.equal(audit.tool.name, 'embedkit-local-agent');
+    assert.equal(JSON.stringify(audit).includes(project), false);
+    assert.deepEqual(await readdir(project), ['AGENTS.md']);
+    assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), instructions);
+
+    const fetched = await fetch(`${agentBaseUrl}/api/projects/constraints/audits/${audit.auditId}`);
+    assert.equal(fetched.status, 200);
+    assert.deepEqual(await fetched.json(), audit);
+
+    const unauthorizedResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/audits`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId: 'not-authorized', path: project }) });
+    assert.equal(unauthorizedResponse.status, 403);
+    const unauthorized = await unauthorizedResponse.json();
+    assert.equal(unauthorized.code, 'SELECTION_NOT_AUTHORIZED');
+    assert.equal(unauthorized.message.includes(project), false);
+  } finally { configureFilePickerAdapter(null); await rm(project, { recursive: true, force: true }); }
 });
 
 test('reads selected files only through bounded revocable selection tokens', async () => {

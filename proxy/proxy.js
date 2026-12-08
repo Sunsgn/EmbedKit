@@ -1,7 +1,7 @@
 import http from 'http';
 import { SerialPort } from 'serialport';
 import { spawn } from 'child_process';
-import { existsSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { URL, pathToFileURL } from 'url';
 import { AGENT_PROTOCOL_VERSION, listAgentCapabilities, validateAgentContract } from '../contracts/agent-api.js';
@@ -12,6 +12,7 @@ import { createForwardProxy } from './server/forward-proxy.js';
 import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './server/build-service.js';
 import { scanProjectDirectory } from './server/project-scanner.js';
 import { createProjectDirectoryService } from './server/project-directory-service.js';
+import { createProjectConstraintAuditor } from './server/project-constraint-auditor.js';
 import { createProjectConstraintInstaller } from './server/project-constraint-installer.js';
 import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
@@ -42,7 +43,7 @@ import { registerAiCliRoutes } from './routes/ai-cli.js';
 
 const PORT = process.env.EMBEDKIT_PROXY_PORT || 9999;
 const HOST = process.env.EMBEDKIT_PROXY_HOST || '127.0.0.1';
-const AGENT_VERSION = '1.2.0';
+const AGENT_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 const MAX_REQUEST_BYTES = Number(process.env.EMBEDKIT_MAX_REQUEST_BYTES || 2 * 1024 * 1024);
 const MAX_NETWORK_SESSIONS = 16;
 const MAX_NETWORK_EVENTS = 2000;
@@ -208,6 +209,7 @@ const fileSelectionService = createFileSelectionService({
 });
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE });
 const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
+const projectConstraintAuditor = createProjectConstraintAuditor({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, toolVersion: AGENT_VERSION });
 const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
 const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
@@ -307,6 +309,8 @@ registerFileAnalysisRoutes(agentRouter, {
   revokeProjectBinding: projectBindingService.revoke,
   createProjectDirectory: async req => projectDirectoryService.create(await readJSONBody(req)),
   rollbackProjectDirectory: projectDirectoryService.rollback,
+  auditProjectConstraints: projectConstraintAuditor.audit,
+  getProjectConstraintAudit: projectConstraintAuditor.get,
   installProjectConstraints: async req => projectConstraintInstaller.install(await readJSONBody(req)),
   rollbackProjectConstraints: projectConstraintInstaller.rollback,
   revokeSelection: fileSelectionService.revoke,

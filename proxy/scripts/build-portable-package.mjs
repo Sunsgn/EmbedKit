@@ -34,6 +34,7 @@ cpSync(join(projectRoot, 'constraint-hub', 'schemas'), join(output, 'constraint-
 copyRegularTree(join(projectRoot, 'project_files', 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD'), join(output, 'constraints', 'project-template'));
 copyFileSync(join(projectRoot, 'constraint-hub', 'routing', 'routing-profile.json'), join(output, 'constraint-hub', 'routing', 'routing-profile.json'));
 for (const file of ['package.json', 'README.md']) copyFileSync(join(root, file), join(output, file));
+copyFileSync(join(root, 'package.json'), join(output, 'proxy', 'package.json'));
 mkdirSync(join(output, 'proxy', 'scripts'), { recursive: true });
 copyFileSync(join(root, 'scripts', 'agent-cli.mjs'), join(output, 'proxy', 'scripts', 'agent-cli.mjs'));
 writeFileSync(join(output, 'proxy.js'), "import { startServer } from './proxy/proxy.js';\nstartServer();\n");
