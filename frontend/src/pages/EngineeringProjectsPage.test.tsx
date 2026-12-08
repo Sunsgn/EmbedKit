@@ -76,7 +76,7 @@ describe('EngineeringProjectsPage', () => {
     await screen.findAllByText('控制器工程');
 
     expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
-    expect(screen.getByText(/Codex 只读/)).toBeVisible();
+    expect(screen.getByText(/写入权限仅限当前绑定目录/)).toBeVisible();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue('codex'));
     expect(listAiCliTools).toHaveBeenCalledTimes(1);
   });

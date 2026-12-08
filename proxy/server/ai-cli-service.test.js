@@ -5,10 +5,19 @@ import { PassThrough } from 'stream';
 import { mkdtemp, rm } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createAiCliService, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS } from './ai-cli-service.js';
+import { createAiCliService, defaultAiCliAdapters, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS } from './ai-cli-service.js';
 
 test('defaults AI CLI inactivity monitoring to thirty minutes', () => {
   assert.equal(DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, 30 * 60 * 1000);
+});
+
+test('maps explicit workspace write access to each supported CLI without disabling sandbox boundaries', () => {
+  const session = { cwd: process.cwd(), vendorSessionId: '', accessMode: 'workspace-write' };
+  const codexArgs = defaultAiCliAdapters.find(item => item.id === 'codex').args(session);
+  const claudeArgs = defaultAiCliAdapters.find(item => item.id === 'claude').args(session);
+  assert.deepEqual(codexArgs.slice(codexArgs.indexOf('--sandbox'), codexArgs.indexOf('--sandbox') + 2), ['--sandbox', 'workspace-write']);
+  assert.deepEqual(claudeArgs.slice(claudeArgs.indexOf('--permission-mode'), claudeArgs.indexOf('--permission-mode') + 2), ['--permission-mode', 'acceptEdits']);
+  assert.equal(codexArgs.includes('danger-full-access'), false); assert.equal(claudeArgs.includes('--dangerously-skip-permissions'), false);
 });
 
 test('runs a registered AI CLI with stdin, shell disabled and the authorized directory', async () => {
@@ -49,6 +58,7 @@ test('rejects oversized prompts before starting a process', async () => {
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
   await assert.rejects(() => service.sendMessage(session.id, 'x'.repeat(16_001)), /1-16000/);
   await assert.rejects(() => service.sendMessage(session.id, 'valid', 59_999), /60000-3600000/);
+  await assert.rejects(() => service.sendMessage(session.id, 'valid', 60_000, 'full-access'), /read-only or workspace-write/);
 });
 
 test('switches tools by reusing an authorized session directory', async () => {
