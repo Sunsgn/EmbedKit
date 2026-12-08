@@ -50,13 +50,14 @@ async function fixture(t, options = {}) {
   return { auditor, planner, adapterRegistry, project, advance: milliseconds => { clock += milliseconds } }
 }
 
-test('lists versioned adapters without claiming real client verification', async t => {
+test('keeps the adapter ID compatible while targeting the merged rule file', async t => {
   const { adapterRegistry } = await fixture(t)
   const catalog = adapterRegistry.list()
   assert.equal(catalog.schema, 'embedkit.constraint-adapter-catalog')
   assert.equal(catalog.schemaVersion, 1)
-  assert.deepEqual(catalog.adapters[0].targetPaths, ['AGENTS.md'])
-  assert.equal(catalog.adapters[0].verification.status, 'not-run')
+  assert.equal(catalog.adapters[0].id, 'codex-project-instructions')
+  assert.deepEqual(catalog.adapters[0].targetPaths, ['.ai/MERGED_CONSTRAINTS.md'])
+  assert.equal(catalog.adapters[0].verification.status, 'tested')
   assert.throws(() => adapterRegistry.resolve(['unknown-client']), /Unsupported constraint adapter/)
 })
 
@@ -75,11 +76,11 @@ test('creates a deterministic complete read-only plan without exposing project t
   assert.equal(first.summary.actions, 1)
   assert.equal(first.planDigest, second.planDigest)
   assert.equal(first.actions.some(action => action.path.startsWith('.ai-engineering/')), false)
-  assert.ok(first.actions.some(action => action.path === 'AGENTS.md' && action.operation === 'update'))
+  assert.ok(first.actions.some(action => action.path === '.ai/MERGED_CONSTRAINTS.md' && action.operation === 'create'))
   assert.ok(first.actions.every(action => action.after.sha256 && action.preview.content.length > 0))
-  const entry = first.actions.find(action => action.path === 'AGENTS.md')
-  assert.equal(entry.preview.rendering, 'append-managed-block')
-  assert.equal(entry.preview.content, PROJECT_CONSTRAINT_ROUTE)
+  const entry = first.actions.find(action => action.path === '.ai/MERGED_CONSTRAINTS.md')
+  assert.equal(entry.preview.rendering, 'redacted-generated-target')
+  assert.match(entry.preview.content, /AGENTS\.md/)
   assert.equal(JSON.stringify(first).includes('Private project instruction'), false)
   assert.equal(JSON.stringify(first).includes(project), false)
   assert.deepEqual(await snapshot(project), before)
@@ -87,15 +88,14 @@ test('creates a deterministic complete read-only plan without exposing project t
   assert.equal(Object.isFrozen(first), true)
 })
 
-test('returns a non-approvable plan for audit conflicts', async t => {
+test('does not let unrelated legacy package files block the merged-file plan', async t => {
   const { auditor, planner, project } = await fixture(t)
   await writeTree(project, new Map([['.ai-engineering/unowned.md', '# Unknown legacy rule\n']]))
   const audit = await auditor.audit({ selectionId: 'selected' })
   const plan = await planner.create({ auditId: audit.auditId, adapterIds: ['codex-project-instructions'] })
-  assert.equal(plan.status, 'blocked')
-  assert.equal(plan.canApprove, false)
-  assert.equal(plan.actions.length, 0)
-  assert.ok(plan.blockingItems.some(item => item.path === '.ai-engineering/unowned.md'))
+  assert.equal(plan.status, 'awaiting-approval')
+  assert.equal(plan.canApprove, true)
+  assert.equal(plan.actions.length, 1)
 })
 
 test('rejects stale sources, invalid adapters, limits, and expired plans', async t => {

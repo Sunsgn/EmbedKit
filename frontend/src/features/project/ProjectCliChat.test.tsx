@@ -11,7 +11,7 @@ vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: () => <span>
 const project = { schemaVersion: 5 as const, id: 'project-1', name: '控制器工程', productModel: '', chipModel: '', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'local-directory' as const, displayName: 'controller' }, createdAt: '', updatedAt: '' };
 const binding = { projectId: 'project-1', path: 'D:\\projects\\controller', verifiedAt: '2026-12-03T00:00:00.000Z' };
 const persistentBinding = { ...binding, bindingId: 'binding-1' };
-const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0 };
+const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0, constraintsPath: '.ai/MERGED_CONSTRAINTS.md' };
 
 describe('ProjectCliChat', () => {
   beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
@@ -20,6 +20,7 @@ describe('ProjectCliChat', () => {
     saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: '\\\\?\\D:\\projects\\controller\\', expiresAt: new Date(Date.now() + 60_000).toISOString() });
     render(<ProjectCliChat project={project} binding={binding} />);
     await screen.findByText(/已自动连接当前工程/);
+    expect(screen.getByText(/规则 \.ai\/MERGED_CONSTRAINTS\.md/)).toBeVisible();
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('只读分析完成')).toBeVisible();

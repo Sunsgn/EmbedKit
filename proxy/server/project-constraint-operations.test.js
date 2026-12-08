@@ -47,7 +47,8 @@ test('binds approval to the immutable digest and persists an idempotent encrypte
   const request = { planId: plan.planId, approvalId: approval.approvalId, idempotencyKey: 'operation-key-0001' }
   const operation = await service.start(request)
   assert.equal(operation.state, 'completed'); assert.equal(operation.result, 'PASS')
-  assert.match(await readFile(join(value.project, 'AGENTS.md'), 'utf8'), /Private instruction[\s\S]*EMBEDKIT-AI-CONSTRAINTS:BEGIN/)
+  assert.equal(await readFile(join(value.project, 'AGENTS.md'), 'utf8'), '# Private instruction\n')
+  assert.match(await readFile(join(value.project, '.ai', 'MERGED_CONSTRAINTS.md'), 'utf8'), /Private instruction/)
   assert.deepEqual(await service.start(request), operation)
   const recordText = await readFile(join(value.stateRoot, 'records', `${operation.operationId}.json`), 'utf8')
   assert.equal(recordText.includes('Private instruction'), false)
@@ -56,13 +57,12 @@ test('binds approval to the immutable digest and persists an idempotent encrypte
   assert.equal((await readFile(join(value.stateRoot, 'backups', operation.operationId, backupNames[0]), 'utf8')).includes('Private instruction'), false)
 })
 
-test('rolls back with a three-way managed-block removal while preserving later project edits', async t => {
+test('rolls back the generated file without changing project-owned source rules', async t => {
   const value = await fixture(t), service = value.makeService(); await service.ready()
   await writeFile(join(value.project, 'AGENTS.md'), '# Original project rule\n')
   const { plan, approval } = await approved(value, service)
   const operation = await service.start({ planId: plan.planId, approvalId: approval.approvalId, idempotencyKey: 'operation-key-0002' })
-  const installed = await readFile(join(value.project, 'AGENTS.md'), 'utf8')
-  await writeFile(join(value.project, 'AGENTS.md'), installed.replace('# Original project rule', '# User edit after integration'))
+  await writeFile(join(value.project, 'AGENTS.md'), '# User edit after integration\n')
   const rolledBack = await service.rollback(operation.operationId)
   assert.equal(rolledBack.state, 'rolled-back')
   assert.equal(await readFile(join(value.project, 'AGENTS.md'), 'utf8'), '# User edit after integration\n')
@@ -91,7 +91,7 @@ test('recovers an interrupted persistent transaction on the next service start',
   assert.deepEqual((await restarted.listRecovery()).records, new Array())
 })
 
-test('blocks before writing when encrypted backup material exceeds the configured limit', async t => {
+test('blocks before writing when protected operation material exceeds the configured limit', async t => {
   const value = await fixture(t, { maxBackupBytes: 1 }), service = value.makeService(); await service.ready()
   await writeFile(join(value.project, 'AGENTS.md'), '# Existing\n')
   const { plan, approval } = await approved(value, service)

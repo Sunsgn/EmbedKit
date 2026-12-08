@@ -3,6 +3,7 @@ import { lstat, readFile, readdir, realpath } from 'node:fs/promises'
 import { join, relative, resolve, sep } from 'node:path'
 import { TextDecoder } from 'node:util'
 import { PROJECT_CONSTRAINT_ENTRY_FILES, inspectConstraintEntry } from './project-constraint-entry.js'
+import { MERGED_CONSTRAINT_PATH } from './project-constraint-merged.js'
 import { collectConstraintPackage, sha256 } from './project-constraint-package.js'
 
 const CLIENT_CONFIGS = new Map([
@@ -100,6 +101,13 @@ export function createProjectConstraintAuditor({ sourceRoot, getSelection, now =
       const issues = actualNames.some(name => name !== first) ? ['case-collision'] : []
       await addTarget(relativePath, relativePath.startsWith('.ai-engineering/') ? 'package-managed' : 'project-owned', relativePath.startsWith('.ai-engineering/') ? 'constraint-package' : 'ai-entry', source, issues)
     }
+    for (const relativePath of PROJECT_CONSTRAINT_ENTRY_FILES) {
+      if (targets.has(relativePath)) continue
+      const first = relativePath.split('/')[0], actualNames = rootNames.get(first.toLocaleLowerCase('en-US')) || []
+      const issues = actualNames.some(name => name !== first) ? ['case-collision'] : []
+      await addTarget(relativePath, 'project-owned', 'ai-entry', null, issues)
+    }
+    await addTarget(MERGED_CONSTRAINT_PATH, 'package-managed', 'merged-ai-constraints')
     for (const [relativePath, role] of CLIENT_CONFIGS) await addTarget(relativePath, role, 'client-config')
 
     const packageRoot = join(root, '.ai-engineering')

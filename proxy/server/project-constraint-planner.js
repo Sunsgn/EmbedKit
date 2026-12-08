@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { lstat, readFile, realpath } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
 import { PROJECT_CONSTRAINT_ROUTE, mergeConstraintEntry } from './project-constraint-entry.js'
+import { buildMergedConstraintDocument, collectMergedConstraintSources, MERGED_CONSTRAINT_PATH, MERGED_CONSTRAINT_SOURCE_PATHS } from './project-constraint-merged.js'
 import { collectConstraintPackage, sha256 } from './project-constraint-package.js'
 
 const BLOCKING_STATUSES = new Set(['legacy-unknown', 'managed-modified', 'conflict', 'unsupported'])
@@ -62,7 +63,8 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
     const selectedPaths = new Map()
     for (const adapter of adapters) for (const path of adapter.targetPaths) selectedPaths.set(path, adapter.id)
     const auditItems = new Map(context.result.items.map(item => [item.path, item]))
-    const blockingItems = context.result.items.filter(item => BLOCKING_STATUSES.has(item.governanceStatus))
+    const relevantPaths = new Set([...selectedPaths.keys(), ...MERGED_CONSTRAINT_SOURCE_PATHS])
+    const blockingItems = context.result.items.filter(item => relevantPaths.has(item.path) && BLOCKING_STATUSES.has(item.governanceStatus))
     const timestamp = now(), expiresAtMs = Math.min(timestamp + planTtlMs, Date.parse(context.result.expiresAt)), planId = randomUUID()
     if (blockingItems.length) {
       const issueCodes = [...new Set(blockingItems.flatMap(item => item.issueCodes))].sort()
@@ -80,28 +82,40 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
     }
 
     const actions = [], unchanged = [], desiredFiles = new Map()
-    let previewBytes = 0
+    let previewBytes = 0, mergedSources
     for (const [relativePath, adapterId] of [...selectedPaths].sort(([left], [right]) => left.localeCompare(right))) {
       const auditItem = auditItems.get(relativePath)
       if (!auditItem) throw new ProjectConstraintPlanError('AUDIT_TARGET_MISSING', `Audit did not cover plan target: ${relativePath}`, 409)
       const current = await readDirectFile(root, relativePath)
       if ((auditItem.kind === 'missing') !== (current === null) || (current && auditItem.sha256 !== sha256(current))) throw new ProjectConstraintPlanError('PROJECT_CHANGED_AFTER_AUDIT', `Project target changed after audit: ${relativePath}`, 409)
       const source = files.get(relativePath)
-      if (!source) throw new ProjectConstraintPlanError('ADAPTER_SOURCE_MISSING', `Constraint package does not provide adapter target: ${relativePath}`, 500)
-      const desired = relativePath === 'AGENTS.md'
+      if (!source && relativePath !== MERGED_CONSTRAINT_PATH) throw new ProjectConstraintPlanError('ADAPTER_SOURCE_MISSING', `Constraint package does not provide adapter target: ${relativePath}`, 500)
+      if (relativePath === MERGED_CONSTRAINT_PATH && !mergedSources) {
+        mergedSources = await collectMergedConstraintSources(root)
+        const present = new Map(mergedSources.map(item => [item.path, item]))
+        for (const path of MERGED_CONSTRAINT_SOURCE_PATHS) {
+          const item = auditItems.get(path), collected = present.get(path)
+          if (!item || (collected ? item.sha256 !== collected.sha256 : item.kind !== 'missing')) throw new ProjectConstraintPlanError('PROJECT_CHANGED_AFTER_AUDIT', `Project constraint source changed after audit: ${path}`, 409)
+        }
+      }
+      const desired = relativePath === MERGED_CONSTRAINT_PATH
+        ? Buffer.from(buildMergedConstraintDocument(mergedSources), 'utf8')
+        : relativePath === 'AGENTS.md'
         ? current === null ? Buffer.from(`${PROJECT_CONSTRAINT_ROUTE}\n`, 'utf8') : mergeConstraintEntry(current)
         : current === null ? source : relativePath.startsWith('.ai-engineering/') ? source : mergeConstraintEntry(current, source)
       if (current && sha256(current) === sha256(desired)) { unchanged.push(relativePath); continue }
-      const previewContent = relativePath.startsWith('.ai-engineering/') ? desired.toString('utf8') : PROJECT_CONSTRAINT_ROUTE
+      const previewContent = relativePath === MERGED_CONSTRAINT_PATH
+        ? `# AI 合并约束预览\n\n将从以下项目规则入口生成 ${MERGED_CONSTRAINT_PATH}：\n${mergedSources.map(item => `- ${item.path} · ${item.sha256}`).join('\n') || '- 未发现现有 AI 规则入口'}\n\n项目规则正文不会通过计划 API 返回。`
+        : relativePath.startsWith('.ai-engineering/') ? desired.toString('utf8') : PROJECT_CONSTRAINT_ROUTE
       previewBytes += Buffer.byteLength(previewContent)
       if (actions.length + 1 > maxActions) throw new ProjectConstraintPlanError('PLAN_ACTION_LIMIT', `Constraint plan exceeds ${maxActions} actions`, 413)
       if (previewBytes > maxPreviewBytes) throw new ProjectConstraintPlanError('PLAN_PREVIEW_LIMIT', `Constraint plan preview exceeds ${maxPreviewBytes} bytes`, 413)
       actions.push({
         actionId: `file-${String(actions.length + 1).padStart(3, '0')}`, operation: current === null ? 'create' : 'update', path: relativePath,
-        owner: relativePath.startsWith('.ai-engineering/') ? 'package-managed' : 'project-owned', adapterId,
+        owner: relativePath === MERGED_CONSTRAINT_PATH || relativePath.startsWith('.ai-engineering/') ? 'package-managed' : 'project-owned', adapterId,
         before: current === null ? { exists: false } : { exists: true, sha256: sha256(current), byteLength: current.length },
         after: { sha256: sha256(desired), byteLength: desired.length },
-        preview: { encoding: 'utf-8', rendering: relativePath.startsWith('.ai-engineering/') ? 'complete-target' : 'append-managed-block', content: previewContent },
+        preview: { encoding: 'utf-8', rendering: relativePath === MERGED_CONSTRAINT_PATH ? 'redacted-generated-target' : relativePath.startsWith('.ai-engineering/') ? 'complete-target' : 'append-managed-block', content: previewContent },
       })
       desiredFiles.set(relativePath, Buffer.from(desired))
     }

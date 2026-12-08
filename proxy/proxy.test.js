@@ -471,7 +471,7 @@ test('creates and safely rolls back a local project root through the Agent API',
   } finally { configureFilePickerAdapter(null); await rm(parent, { recursive: true, force: true }); }
 });
 
-test('imports one merged AGENTS.md entry without copying the constraint package', async () => {
+test('imports one merged .ai rule file without changing project-owned sources', async () => {
   const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-entry-api-'));
   const original = '# Existing project rules\r\n\r\nKeep this text.\r\n';
   await writeFile(join(project, 'AGENTS.md'), original);
@@ -482,9 +482,10 @@ test('imports one merged AGENTS.md entry without copying the constraint package'
     assert.equal(response.status, 201);
     const installation = await response.json();
     assert.equal(installation.mode, 'entry-only');
-    assert.deepEqual(await readdir(project), ['AGENTS.md']);
-    const merged = await readFile(join(project, 'AGENTS.md'), 'utf8');
-    assert.match(merged, /^# Existing project rules\r\n\r\nKeep this text\.\r\n/);
+    assert.deepEqual((await readdir(project)).sort(), ['.ai', 'AGENTS.md']);
+    assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), original);
+    const merged = await readFile(join(project, '.ai', 'MERGED_CONSTRAINTS.md'), 'utf8');
+    assert.match(merged, /# Existing project rules[\s\S]*Keep this text\./);
     assert.match(merged, /项目专属约束（PROJECT-OWNED）/);
     assert.match(merged, /EmbedKit 通用约束（EMBEDKIT-GENERAL）/);
     assert.match(merged, /合并与冲突规则（MERGE）/);
@@ -493,6 +494,7 @@ test('imports one merged AGENTS.md entry without copying the constraint package'
     const rollback = await fetch(`${agentBaseUrl}/api/projects/constraints/installations/${installation.operationId}`, { method: 'DELETE' });
     assert.equal(rollback.status, 200);
     assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), original);
+    assert.deepEqual(await readdir(project), ['AGENTS.md']);
   } finally { configureFilePickerAdapter(null); await rm(project, { recursive: true, force: true }); }
 });
 
@@ -558,13 +560,15 @@ test('creates and retrieves a bounded read-only constraint integration plan', as
     const operation = await operationResponse.json();
     assert.equal(operation.state, 'completed');
     assert.equal(JSON.stringify(operation).includes(project), false);
-    assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /Existing private project instructions[\s\S]*EMBEDKIT-AI-CONSTRAINTS:BEGIN/);
+    assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), instructions);
+    assert.match(await readFile(join(project, '.ai', 'MERGED_CONSTRAINTS.md'), 'utf8'), /Existing private project instructions/);
     const operationFetched = await fetch(`${agentBaseUrl}/api/projects/constraints/operations/${operation.operationId}`);
     assert.deepEqual(await operationFetched.json(), operation);
     const rollbackResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/operations/${operation.operationId}/rollback`, { method: 'POST' });
     assert.equal(rollbackResponse.status, 200);
     assert.equal((await rollbackResponse.json()).state, 'rolled-back');
     assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), instructions);
+    assert.deepEqual(await readdir(project), ['AGENTS.md']);
   } finally { configureFilePickerAdapter(null); delete process.env.EMBEDKIT_CONSTRAINT_OPERATION_ROOT; await rm(project, { recursive: true, force: true }); await rm(operationState, { recursive: true, force: true }); }
 });
 

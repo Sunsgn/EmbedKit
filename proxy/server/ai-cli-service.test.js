@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
-import { mkdtemp, rm } from 'fs/promises';
+import { mkdir, mkdtemp, rm, unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createAiCliService, defaultAiCliAdapters, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, resolveAiCliArgs } from './ai-cli-service.js';
@@ -46,6 +46,55 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
     assert.equal(result.message.content, 'reply:inspect this project'); assert.equal(result.session.turnCount, 1);
     assert.equal(session.accessMode, 'workspace-write');
     assert.equal(calls[1].options.cwd, directory); assert.equal(calls[1].options.shell, false); assert.equal(calls[1].args.includes('inspect this project'), false);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('loads the merged project rule for every task and exposes it on the session', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-constraints-'));
+  await mkdir(join(directory, '.ai'));
+  await writeFile(join(directory, '.ai', 'MERGED_CONSTRAINTS.md'), '# merged rules\n');
+  let call = 0, received = '';
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: ['--version'], resolve: async () => 'test-cli', args: () => [], parse: output => ({ content: output }) };
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
+    if (call++ === 0) queueMicrotask(() => { child.stdout.write('1.0'); child.emit('close', 0); });
+    else { child.stdin.on('data', chunk => { received += chunk.toString(); }); child.stdin.on('finish', () => queueMicrotask(() => { child.stdout.write('ok'); child.emit('close', 0); })); }
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test' });
+  try {
+    await service.detectTools();
+    const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+    assert.equal(session.constraintsPath, '.ai/MERGED_CONSTRAINTS.md');
+    await service.sendMessage(session.id, 'inspect this project');
+    assert.match(received, /必须先完整读取项目根目录下的 \.ai\/MERGED_CONSTRAINTS\.md/);
+    assert.match(received, /用户任务：\ninspect this project$/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('rejects an unsafe merged rule target before creating a session', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-unsafe-'));
+  await mkdir(join(directory, '.ai', 'MERGED_CONSTRAINTS.md'), { recursive: true });
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: output => ({ content: output }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test' });
+  try {
+    await service.detectTools();
+    await assert.rejects(service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' }), /unsafe or exceeds/);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('revalidates an expected merged rule before every task', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-revalidate-'));
+  await mkdir(join(directory, '.ai')); await writeFile(join(directory, '.ai', 'MERGED_CONSTRAINTS.md'), '# rules\n');
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test' });
+  try {
+    await service.detectTools();
+    const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+    await unlink(join(directory, '.ai', 'MERGED_CONSTRAINTS.md'));
+    await assert.rejects(service.sendMessage(session.id, 'inspect'), /disappeared after session creation/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { lstat, mkdir, readFile, readdir, rename, rmdir, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join, relative, resolve, sep } from 'node:path'
-import { PROJECT_CONSTRAINT_ENTRY_FILES, PROJECT_CONSTRAINT_ROUTE, mergeConstraintEntry } from './project-constraint-entry.js'
+import { PROJECT_CONSTRAINT_ENTRY_FILES, mergeConstraintEntry } from './project-constraint-entry.js'
+import { buildMergedConstraintDocument, collectMergedConstraintSources, MERGED_CONSTRAINT_PATH } from './project-constraint-merged.js'
 import { collectConstraintPackage, sha256 } from './project-constraint-package.js'
 
 async function pathInfo(path) { try { return await lstat(path) } catch (error) { if (error?.code === 'ENOENT') return null; throw error } }
@@ -43,27 +44,34 @@ export function createProjectConstraintInstaller({ sourceRoot, getSelection, now
       if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Selected project root is not a direct directory')
       const { files, packageDigest } = await collectConstraintPackage(resolve(sourceRoot), limits), plans = []
       let consideredFiles = 0
+      if (entryOnly) {
+        const sources = await collectMergedConstraintSources(root, { maxFileBytes, maxTotalBytes })
+        const relativePath = MERGED_CONSTRAINT_PATH, target = join(root, ...relativePath.split('/')), info = await pathInfo(target)
+        const content = Buffer.from(buildMergedConstraintDocument(sources), 'utf8')
+        consideredFiles = 1
+        if (!info) plans.push({ relativePath, target, original: null, content })
+        else {
+          if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Constraint target is not a direct file: ${relativePath}`)
+          const original = await readFile(target)
+          if (sha256(content) !== sha256(original)) plans.push({ relativePath, target, original, content })
+        }
+      }
       for (const [relativePath, source] of files) {
         if (relativePath === 'README.md') continue
         if (!relativePath.startsWith('.ai-engineering/') && !PROJECT_CONSTRAINT_ENTRY_FILES.has(relativePath)) continue
-        if (entryOnly && relativePath !== 'AGENTS.md') continue
+        if (entryOnly) continue
         consideredFiles += 1
         const target = join(root, ...relativePath.split('/')), targetRelative = relative(root, target)
         if (targetRelative.startsWith('..') || resolve(root, targetRelative) !== target) throw new Error(`Unsafe constraint target: ${relativePath}`)
         const info = await pathInfo(target)
-        if (!info) {
-          const content = entryOnly && relativePath === 'AGENTS.md'
-            ? Buffer.from(`${PROJECT_CONSTRAINT_ROUTE}\n`, 'utf8')
-            : source
-          plans.push({ relativePath, target, original: null, content }); continue
-        }
+        if (!info) { plans.push({ relativePath, target, original: null, content: source }); continue }
         if (!info.isFile() || info.isSymbolicLink()) throw new Error(`Constraint target is not a direct file: ${relativePath}`)
         const original = await readFile(target)
         if (relativePath.startsWith('.ai-engineering/')) {
           if (sha256(original) !== sha256(source)) throw new Error(`Constraint package conflict: ${relativePath}`)
           continue
         }
-        const content = entryOnly ? mergeConstraintEntry(original) : mergeConstraintEntry(original, source)
+        const content = mergeConstraintEntry(original, source)
         if (sha256(content) !== sha256(original)) plans.push({ relativePath, target, original, content })
       }
       const createdDirectories = [], applied = []
