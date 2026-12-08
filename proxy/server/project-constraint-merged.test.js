@@ -30,6 +30,8 @@ test('collects supported sources in stable order and builds separated determinis
   assert.match(first, /# AI 合并约束/)
   assert.match(first, /项目专属约束来源：AGENTS\.md[\s\S]*Codex project rule/)
   assert.match(first, /EmbedKit 通用约束（EMBEDKIT-GENERAL）/)
+  assert.match(first, /导入工程只建立安全目录关联并生成合并约束/)
+  assert.match(first, /只有用户当前任务命中相应专业时/)
   assert.match(first, /合并与冲突规则（MERGE）/)
   assert.equal(MERGED_CONSTRAINT_PATH, '.ai/MERGED_CONSTRAINTS.md')
 })

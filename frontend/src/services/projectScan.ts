@@ -1,26 +1,21 @@
-import type { ProjectArtifactSummary, ProjectDesignAnalysis, ProjectInventory, ProjectRecognition, ProjectScanMetadata } from '../types/product';
+import type { ProjectArtifactSummary, ProjectDesignAnalysis, ProjectInventory, ProjectRecognition } from '../types/product';
 import { agentRequest } from './agentClient';
 import { agentPaths } from '../application/agent/routes';
 
-export const CURRENT_PROJECT_SCANNER_VERSION = 2;
-
 export interface ProjectScanResult {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
+  scanPurpose?: 'project-access-inventory';
+  /** Legacy Agent fields retained only for wire compatibility. */
   scannerVersion?: number;
   recognitionRuleVersion?: number;
   adapterVersions?: Record<string, string>;
   scanFingerprint?: string;
   rootName: string;
   durationMs: number;
-  recognition: ProjectRecognition;
+  recognition?: ProjectRecognition;
   inventory: ProjectInventory;
   analyses?: Array<ProjectDesignAnalysis>;
   artifacts: ProjectArtifactSummary[];
-}
-
-export function toProjectScanMetadata(result: ProjectScanResult): ProjectScanMetadata | undefined {
-  if (result.schemaVersion !== 2 || result.scannerVersion === undefined || result.recognitionRuleVersion === undefined || !result.adapterVersions || !result.scanFingerprint) return undefined;
-  return { schemaVersion: 2, scannerVersion: result.scannerVersion, recognitionRuleVersion: result.recognitionRuleVersion, adapterVersions: result.adapterVersions, scanFingerprint: result.scanFingerprint };
 }
 
 export type ProjectScanMode = 'standard' | 'extended';

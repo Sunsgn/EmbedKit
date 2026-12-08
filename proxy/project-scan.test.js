@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scanProjectDirectory } from './proxy.js';
 
-test('scans a real project tree and reports deterministic evidence and artifacts', async () => {
+test('scans a real project tree as access inventory without professional conclusions', async () => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-project-scan-'));
   try {
     await mkdir(join(root, 'src'));
@@ -19,15 +19,14 @@ test('scans a real project tree and reports deterministic evidence and artifacts
 
     const result = await scanProjectDirectory(root);
 
-    assert.equal(result.schemaVersion, 2);
+    assert.equal(result.schemaVersion, 3);
+    assert.equal(result.scanPurpose, 'project-access-inventory');
     assert.equal(result.inventory.fileCount, 5);
     assert.equal(result.inventory.sourceFileCount, 1);
     assert.equal(result.inventory.configFileCount, 3);
-    assert.deepEqual(result.recognition.buildSystems, ['CMake']);
-    assert.deepEqual(result.recognition.frameworks, ['FreeRTOS']);
-    assert.ok(result.recognition.evidence.some(item => item.path === 'FreeRTOSConfig.h' && item.confidence === 'high'));
     assert.deepEqual(result.artifacts.map(item => ({ path: item.path, kind: item.kind, byteLength: item.byteLength })), [{ path: 'firmware.bin', kind: 'bin', byteLength: 3 }]);
-    assert.ok(result.recognition.unknowns.includes('工具链未识别'));
+    assert.equal(Object.hasOwn(result, 'recognition'), false);
+    assert.equal(Object.hasOwn(result, 'analyses'), false);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 

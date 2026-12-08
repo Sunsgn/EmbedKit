@@ -5,9 +5,11 @@ import { createProjectFeature } from '../../services/projectModel';
 
 describe('engineering project archive', () => {
   it('exports a versioned portable project without a verified local path', () => {
-    const source = createEngineeringProjectArchive({ ...createEngineeringProject('Demo'), pathStatus: 'available' }, '2026-01-01T00:00:00.000Z');
+    const source = createEngineeringProjectArchive({ ...createEngineeringProject('Demo'), pathStatus: 'available', recognition: { projectTypes: ['legacy'], frameworks: Array(), ides: Array(), toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), confidence: 1, evidence: Array(), unknowns: Array() }, designAnalyses: [{ adapterId: 'legacy', adapterVersion: '1', path: 'bom.csv', status: 'PASS', kind: 'bom', summary: {}, warnings: Array() }] }, '2026-01-01T00:00:00.000Z');
     expect(JSON.parse(source)).toMatchObject({ schema: 'embedkit.engineering-project', version: 5, exportedAt: '2026-01-01T00:00:00.000Z', project: { pathStatus: 'unverified' } });
     expect(source).not.toContain('selectionId');
+    expect(JSON.parse(source).project).not.toHaveProperty('recognition');
+    expect(JSON.parse(source).project).not.toHaveProperty('designAnalyses');
   });
 
   it('imports current and legacy archives with fresh stable child ids', () => {

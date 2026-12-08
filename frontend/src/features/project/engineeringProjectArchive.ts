@@ -6,11 +6,15 @@ export const ENGINEERING_PROJECT_ARCHIVE_SCHEMA = 'embedkit.engineering-project'
 const LEGACY_SCHEMA = 'embedkit.device-project';
 
 export function createEngineeringProjectArchive(project: EngineeringProject, exportedAt = new Date().toISOString()) {
+  const portableProject = { ...project, pathStatus: 'unverified' as const };
+  delete portableProject.recognition;
+  delete portableProject.scanMetadata;
+  delete portableProject.designAnalyses;
   return JSON.stringify({
     schema: ENGINEERING_PROJECT_ARCHIVE_SCHEMA,
     version: ENGINEERING_PROJECT_SCHEMA_VERSION,
     exportedAt,
-    project: { ...project, pathStatus: 'unverified' },
+    project: portableProject,
     privacy: { excluded: ['本机绝对路径', '目录授权令牌', '源码与构建产物内容'] },
   }, null, 2);
 }

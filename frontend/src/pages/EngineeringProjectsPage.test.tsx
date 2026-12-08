@@ -27,6 +27,14 @@ const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></Memor
 const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
 const project = { schemaVersion: 4 as const, id: 'project-1', name: '控制器工程', productModel: 'EK-1', chipModel: 'Generic MCU', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' as const, displayName: '' }, createdAt: '', updatedAt: '2026-10-15T00:00:00.000Z' };
 const secondProject = { ...project, id: 'project-2', name: '传感器工程' };
+const accessScan = (rootName = 'firmware', inventory = {}) => ({
+  schemaVersion: 3 as const,
+  scanPurpose: 'project-access-inventory' as const,
+  rootName,
+  durationMs: 4,
+  inventory: { scannedAt: '2026-12-08T00:00:00.000Z', fileCount: 2, directoryCount: 1, sourceFileCount: 1, configFileCount: 1, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: Array(), warnings: Array(), ...inventory },
+  artifacts: Array(),
+});
 
 describe('EngineeringProjectsPage', () => {
   beforeEach(() => {
@@ -44,14 +52,14 @@ describe('EngineeringProjectsPage', () => {
     vi.mocked(rollbackProjectConstraints).mockResolvedValue({ rolledBack: true });
   });
 
-  it('shows project recognition as the primary workspace and keeps descriptive fields in details', async () => {
+  it('shows layered project access and keeps descriptive fields in details', async () => {
     renderPage();
     await screen.findByRole('region', { name: '工程 AI 命令行对话' });
     const projectCenterMenu = screen.getByRole('button', { name: '工程中心菜单' });
     expect(projectCenterMenu).toHaveClass('text-black');
     fireEvent.click(projectCenterMenu);
     fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
-    expect(screen.getByText('工程识别结果')).toBeVisible();
+    expect(screen.getByRole('region', { name: '工程接入分层' })).toHaveTextContent('AI 按当前任务加载专业规则');
     expect(screen.getByRole('region', { name: 'AI 约束接入' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
     fireEvent.click(screen.getByRole('button', { name: '说明与备注' }));
@@ -62,7 +70,7 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByText('通道配置')).not.toBeInTheDocument();
   });
 
-  it('shows EDA, BOM and excluded runtime-directory evidence for a hardware project', async () => {
+  it('does not present legacy EDA and BOM scan data as current import capability', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project,
       recognition: { projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad', 'Altium Designer'], toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), designArtifacts: ['BOM'], categoryConfidence: { projectTypes: 1, edaTools: 1, designArtifacts: 0.65 }, confidence: 1, evidence: Array(), unknowns: Array() },
       inventory: { scannedAt: '2026-12-08T00:00:00.000Z', fileCount: 6, directoryCount: 2, sourceFileCount: 0, configFileCount: 0, designFileCount: 4, bomFileCount: 2, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, excludedDirectoryCount: 3, excludedDirectories: [{ path: '.ai-work', reason: 'AI 工具运行目录' }], entries: Array(), warnings: Array() },
@@ -74,14 +82,11 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
     fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
 
-    const summary = screen.getByRole('region', { name: '硬件工程识别摘要' });
-    expect(summary).toHaveTextContent('KiCad · Altium Designer');
-    expect(summary).toHaveTextContent('BOM');
-    expect(summary).toHaveTextContent('已排除 3 个运行、缓存或元数据目录');
-    expect(screen.getByText('硬件设计').nextElementSibling).toHaveTextContent('4');
-    expect(screen.getByRole('region', { name: '工程扫描版本' })).toHaveTextContent('扫描器 v2 · 规则 v2 · 2 个适配器');
-    expect(screen.getByRole('region', { name: 'EDA 与 BOM 解析结果' })).toHaveTextContent('footprintCount=12');
-    expect(screen.getByRole('region', { name: '分类识别可信度' })).toHaveTextContent('设计资料65%');
+    const layering = screen.getByRole('region', { name: '工程接入分层' });
+    expect(layering).toHaveTextContent('基础清单已排除 3 个运行、缓存或元数据目录');
+    expect(layering).toHaveTextContent('BOM、EDA、固件和源码分析不在导入时自动运行');
+    expect(screen.queryByRole('region', { name: 'EDA 与 BOM 解析结果' })).not.toBeInTheDocument();
+    expect(screen.queryByText('工程识别结果')).not.toBeInTheDocument();
   });
 
   it('opens project analysis with a refresh-safe project id in the URL', async () => {
@@ -134,7 +139,7 @@ describe('EngineeringProjectsPage', () => {
 
   it('selects, scans and saves a real local project without persisting an absolute path', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: ['CMake'], chipCandidates: [], confidence: 1, evidence: [{ category: 'buildSystems', value: 'CMake', path: 'CMakeLists.txt', confidence: 'high', detail: '发现 CMakeLists.txt' }], unknowns: ['框架/RTOS未识别'] }, inventory: { scannedAt: '2026-10-15T01:00:00.000Z', fileCount: 2, directoryCount: 1, sourceFileCount: 1, configFileCount: 1, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
     renderPage();
     await screen.findByText('从本地工程开始');
     const button = screen.getByRole('button', { name: '导入已有工程目录' });
@@ -143,7 +148,9 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
-    expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'firmware' }, recognition: { buildSystems: ['CMake'] }, constraintIntent: { schema: 'embedkit.constraint-integration-intent', releasePolicy: 'formal-only' } });
+    expect(saved).toMatchObject({ name: 'firmware', schemaVersion: 5, source: { kind: 'local-directory', displayName: 'firmware' }, constraintIntent: { schema: 'embedkit.constraint-integration-intent', releasePolicy: 'formal-only' } });
+    expect(saved).not.toHaveProperty('recognition');
+    expect(saved).not.toHaveProperty('designAnalyses');
     expect(JSON.stringify(saved)).not.toContain('D:\\firmware');
     expect(createProjectBinding).toHaveBeenCalledWith('parent-1');
     expect(scanBoundProject).toHaveBeenCalledWith('binding-1');
@@ -154,7 +161,7 @@ describe('EngineeringProjectsPage', () => {
 
   it('keeps the imported project when optional constraint installation conflicts', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
-    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'existing-firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0.5, evidence: [], unknowns: ['工具链未识别'] }, inventory: { scannedAt: '2026-12-04T00:00:00.000Z', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan('existing-firmware'));
     vi.mocked(installProjectConstraints).mockRejectedValueOnce(new Error('Existing EmbedKit managed block differs from the supported version'));
     renderPage();
     await screen.findByText('从本地工程开始');
@@ -163,7 +170,7 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'existing-firmware' })));
-    expect(await screen.findByText(/工程已识别并保存；约束文档未安装：Existing EmbedKit managed block differs/)).toBeVisible();
+    expect(await screen.findByText(/工程目录已接入；约束文档未安装：Existing EmbedKit managed block differs/)).toBeVisible();
     expect(revokeProjectBinding).not.toHaveBeenCalledWith('binding-1');
     expect(JSON.parse(localStorage.getItem('embedkit.project-local-bindings') || '[]')).toEqual([expect.objectContaining({ projectId: expect.any(String), bindingId: 'binding-1', path: 'D:\\projects' })]);
   });
@@ -172,7 +179,7 @@ describe('EngineeringProjectsPage', () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     vi.mocked(getAgentStatus).mockResolvedValue({ available: true, name: 'Agent', version: '1.1.1', protocolVersion: 1, uptimeSeconds: 1, capabilities: ['project-scan', 'local-picker'], serialSessions: 0, networkSessions: 0, buildJobs: 0 });
     vi.mocked(selectLocalDirectory).mockResolvedValue({ cancelled: false, kind: 'directory', path: 'D:\\legacy-project', name: 'legacy-project', selectionId: 'legacy-selection' });
-    vi.mocked(scanSelectedProject).mockResolvedValue({ schemaVersion: 1, rootName: 'legacy-project', durationMs: 5, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0.5, evidence: [], unknowns: [] }, inventory: { scannedAt: '2026-12-07T00:00:00.000Z', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    vi.mocked(scanSelectedProject).mockResolvedValue({ ...accessScan('legacy-project'), schemaVersion: 1, scanPurpose: undefined, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: Array(), ides: Array(), toolchains: Array(), buildSystems: ['CMake'], chipCandidates: Array(), confidence: 1, evidence: Array(), unknowns: Array() } });
     renderPage();
     await screen.findByText('从本地工程开始');
     const importButton = screen.getByRole('button', { name: '导入已有工程目录' });
@@ -181,7 +188,8 @@ describe('EngineeringProjectsPage', () => {
     await waitFor(() => expect(selectLocalDirectory).toHaveBeenCalledOnce());
     await waitFor(() => expect(scanSelectedProject).toHaveBeenCalledWith('legacy-selection'));
     expect(createProjectBinding).not.toHaveBeenCalled();
-    expect(await screen.findByText(/工程已识别并保存/)).toBeVisible();
+    expect(await screen.findByText(/工程目录已接入/)).toBeVisible();
+    expect(vi.mocked(saveEngineeringProject).mock.calls[0][0]).not.toHaveProperty('recognition');
   });
 
   it('explains that local directory creation needs a newer Agent instead of silently disabling the action', async () => {
@@ -198,10 +206,10 @@ describe('EngineeringProjectsPage', () => {
 
   it('rescans an authorized project without reopening the directory browser', async () => {
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
-    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 4, recognition: { projectTypes: [], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { scannedAt: '2026-12-04T00:00:00.000Z', fileCount: 1, directoryCount: 0, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
     renderPage(); await screen.findAllByText('控制器工程');
     fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
-    fireEvent.click(screen.getByRole('button', { name: '重新扫描' }));
+    fireEvent.click(screen.getByRole('button', { name: '更新目录清单' }));
     await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'standard'));
     expect(screen.queryByRole('dialog', { name: '导入已有工程目录' })).not.toBeInTheDocument();
   });
@@ -210,7 +218,7 @@ describe('EngineeringProjectsPage', () => {
     const truncated = { ...project, inventory: { scannedAt: '2026-12-01T00:00:00.000Z', fileCount: 5000, directoryCount: 20, sourceFileCount: 100, configFileCount: 5, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, scanMode: 'standard' as const, unscannedDirectoryCount: 2, entries: [], warnings: ['已达到 5000 个文件上限'] } };
     vi.mocked(listEngineeringProjects).mockResolvedValue([truncated]);
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
-    vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'firmware', durationMs: 4, recognition: { projectTypes: [], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0, evidence: [], unknowns: [] }, inventory: { ...truncated.inventory, maxFiles: 50000, maxDepth: 32, scanMode: 'extended', truncated: false, warnings: [] }, artifacts: [] });
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan('firmware', { ...truncated.inventory, maxFiles: 50000, maxDepth: 32, scanMode: 'extended', truncated: false, warnings: [] }));
     renderPage(); fireEvent.click(await screen.findByRole('button', { name: '扩大范围重扫' }));
     await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'extended'));
   });

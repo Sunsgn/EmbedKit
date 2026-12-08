@@ -21,7 +21,6 @@ export function createCollaborationHandoff(projects: EngineeringProject[], gener
       tags: project.tags,
       source: project.source,
       pathStatus: 'unverified',
-      recognition: project.recognition,
       inventory: project.inventory ? { ...project.inventory, entries: [] } : undefined,
       artifacts: project.artifacts,
       featureSummaries: (project.features ?? []).map(feature => ({ id: feature.id, name: feature.name, description: feature.description, source: feature.source, status: feature.status, relatedFiles: feature.relatedFiles })),
