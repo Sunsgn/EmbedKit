@@ -24,7 +24,21 @@ describe('ProjectCliChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
-    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'workspace-write');
+    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'elevated');
+  });
+
+  it('sends with Enter while preserving Shift+Enter and IME composition', async () => {
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    const input = screen.getByPlaceholderText(/直接输入问题/);
+    fireEvent.change(input, { target: { value: '第一行' } });
+    fireEvent.keyDown(input, { key: 'Enter', shiftKey: true });
+    expect(sendAiCliMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
+    expect(sendAiCliMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(await screen.findByText('只读分析完成')).toBeVisible();
+    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '第一行', 1_800_000, 'elevated');
   });
 
   it('persists and sends the adjustable inactivity timeout', async () => {
@@ -36,6 +50,19 @@ describe('ProjectCliChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     await screen.findByText('只读分析完成');
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '继续分析', 720_000, 'workspace-write');
+  });
+
+  it('uses elevated access by default without a second confirmation', async () => {
+    const confirm = vi.spyOn(window, 'confirm');
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    expect(screen.getByRole('combobox', { name: 'AI CLI 工程权限' })).toHaveValue('elevated');
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '创建 Git 检查点' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    await screen.findByText('只读分析完成');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '创建 Git 检查点', 1_800_000, 'elevated');
+    confirm.mockRestore();
   });
 
   it('connects directly through the persistent project binding without selecting the directory again', async () => {

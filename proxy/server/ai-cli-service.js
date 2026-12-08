@@ -13,8 +13,8 @@ export const DEFAULT_AI_CLI_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 export const MIN_AI_CLI_IDLE_TIMEOUT_MS = 60 * 1000;
 export const MAX_AI_CLI_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS === undefined ? DEFAULT_AI_CLI_IDLE_TIMEOUT_MS : Number(process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS);
-const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write']);
-const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only or workspace-write'); return mode; };
+const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write', 'elevated']);
+const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const structuredCliDiagnostic = output => {
   const messages = Array();
   for (const line of output.split(/\r?\n/)) try {
@@ -65,6 +65,17 @@ export const defaultAiCliAdapters = [
   },
 ];
 
+export const resolveAiCliArgs = (adapter, session) => {
+  const args = [...adapter.args(session)];
+  if (session.accessMode !== 'elevated') return args;
+  if (adapter.id === 'codex') {
+    const sandboxIndex = args.indexOf('--sandbox'); if (sandboxIndex >= 0) args[sandboxIndex + 1] = 'danger-full-access';
+    const resumeConfigIndex = args.findIndex(value => value === 'sandbox_mode="elevated"'); if (resumeConfigIndex >= 0) args[resumeConfigIndex] = 'sandbox_mode="danger-full-access"';
+  }
+  if (adapter.id === 'claude') { const permissionIndex = args.indexOf('--permission-mode'); if (permissionIndex >= 0) args[permissionIndex + 1] = 'bypassPermissions'; }
+  return args;
+};
+
 export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, idleTimeoutMs = configuredDefaultIdleTimeoutMs(), scheduleTimeout = setTimeout, cancelTimeout = clearTimeout } = {}) {
   if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || idleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
   const sessions = new Map(), running = new Map();
@@ -113,7 +124,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
     return await new Promise((resolve, reject) => {
       let child;
-      try { child = processSpawner(session.executable, session.adapter.args(session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
+      try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
       catch (error) { reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const execution = { child, stopReason: '' }; running.set(id, execution); let stdout = '', stderr = '', outputBytes = 0, settled = false;
       let idleTimer;

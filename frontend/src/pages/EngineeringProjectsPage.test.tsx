@@ -76,9 +76,19 @@ describe('EngineeringProjectsPage', () => {
     await screen.findAllByText('控制器工程');
 
     expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
-    expect(screen.getByText(/写入权限仅限当前绑定目录/)).toBeVisible();
+    expect(screen.getByText(/默认使用完整本机权限/)).toBeVisible();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue('codex'));
     expect(listAiCliTools).toHaveBeenCalledTimes(1);
+  });
+
+  it('re-detects local AI tools after the Agent starts without reloading the workspace', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValueOnce({ schemaVersion: 1, tools: [] }).mockResolvedValueOnce({ schemaVersion: 1, tools: [{ id: 'claude', name: 'Claude Code CLI', available: true, version: '2.1.323' }] });
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue(''));
+    fireEvent.click(screen.getByRole('button', { name: '重新检测本机 AI' }));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue('claude'));
+    expect(await screen.findByText(/已检测到 Claude Code CLI 2\.1\.323/)).toBeVisible();
+    expect(listAiCliTools).toHaveBeenCalledTimes(2);
   });
 
   it('opens multiple projects as persistent workspace tabs', async () => {
