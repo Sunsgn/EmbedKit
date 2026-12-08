@@ -1,32 +1,48 @@
 import { randomUUID } from 'crypto';
-import { mkdir, readFile, realpath, rename, stat, writeFile } from 'fs/promises';
+import { mkdir, readFile, realpath, rename, rm, stat, writeFile } from 'fs/promises';
 import { basename, dirname } from 'path';
 
 export const PROJECT_BINDING_SCHEMA_VERSION = 1;
 
 const bindingError = (code, message) => Object.assign(new Error(message), { code });
 const identityOf = info => `${String(info.dev)}:${String(info.ino)}`;
+const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
+const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
-export function createProjectBindingService({ stateFile, maxBindings = 128, now = Date.now } = {}) {
+export function createProjectBindingService({ stateFile, maxBindings = 128, now = Date.now, renameFile = rename, removeFile = rm, retryWait = wait } = {}) {
   if (!stateFile) throw new Error('Project binding service requires a state file');
   let loaded = false;
+  let loadPromise = null;
+  let saveQueue = Promise.resolve();
   let bindings = [];
   const load = async () => {
     if (loaded) return;
-    loaded = true;
-    try {
-      const parsed = JSON.parse(await readFile(stateFile, 'utf8'));
-      if (parsed?.schemaVersion !== PROJECT_BINDING_SCHEMA_VERSION || !Array.isArray(parsed.bindings)) return;
-      bindings = parsed.bindings.filter(item => item && typeof item.bindingId === 'string' && typeof item.canonicalRoot === 'string' && typeof item.rootIdentity === 'string' && typeof item.createdAt === 'string').slice(0, maxBindings);
-    } catch (error) {
-      if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
-    }
+    if (!loadPromise) loadPromise = (async () => {
+      try {
+        const parsed = JSON.parse(await readFile(stateFile, 'utf8'));
+        if (parsed?.schemaVersion === PROJECT_BINDING_SCHEMA_VERSION && Array.isArray(parsed.bindings)) bindings = parsed.bindings.filter(item => item && typeof item.bindingId === 'string' && typeof item.canonicalRoot === 'string' && typeof item.rootIdentity === 'string' && typeof item.createdAt === 'string').slice(0, maxBindings);
+        loaded = true;
+      } catch (error) {
+        if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+        loaded = true;
+      }
+    })().finally(() => { loadPromise = null; });
+    await loadPromise;
   };
-  const save = async () => {
-    await mkdir(dirname(stateFile), { recursive: true });
-    const temporary = `${stateFile}.${process.pid}.${randomUUID()}.tmp`;
-    await writeFile(temporary, JSON.stringify({ schemaVersion: PROJECT_BINDING_SCHEMA_VERSION, bindings }, null, 2), { encoding: 'utf8', mode: 0o600 });
-    await rename(temporary, stateFile);
+  const save = () => {
+    const serialized = JSON.stringify({ schemaVersion: PROJECT_BINDING_SCHEMA_VERSION, bindings }, null, 2);
+    const persist = async () => {
+      await mkdir(dirname(stateFile), { recursive: true });
+      const temporary = `${stateFile}.${process.pid}.${randomUUID()}.tmp`;
+      try {
+        await writeFile(temporary, serialized, { encoding: 'utf8', mode: 0o600, flag: 'wx' });
+        for (let attempt = 0; ; attempt += 1) try { await renameFile(temporary, stateFile); break; }
+        catch (error) { if (!RETRYABLE_RENAME_CODES.has(error?.code) || attempt >= 5) throw error; await retryWait(25 * (2 ** attempt)); }
+      } finally { await removeFile(temporary, { force: true }).catch(() => undefined); }
+    };
+    const pending = saveQueue.then(persist, persist);
+    saveQueue = pending.catch(() => undefined);
+    return pending;
   };
   const publicBinding = binding => ({ schemaVersion: PROJECT_BINDING_SCHEMA_VERSION, bindingId: binding.bindingId, displayName: basename(binding.canonicalRoot), verifiedAt: binding.verifiedAt });
   const inspectRoot = async path => {
