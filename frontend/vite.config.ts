@@ -7,6 +7,8 @@ import { defineConfig, type Plugin } from 'vite'
 
 const repositoryRoot = resolve(import.meta.dirname, '..')
 const buildVersion = process.env.GITHUB_SHA?.trim() || execFileSync('git', ['-c', `safe.directory=${repositoryRoot.replaceAll('\\', '/')}`, 'rev-parse', '--short=12', 'HEAD'], { cwd: repositoryRoot, encoding: 'utf8' }).trim()
+export const developmentHmrEnabled = (value = process.env.EMBEDKIT_ENABLE_DEV_HMR) => value === '1'
+const enableDevelopmentHmr = developmentHmrEnabled()
 
 export function buildVersionPlugin(): Plugin {
   return {
@@ -70,6 +72,9 @@ export default defineConfig({
   plugins: [repositoryMarkdownPlugin(), buildVersionPlugin(), react(), tailwindcss()],
   server: {
     port: 3000,
+    // The local product UI can host long-running AI CLI conversations. Automatic
+    // HMR reloads would remount that workspace whenever project files change.
+    hmr: enableDevelopmentHmr,
     proxy: {
       '/api': {
         target: 'http://localhost:8080',

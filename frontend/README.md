@@ -15,6 +15,8 @@ npm run dev
 
 前端默认在 `http://localhost:3000/EmbedKit/` 运行。生产构建使用：
 
+本地运行默认关闭 Vite 热更新，避免源码或文档变化自动刷新页面并中断 AI CLI 对话。前端开发时如需热更新，可在启动前显式设置 `EMBEDKIT_ENABLE_DEV_HMR=1`；该开关只影响开发服务器，不影响生产构建。
+
 ```bash
 npm run lint
 npm run build
