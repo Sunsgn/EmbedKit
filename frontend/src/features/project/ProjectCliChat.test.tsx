@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProjectCliChat from './ProjectCliChat';
-import { createAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
+import { closeAiCliSession, createAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
 import { saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
 
 vi.mock('../../services/aiCli', () => ({ listAiCliTools: vi.fn(), createAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
@@ -59,6 +59,17 @@ describe('ProjectCliChat', () => {
     await screen.findByText(/最长等待 20 秒/);
     view.rerender(<ProjectCliChat project={project} binding={{ ...binding }} />);
     await waitFor(() => expect(createAiCliSession).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps a running session open when project metadata rerenders', async () => {
+    vi.mocked(sendAiCliMessage).mockReturnValue(new Promise(() => undefined));
+    const view = render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '长任务' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    const closeCallsBeforeRerender = vi.mocked(closeAiCliSession).mock.calls.length;
+    view.rerender(<ProjectCliChat project={{ ...project, name: '控制器工程（更新）' }} binding={persistentBinding} />);
+    expect(closeAiCliSession).toHaveBeenCalledTimes(closeCallsBeforeRerender);
   });
 
   it('switches models through the existing project session without requesting the directory again', async () => {

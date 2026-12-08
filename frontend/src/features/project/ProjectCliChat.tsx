@@ -32,6 +32,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const summaryStartedAtRef = useRef(new Date().toISOString());
   const summaryToolNameRef = useRef('本机 AI 命令行');
   const unloadingRef = useRef(false);
+  const deferredCloseRef = useRef<number | null>(null);
   const cancelRequestedRef = useRef(false);
   const autoConnectAttemptRef = useRef('');
   const switchAttemptRef = useRef('');
@@ -47,6 +48,8 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     if (showAsPrevious) setPreviousSummary(summary);
     return summary;
   }, [project.name, summaryScopeId]);
+  const finalizeSummaryRef = useRef(finalizeSummary);
+  useEffect(() => { finalizeSummaryRef.current = finalizeSummary; }, [finalizeSummary]);
   const startSummarySession = useCallback(() => {
     summaryMessagesRef.current = [];
     summaryIdRef.current = createChatSessionSummaryId(`project-${project.id}`);
@@ -87,14 +90,19 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   }, [project.id, bindingId, bindingPath, preferredToolId, availableTools, connect]);
   useEffect(() => { sessionRef.current = session; }, [session]);
   useEffect(() => {
-    const handleBeforeUnload = () => { unloadingRef.current = true; finalizeSummary('refresh'); };
+    if (deferredCloseRef.current !== null) { window.clearTimeout(deferredCloseRef.current); deferredCloseRef.current = null; }
+    const handleBeforeUnload = () => { unloadingRef.current = true; finalizeSummaryRef.current('refresh'); };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      finalizeSummary(unloadingRef.current ? 'refresh' : 'disconnect');
-      if (sessionRef.current) void closeAiCliSession(sessionRef.current.id).catch(() => undefined);
+      const closingSession = sessionRef.current;
+      deferredCloseRef.current = window.setTimeout(() => {
+        finalizeSummaryRef.current(unloadingRef.current ? 'refresh' : 'disconnect');
+        if (closingSession) void closeAiCliSession(closingSession.id).catch(() => undefined);
+        deferredCloseRef.current = null;
+      }, 0);
     };
-  }, [finalizeSummary]);
+  }, );
 
   const acceptDirectory = (selection: LocalPathSelection) => { if (!selection.selectionId || !selection.path || !selection.expiresAt) return; saveProjectCliAuthorization({ projectId: project.id, selectionId: selection.selectionId, path: selection.path, expiresAt: selection.expiresAt }); void connect(toolId, selection); };
   const send = async () => { if (!session || !input.trim() || running) return; const prompt = input.trim(), userMessage: ChatMessage = { role: 'user', content: prompt }; cancelRequestedRef.current = false; setInput(''); appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true); setError(''); try { const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); } catch (reason) { finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(reason instanceof Error ? reason.message : String(reason)); } finally { setRunning(false); } };
