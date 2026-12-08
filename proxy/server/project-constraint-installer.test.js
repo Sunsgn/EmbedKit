@@ -46,6 +46,26 @@ test('merges a marked route into an existing AI entry and restores exact bytes',
   assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), original)
 })
 
+test('entry-only import creates one self-contained AGENTS.md and rolls it back', async t => {
+  const { installer, project } = await fixture(t)
+  const installed = await installer.install({ selectionId: 'project-1', entryOnly: true })
+  assert.equal(installed.mode, 'entry-only')
+  assert.equal(installed.createdFiles, 1)
+  assert.deepEqual(await readdir(project), ['AGENTS.md'])
+  const entry = await readFile(join(project, 'AGENTS.md'), 'utf8')
+  assert.match(entry, /项目专属约束（PROJECT-OWNED）/)
+  assert.match(entry, /EmbedKit 通用约束（EMBEDKIT-GENERAL）/)
+  assert.match(entry, /合并与冲突规则（MERGE）/)
+  assert.doesNotMatch(entry, /\.ai-engineering\//)
+  const repeated = await installer.install({ selectionId: 'project-1', entryOnly: true })
+  assert.equal(repeated.createdFiles, 0)
+  assert.equal(repeated.updatedEntries, 0)
+  assert.equal(repeated.unchangedFiles, 1)
+  await installer.rollback(repeated.operationId)
+  await installer.rollback(installed.operationId)
+  assert.deepEqual(await readdir(project), [])
+})
+
 test('fails before writing when an installed constraint body conflicts', async t => {
   const { installer, project } = await fixture(t)
   await mkdir(join(project, '.ai-engineering', 'rules'), { recursive: true }); await writeFile(join(project, '.ai-engineering', 'rules', 'rule.md'), '# User-owned different rule\n')

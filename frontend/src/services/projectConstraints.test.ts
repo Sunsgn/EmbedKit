@@ -11,7 +11,9 @@ describe('project constraint installer client', () => {
   it('installs only through an authorized project selection', async () => {
     vi.mocked(requestAgentRoute).mockResolvedValue({ schemaVersion: 1, operationId: 'op-1', packageDigest: 'a'.repeat(64), installedAt: '2026-12-01T00:00:00.000Z', createdFiles: 67, updatedEntries: 0, unchangedFiles: 0 })
     await installProjectConstraints('selection-1')
-    expect(requestAgentRoute).toHaveBeenCalledWith(AGENT_ROUTES.projectConstraintInstall, expect.objectContaining({ method: 'POST', body: JSON.stringify({ selectionId: 'selection-1' }) }))
+    expect(requestAgentRoute).toHaveBeenCalledWith(AGENT_ROUTES.projectConstraintInstall, expect.objectContaining({ method: 'POST', body: JSON.stringify({ selectionId: 'selection-1', entryOnly: false }) }))
+    await installProjectConstraints('selection-1', true)
+    expect(requestAgentRoute).toHaveBeenLastCalledWith(AGENT_ROUTES.projectConstraintInstall, expect.objectContaining({ method: 'POST', body: JSON.stringify({ selectionId: 'selection-1', entryOnly: true }) }))
   })
 
   it('rolls back by opaque operation id instead of accepting a path', async () => {

@@ -71,7 +71,10 @@ test('creates a deterministic complete read-only plan without exposing project t
   assert.equal(first.schemaVersion, 1)
   assert.equal(first.status, 'awaiting-approval')
   assert.equal(first.canApprove, true)
+  assert.equal(first.summary.targets, 1)
+  assert.equal(first.summary.actions, 1)
   assert.equal(first.planDigest, second.planDigest)
+  assert.equal(first.actions.some(action => action.path.startsWith('.ai-engineering/')), false)
   assert.ok(first.actions.some(action => action.path === 'AGENTS.md' && action.operation === 'update'))
   assert.ok(first.actions.every(action => action.after.sha256 && action.preview.content.length > 0))
   const entry = first.actions.find(action => action.path === 'AGENTS.md')
@@ -102,9 +105,9 @@ test('rejects stale sources, invalid adapters, limits, and expired plans', async
   await assert.rejects(changed.planner.create({ auditId: changedAudit.auditId, adapterIds: ['codex-project-instructions'] }), error => error.code === 'PROJECT_CHANGED_AFTER_AUDIT')
   await assert.rejects(changed.planner.create({ auditId: changedAudit.auditId, adapterIds: ['unknown'] }), error => error.code === 'INVALID_ADAPTER_SELECTION')
 
-  const limited = await fixture(t, { maxActions: 1 })
+  const limited = await fixture(t, { maxPreviewBytes: 10 })
   const limitedAudit = await limited.auditor.audit({ selectionId: 'selected' })
-  await assert.rejects(limited.planner.create({ auditId: limitedAudit.auditId, adapterIds: ['codex-project-instructions'] }), error => error.code === 'PLAN_ACTION_LIMIT' && error.status === 413)
+  await assert.rejects(limited.planner.create({ auditId: limitedAudit.auditId, adapterIds: ['codex-project-instructions'] }), error => error.code === 'PLAN_PREVIEW_LIMIT' && error.status === 413)
 
   const expiring = await fixture(t, { planTtlMs: 10, auditTtlMs: 20 })
   const audit = await expiring.auditor.audit({ selectionId: 'selected' })

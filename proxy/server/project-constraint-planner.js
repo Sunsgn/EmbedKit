@@ -61,8 +61,6 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
     if (packageDigest !== context.result.packageDigest) throw new ProjectConstraintPlanError('PACKAGE_CHANGED_AFTER_AUDIT', 'The constraint package changed after the audit', 409)
     const selectedPaths = new Map()
     for (const adapter of adapters) for (const path of adapter.targetPaths) selectedPaths.set(path, adapter.id)
-    for (const [path] of files) if (path.startsWith('.ai-engineering/')) selectedPaths.set(path, 'constraint-package')
-    selectedPaths.delete('.ai-engineering/README.md')
     const auditItems = new Map(context.result.items.map(item => [item.path, item]))
     const blockingItems = context.result.items.filter(item => BLOCKING_STATUSES.has(item.governanceStatus))
     const timestamp = now(), expiresAtMs = Math.min(timestamp + planTtlMs, Date.parse(context.result.expiresAt)), planId = randomUUID()
@@ -90,7 +88,9 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
       if ((auditItem.kind === 'missing') !== (current === null) || (current && auditItem.sha256 !== sha256(current))) throw new ProjectConstraintPlanError('PROJECT_CHANGED_AFTER_AUDIT', `Project target changed after audit: ${relativePath}`, 409)
       const source = files.get(relativePath)
       if (!source) throw new ProjectConstraintPlanError('ADAPTER_SOURCE_MISSING', `Constraint package does not provide adapter target: ${relativePath}`, 500)
-      const desired = current === null ? source : relativePath.startsWith('.ai-engineering/') ? source : mergeConstraintEntry(current, source)
+      const desired = relativePath === 'AGENTS.md'
+        ? current === null ? Buffer.from(`${PROJECT_CONSTRAINT_ROUTE}\n`, 'utf8') : mergeConstraintEntry(current)
+        : current === null ? source : relativePath.startsWith('.ai-engineering/') ? source : mergeConstraintEntry(current, source)
       if (current && sha256(current) === sha256(desired)) { unchanged.push(relativePath); continue }
       const previewContent = relativePath.startsWith('.ai-engineering/') ? desired.toString('utf8') : PROJECT_CONSTRAINT_ROUTE
       previewBytes += Buffer.byteLength(previewContent)

@@ -127,13 +127,13 @@ describe('EngineeringProjectsPage', () => {
     expect(scanBoundProject).toHaveBeenCalledWith('binding-1');
     expect(scanSelectedProject).not.toHaveBeenCalled();
     expect(revokeLocalPath).toHaveBeenCalledWith('parent-1');
-    expect(installProjectConstraints).toHaveBeenCalledWith('parent-1');
+    expect(installProjectConstraints).toHaveBeenCalledWith('parent-1', true);
   });
 
   it('keeps the imported project when optional constraint installation conflicts', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     vi.mocked(scanBoundProject).mockResolvedValue({ schemaVersion: 1, rootName: 'existing-firmware', durationMs: 12, recognition: { projectTypes: ['通用嵌入式源码工程'], frameworks: [], ides: [], toolchains: [], buildSystems: [], chipCandidates: [], confidence: 0.5, evidence: [], unknowns: ['工具链未识别'] }, inventory: { scannedAt: '2026-12-04T00:00:00.000Z', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, entries: [], warnings: [] }, artifacts: [] });
-    vi.mocked(installProjectConstraints).mockRejectedValueOnce(new Error('Constraint package conflict: .ai-engineering/RULES_INDEX.md'));
+    vi.mocked(installProjectConstraints).mockRejectedValueOnce(new Error('Existing EmbedKit managed block differs from the supported version'));
     renderPage();
     await screen.findByText('从本地工程开始');
     const button = screen.getByRole('button', { name: '导入已有工程目录' });
@@ -141,7 +141,7 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(button);
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'existing-firmware' })));
-    expect(await screen.findByText(/工程已识别并保存；约束文档未安装：Constraint package conflict/)).toBeVisible();
+    expect(await screen.findByText(/工程已识别并保存；约束文档未安装：Existing EmbedKit managed block differs/)).toBeVisible();
     expect(revokeProjectBinding).not.toHaveBeenCalledWith('binding-1');
     expect(JSON.parse(localStorage.getItem('embedkit.project-local-bindings') || '[]')).toEqual([expect.objectContaining({ projectId: expect.any(String), bindingId: 'binding-1', path: 'D:\\projects' })]);
   });

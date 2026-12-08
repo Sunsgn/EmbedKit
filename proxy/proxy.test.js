@@ -471,6 +471,31 @@ test('creates and safely rolls back a local project root through the Agent API',
   } finally { configureFilePickerAdapter(null); await rm(parent, { recursive: true, force: true }); }
 });
 
+test('imports one merged AGENTS.md entry without copying the constraint package', async () => {
+  const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-entry-api-'));
+  const original = '# Existing project rules\r\n\r\nKeep this text.\r\n';
+  await writeFile(join(project, 'AGENTS.md'), original);
+  configureFilePickerAdapter({ select: async () => ({ path: project }) });
+  try {
+    const selected = await (await fetch(`${agentBaseUrl}/api/files/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'directory' }) })).json();
+    const response = await fetch(`${agentBaseUrl}/api/projects/constraints/install`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId: selected.selectionId, entryOnly: true }) });
+    assert.equal(response.status, 201);
+    const installation = await response.json();
+    assert.equal(installation.mode, 'entry-only');
+    assert.deepEqual(await readdir(project), ['AGENTS.md']);
+    const merged = await readFile(join(project, 'AGENTS.md'), 'utf8');
+    assert.match(merged, /^# Existing project rules\r\n\r\nKeep this text\.\r\n/);
+    assert.match(merged, /项目专属约束（PROJECT-OWNED）/);
+    assert.match(merged, /EmbedKit 通用约束（EMBEDKIT-GENERAL）/);
+    assert.match(merged, /合并与冲突规则（MERGE）/);
+    assert.doesNotMatch(merged, /\.ai-engineering\//);
+
+    const rollback = await fetch(`${agentBaseUrl}/api/projects/constraints/installations/${installation.operationId}`, { method: 'DELETE' });
+    assert.equal(rollback.status, 200);
+    assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), original);
+  } finally { configureFilePickerAdapter(null); await rm(project, { recursive: true, force: true }); }
+});
+
 test('audits an authorized project without changing files or exposing its local path', async () => {
   const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-audit-api-'));
   const instructions = '# Existing project instructions\n';

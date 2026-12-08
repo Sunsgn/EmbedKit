@@ -79,7 +79,7 @@ test('classifies current, customized, modified, unknown, invalid UTF-8, and extr
     ['.ai-engineering/RULES_INDEX.md', sourceFiles.get('.ai-engineering/RULES_INDEX.md')],
     ['.ai-engineering/rules/base.md', sourceFiles.get('.ai-engineering/rules/base.md')],
     ['.ai-engineering/local-rule.md', Buffer.from('# Local unknown rule\n')],
-    ['AGENTS.md', Buffer.from(`${PROJECT_CONSTRAINT_ROUTE.replace('开始或继续开发前', '修改后的受管区域')}\n`)],
+    ['AGENTS.md', Buffer.from(`${PROJECT_CONSTRAINT_ROUTE.replace('开始任务时', '修改后的受管区域')}\n`)],
     ['CLAUDE.md', Buffer.from('# Project instructions\n')],
     ['.mcp.json', Buffer.from('{"mcpServers":{"embedkit":{}}}\n')],
     ['.codex/config.toml', Buffer.from([0xff, 0xfe, 0xfd])],
