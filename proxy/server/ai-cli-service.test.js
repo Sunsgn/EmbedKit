@@ -52,6 +52,28 @@ test('uses a persistent project binding without requiring another directory sele
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('evicts the oldest ready session when the retention limit is reached', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1); queueMicrotask(() => child.emit('close', 0)); return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test' });
+  await service.detectTools(); const retained = Array();
+  for (let index = 0; index < 9; index += 1) retained.push(await service.createSession({ toolId: 'test-cli', directorySelectionId: `selection-${index}` }));
+  assert.equal(service.getSession(retained[0].id), undefined);
+  assert.ok(service.getSession(retained[8].id));
+});
+
+test('returns recoverable capacity when every retained session is running', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  let probing = true;
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', null, 'SIGTERM'); if (probing) { probing = false; queueMicrotask(() => child.emit('close', 0)); } return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.detectTools(); const sessions = Array(), pending = Array();
+  for (let index = 0; index < 8; index += 1) { const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: `selection-${index}` }); sessions.push(session); pending.push(service.sendMessage(session.id, 'keep running')); }
+  await assert.rejects(() => service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-9' }), error => error.code === 'AI_CLI_CAPACITY' && error.statusCode === 429 && error.recoverable === true);
+  for (const session of sessions) service.cancel(session.id);
+  await Promise.allSettled(pending);
+});
+
 test('rejects oversized prompts before starting a process', async () => {
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: () => ({ content: 'ok' }) };
   const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };

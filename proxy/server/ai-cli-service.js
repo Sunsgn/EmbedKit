@@ -71,6 +71,14 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   let detectedTools = null;
   const publicSession = session => ({ id: session.id, toolId: session.toolId, toolName: session.toolName, state: running.has(session.id) ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode });
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
+  const reserveSessionSlot = () => {
+    while (sessions.size >= MAX_SESSIONS) {
+      let oldestReady = '';
+      for (const id of sessions.keys()) if (!running.has(id)) { oldestReady = id; break; }
+      if (!oldestReady) throw new AiCliRequestError(`All ${MAX_SESSIONS} retained AI CLI sessions are running; stop one before connecting another`, { code: 'AI_CLI_CAPACITY', statusCode: 429 });
+      sessions.delete(oldestReady);
+    }
+  };
   const detectTools = async () => {
     const results = await Promise.all(adapters.map(async adapter => {
       const executable = await adapter.resolve(platform);
@@ -86,7 +94,6 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   };
   const createSession = async ({ toolId, directorySelectionId, projectBindingId, sourceSessionId }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
-    if (!source && sessions.size >= MAX_SESSIONS) throw new Error(`At most ${MAX_SESSIONS} AI CLI sessions are retained`);
     if (!detectedTools) await detectTools();
     const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
     if (!tool || !adapter) throw new Error('Selected AI CLI is unavailable');
@@ -95,6 +102,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const authorizedPath = source ? source.cwd : projectBindingId && resolveProjectBinding ? (await resolveProjectBinding(projectBindingId)).path : getDirectorySelection(directorySelectionId, 'directory').path;
     const cwd = source ? source.cwd : await realpath(authorizedPath), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
     const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, executable: tool.executable, adapter, cwd, vendorSessionId: '', accessMode: 'workspace-write', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
+    reserveSessionSlot();
     sessions.set(session.id, session); return publicSession(session);
   };
   const sendMessage = async (id, promptValue, requestedIdleTimeoutMs, requestedAccessMode) => {
