@@ -24,7 +24,7 @@ describe('ProjectCliChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
-    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'read-only');
+    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'workspace-write');
   });
 
   it('persists and sends the adjustable inactivity timeout', async () => {

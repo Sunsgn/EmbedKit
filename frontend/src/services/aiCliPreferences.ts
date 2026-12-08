@@ -17,8 +17,8 @@ export function saveAiCliIdleTimeoutMinutes(value: number) {
 }
 
 export function loadAiCliAccessMode(): AiCliAccessMode {
-  try { const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return value?.schemaVersion === 2 && value.accessMode === 'workspace-write' ? 'workspace-write' : 'read-only'; }
-  catch { return 'read-only'; }
+  try { const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return value?.schemaVersion === 2 && (value.accessMode === 'read-only' || value.accessMode === 'workspace-write') ? value.accessMode : 'workspace-write'; }
+  catch { return 'workspace-write'; }
 }
 
 export function saveAiCliAccessMode(accessMode: AiCliAccessMode) {

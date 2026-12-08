@@ -36,6 +36,7 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
     const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
     assert.equal(result.message.content, 'reply:inspect this project'); assert.equal(result.session.turnCount, 1);
+    assert.equal(session.accessMode, 'workspace-write');
     assert.equal(calls[1].options.cwd, directory); assert.equal(calls[1].options.shell, false); assert.equal(calls[1].args.includes('inspect this project'), false);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
@@ -130,4 +131,37 @@ test('restarts the adjustable idle deadline whenever stdout or stderr is active'
   assert.equal(initial.cancelled, true); assert.equal(timers.at(-1).delay, 120_000);
   messageChild.stdout.write('done'); messageChild.emit('close', 0);
   assert.equal((await pending).message.content, 'done');
+});
+
+test('reports signal termination with structured CLI diagnostics instead of a null exit code', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  let call = 0;
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', null, 'SIGTERM');
+    const current = call++;
+    queueMicrotask(() => {
+      if (current === 0) child.emit('close', 0);
+      else { child.stdout.write(`${JSON.stringify({ type: 'error', message: 'request timed out' })}\n`); child.emit('close', null, 'SIGTERM'); }
+    });
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+  await assert.rejects(() => service.sendMessage(session.id, 'inspect'), error => error.code === 'AI_CLI_TERMINATED' && error.statusCode === 502 && /SIGTERM.*request timed out/.test(error.message) && !error.message.includes('code null'));
+});
+
+test('classifies an explicit stop as cancellation and keeps the session reusable', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  let call = 0, messageChild;
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', null, 'SIGTERM');
+    if (call++ === 0) queueMicrotask(() => child.emit('close', 0)); else messageChild = child;
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+  const pending = service.sendMessage(session.id, 'inspect'); await new Promise(resolve => setImmediate(resolve));
+  assert.ok(messageChild); assert.equal(service.cancel(session.id), true);
+  await assert.rejects(() => pending, error => error.code === 'AI_CLI_CANCELLED' && error.statusCode === 409);
+  assert.equal(service.publicSession(service.getSession(session.id)).state, 'ready');
 });
