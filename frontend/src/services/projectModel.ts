@@ -62,7 +62,7 @@ function parseRequirement(value: unknown): ProjectEnvironmentRequirement | null 
   };
 }
 
-const recognitionCategories = new Set<ProjectRecognitionCategory>(['projectTypes', 'frameworks', 'ides', 'toolchains', 'buildSystems', 'chipCandidates']);
+const recognitionCategories = new Set<ProjectRecognitionCategory>(['projectTypes', 'frameworks', 'ides', 'edaTools', 'toolchains', 'buildSystems', 'chipCandidates', 'designArtifacts']);
 const recognitionConfidences = new Set<ProjectRecognitionConfidence>(['low', 'medium', 'high']);
 
 function nonNegativeInteger(value: unknown) { return Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : 0; }
@@ -75,8 +75,8 @@ function parseRecognition(value: unknown): ProjectRecognition | undefined | null
     return { category: item.category as ProjectRecognitionCategory, value: text(item.value, 300), path: text(item.path, 1000), confidence: item.confidence as ProjectRecognitionConfidence, detail: text(item.detail, 1000) };
   });
   if (evidence.some(item => item === null)) return null;
-  const list = (key: keyof Pick<ProjectRecognition, 'projectTypes' | 'frameworks' | 'ides' | 'toolchains' | 'buildSystems' | 'chipCandidates'>) => textList(value[key], 100);
-  return { projectTypes: list('projectTypes'), frameworks: list('frameworks'), ides: list('ides'), toolchains: list('toolchains'), buildSystems: list('buildSystems'), chipCandidates: list('chipCandidates'), confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0, evidence: evidence as ProjectRecognition['evidence'], unknowns: textList(value.unknowns, 100) };
+  const list = (key: 'projectTypes' | 'frameworks' | 'ides' | 'edaTools' | 'toolchains' | 'buildSystems' | 'chipCandidates' | 'designArtifacts') => textList(value[key], 100);
+  return { projectTypes: list('projectTypes'), frameworks: list('frameworks'), ides: list('ides'), edaTools: list('edaTools'), toolchains: list('toolchains'), buildSystems: list('buildSystems'), chipCandidates: list('chipCandidates'), designArtifacts: list('designArtifacts'), confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0, evidence: evidence as ProjectRecognition['evidence'], unknowns: textList(value.unknowns, 100) };
 }
 
 function parseInventory(value: unknown): ProjectInventory | undefined | null {
@@ -84,13 +84,16 @@ function parseInventory(value: unknown): ProjectInventory | undefined | null {
   if (!isObject(value) || !Array.isArray(value.entries) || value.entries.length > PROJECT_INVENTORY_ENTRY_LIMIT || !Array.isArray(value.warnings) || value.warnings.length > 100 || (Array.isArray(value.limitReasons) && value.limitReasons.length > 3)) return null;
   const entries = value.entries.map(item => {
     if (!isObject(item) || typeof item.path !== 'string' || !['file', 'directory'].includes(String(item.kind))) return null;
-    const category = ['source', 'config', 'artifact', 'other'].includes(String(item.category)) ? item.category as 'source' | 'config' | 'artifact' | 'other' : undefined;
+    const category = ['source', 'config', 'design', 'bom', 'artifact', 'other'].includes(String(item.category)) ? item.category as ProjectInventory['entries'][number]['category'] : undefined;
     return { path: text(item.path, 1000), kind: item.kind as 'file' | 'directory', ...(category ? { category } : {}), ...(Number.isSafeInteger(item.byteLength) && Number(item.byteLength) >= 0 ? { byteLength: Number(item.byteLength) } : {}) };
   });
   if (entries.some(item => item === null)) return null;
   const scanMode = value.scanMode === 'extended' ? 'extended' : value.scanMode === 'standard' ? 'standard' : undefined;
   const limitReasons = Array.isArray(value.limitReasons) ? value.limitReasons.filter(item => ['file-count', 'depth', 'timeout'].includes(String(item))) as ProjectInventory['limitReasons'] : undefined;
-  return { scannedAt: text(value.scannedAt, 100), ...(scanMode ? { scanMode } : {}), fileCount: nonNegativeInteger(value.fileCount), directoryCount: nonNegativeInteger(value.directoryCount), sourceFileCount: nonNegativeInteger(value.sourceFileCount), configFileCount: nonNegativeInteger(value.configFileCount), artifactCount: nonNegativeInteger(value.artifactCount), maxFiles: nonNegativeInteger(value.maxFiles), maxDepth: nonNegativeInteger(value.maxDepth), truncated: value.truncated === true, ...(limitReasons ? { limitReasons } : {}), ...(value.unscannedDirectoryCount !== undefined ? { unscannedDirectoryCount: nonNegativeInteger(value.unscannedDirectoryCount) } : {}), entries: entries as ProjectInventory['entries'], warnings: textList(value.warnings, 100) };
+  if (Array.isArray(value.excludedDirectories) && value.excludedDirectories.length > 100) return null;
+  const excludedDirectories = Array.isArray(value.excludedDirectories) && value.excludedDirectories.length <= 100 ? value.excludedDirectories.map(item => isObject(item) && typeof item.path === 'string' && typeof item.reason === 'string' ? { path: text(item.path, 1000), reason: text(item.reason, 300) } : null) : Array();
+  if (excludedDirectories.some(item => item === null)) return null;
+  return { scannedAt: text(value.scannedAt, 100), ...(scanMode ? { scanMode } : {}), fileCount: nonNegativeInteger(value.fileCount), directoryCount: nonNegativeInteger(value.directoryCount), sourceFileCount: nonNegativeInteger(value.sourceFileCount), configFileCount: nonNegativeInteger(value.configFileCount), designFileCount: nonNegativeInteger(value.designFileCount), bomFileCount: nonNegativeInteger(value.bomFileCount), artifactCount: nonNegativeInteger(value.artifactCount), maxFiles: nonNegativeInteger(value.maxFiles), maxDepth: nonNegativeInteger(value.maxDepth), truncated: value.truncated === true, ...(limitReasons ? { limitReasons } : {}), ...(value.unscannedDirectoryCount !== undefined ? { unscannedDirectoryCount: nonNegativeInteger(value.unscannedDirectoryCount) } : {}), excludedDirectoryCount: nonNegativeInteger(value.excludedDirectoryCount), excludedDirectories: excludedDirectories as NonNullable<ProjectInventory['excludedDirectories']>, entries: entries as ProjectInventory['entries'], warnings: textList(value.warnings, 100) };
 }
 
 function parseArtifacts(value: unknown): ProjectArtifactSummary[] | null {

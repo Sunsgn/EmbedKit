@@ -62,6 +62,23 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByText('通道配置')).not.toBeInTheDocument();
   });
 
+  it('shows EDA, BOM and excluded runtime-directory evidence for a hardware project', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project,
+      recognition: { projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad', 'Altium Designer'], toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), designArtifacts: ['BOM'], confidence: 1, evidence: Array(), unknowns: Array() },
+      inventory: { scannedAt: '2026-12-08T00:00:00.000Z', fileCount: 6, directoryCount: 2, sourceFileCount: 0, configFileCount: 0, designFileCount: 4, bomFileCount: 2, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, excludedDirectoryCount: 3, excludedDirectories: [{ path: '.ai-work', reason: 'AI 工具运行目录' }], entries: Array(), warnings: Array() },
+    }]);
+    renderPage();
+    await screen.findByRole('region', { name: '工程 AI 命令行对话' });
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
+
+    const summary = screen.getByRole('region', { name: '硬件工程识别摘要' });
+    expect(summary).toHaveTextContent('KiCad · Altium Designer');
+    expect(summary).toHaveTextContent('BOM');
+    expect(summary).toHaveTextContent('已排除 3 个运行、缓存或元数据目录');
+    expect(screen.getByText('硬件设计').nextElementSibling).toHaveTextContent('4');
+  });
+
   it('opens project analysis with a refresh-safe project id in the URL', async () => {
     render(<MemoryRouter initialEntries={['/engineering']}><Routes><Route path="*" element={<><EngineeringProjectsPage /><LocationProbe /></>} /></Routes></MemoryRouter>);
     await screen.findAllByText('控制器工程'); fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' })); fireEvent.click(screen.getByRole('button', { name: '项目概览' }));

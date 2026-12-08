@@ -20,3 +20,10 @@ test('keeps unspecified internal errors non-recoverable', () => {
   const boundary = createHttpBoundary({ allowedOrigins: [], maxRequestBytes: 1024 });
   assert.equal(captureJson(boundary, 500, { error: 'unexpected failure' }).body.recoverable, false);
 });
+
+test('declares UTF-8 for JSON responses containing non-ASCII text', () => {
+  const boundary = createHttpBoundary({ allowedOrigins: [], maxRequestBytes: 1024 });
+  const response = captureJson(boundary, 200, { message: '工程扫描完成' });
+  assert.equal(response.headers['Content-Type'], 'application/json; charset=utf-8');
+  assert.deepEqual(response.body, { message: '工程扫描完成' });
+});

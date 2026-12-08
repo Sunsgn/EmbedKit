@@ -37,4 +37,21 @@ describe('project model', () => {
     const inventory = { scannedAt: '', fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, entries: [], warnings: [], limitReasons: ['depth', 'timeout', 'file-count', 'depth'] };
     expect(normalizeEngineeringProject({ ...legacyProject(), inventory })).toBeNull();
   });
+
+  it('preserves bounded EDA recognition and excluded-directory evidence', () => {
+    const recognition = {
+      projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad'],
+      toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), designArtifacts: ['BOM'], confidence: 1,
+      evidence: [{ category: 'edaTools', value: 'KiCad', path: 'board/main.kicad_pcb', confidence: 'high', detail: 'marker' }], unknowns: Array(),
+    };
+    const inventory = {
+      scannedAt: '2026-12-08T00:00:00.000Z', fileCount: 2, directoryCount: 1, sourceFileCount: 0, configFileCount: 0,
+      designFileCount: 1, bomFileCount: 1, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false,
+      entries: [{ path: 'board/main.kicad_pcb', kind: 'file', category: 'design' }], warnings: Array(),
+      excludedDirectoryCount: 1, excludedDirectories: [{ path: '.ai-work', reason: 'AI 工具运行目录' }],
+    };
+    const result = normalizeEngineeringProject({ ...legacyProject(), recognition, inventory });
+    expect(result?.recognition).toMatchObject({ edaTools: ['KiCad'], designArtifacts: ['BOM'] });
+    expect(result?.inventory).toMatchObject({ designFileCount: 1, bomFileCount: 1, excludedDirectoryCount: 1, excludedDirectories: [{ path: '.ai-work' }] });
+  });
 });

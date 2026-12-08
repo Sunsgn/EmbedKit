@@ -30,7 +30,7 @@ export interface ProjectEnvironmentRequirement {
   evidence: string;
 }
 
-export type ProjectRecognitionCategory = 'projectTypes' | 'frameworks' | 'ides' | 'toolchains' | 'buildSystems' | 'chipCandidates';
+export type ProjectRecognitionCategory = 'projectTypes' | 'frameworks' | 'ides' | 'edaTools' | 'toolchains' | 'buildSystems' | 'chipCandidates' | 'designArtifacts';
 export type ProjectRecognitionConfidence = 'low' | 'medium' | 'high';
 
 export interface ProjectRecognitionEvidence {
@@ -45,9 +45,11 @@ export interface ProjectRecognition {
   projectTypes: string[];
   frameworks: string[];
   ides: string[];
+  edaTools?: string[];
   toolchains: string[];
   buildSystems: string[];
   chipCandidates: string[];
+  designArtifacts?: string[];
   confidence: number;
   evidence: ProjectRecognitionEvidence[];
   unknowns: string[];
@@ -56,7 +58,7 @@ export interface ProjectRecognition {
 export interface ProjectInventoryEntry {
   path: string;
   kind: 'file' | 'directory';
-  category?: 'source' | 'config' | 'artifact' | 'other';
+  category?: 'source' | 'config' | 'design' | 'bom' | 'artifact' | 'other';
   byteLength?: number;
 }
 
@@ -67,12 +69,16 @@ export interface ProjectInventory {
   directoryCount: number;
   sourceFileCount: number;
   configFileCount: number;
+  designFileCount?: number;
+  bomFileCount?: number;
   artifactCount: number;
   maxFiles: number;
   maxDepth: number;
   truncated: boolean;
   limitReasons?: Array<'file-count' | 'depth' | 'timeout'>;
   unscannedDirectoryCount?: number;
+  excludedDirectoryCount?: number;
+  excludedDirectories?: Array<{ path: string; reason: string }>;
   entries: ProjectInventoryEntry[];
   warnings: string[];
 }

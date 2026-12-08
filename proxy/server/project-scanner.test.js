@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROJECT_SCAN_LIMITS, PROJECT_SCAN_PROFILES, scanProjectDirectory } from './project-scanner.js';
@@ -50,5 +50,48 @@ test('does not report truncation when a complete tree exactly matches the file l
     assert.equal(result.inventory.fileCount, 2);
     assert.equal(result.inventory.truncated, false);
     assert.deepEqual(result.inventory.limitReasons, []);
+  });
+});
+
+test('excludes AI runtime directories and reports why they were not inventoried', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-runtime-'));
+  try {
+    await mkdir(join(root, '.ai-work'));
+    await mkdir(join(root, '.ai'));
+    await mkdir(join(root, '.ai-engineering'));
+    await writeFile(join(root, '.ai-work', 'generated.c'), 'must not affect recognition');
+    await writeFile(join(root, '.ai', 'MERGED_CONSTRAINTS.md'), '# rules');
+    await writeFile(join(root, '.ai-engineering', 'RULES_INDEX.md'), '# index');
+    await writeFile(join(root, 'main.c'), 'int main(void){}');
+
+    const result = await scanProjectDirectory(root);
+
+    assert.equal(result.inventory.fileCount, 1);
+    assert.equal(result.inventory.directoryCount, 0);
+    assert.equal(result.inventory.excludedDirectoryCount, 3);
+    assert.deepEqual(result.inventory.excludedDirectories.map(item => item.path), ['.ai', '.ai-engineering', '.ai-work']);
+    assert.ok(result.inventory.excludedDirectories.every(item => item.reason.startsWith('AI ')));
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('recognizes KiCad, Altium and BOM evidence without guessing a firmware platform', async () => {
+  await withProject({
+    'controller.kicad_pro': '',
+    'controller.kicad_pcb': '',
+    'legacy.PrjPcb': '',
+    'legacy.SchDoc': '',
+    'controller_BOM.xlsx': '',
+  }, async root => {
+    const result = await scanProjectDirectory(root);
+
+    assert.deepEqual(result.recognition.projectTypes, ['电子硬件 / EDA 工程']);
+    assert.deepEqual(result.recognition.edaTools, ['KiCad', 'Altium Designer']);
+    assert.deepEqual(result.recognition.designArtifacts, ['BOM']);
+    assert.equal(result.inventory.designFileCount, 4);
+    assert.equal(result.inventory.bomFileCount, 1);
+    assert.equal(result.inventory.sourceFileCount, 0);
+    assert.ok(result.recognition.evidence.some(item => item.category === 'edaTools' && item.path === 'controller.kicad_pro' && item.confidence === 'high'));
+    assert.ok(result.recognition.evidence.some(item => item.category === 'designArtifacts' && item.path === 'controller_BOM.xlsx' && item.confidence === 'high'));
+    assert.ok(result.recognition.unknowns.includes('框架/RTOS未识别'));
   });
 });

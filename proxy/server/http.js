@@ -24,7 +24,7 @@ export function createHttpBoundary({ allowedOrigins: configuredOrigins, maxReque
       const message = data.error;
       data = { ...data, code: data.code || (status === 404 ? 'NOT_FOUND' : status === 403 ? 'FORBIDDEN' : status === 405 ? 'METHOD_NOT_ALLOWED' : status >= 500 ? 'AGENT_INTERNAL_ERROR' : 'INVALID_REQUEST'), message, details: data.details ?? null, recoverable: data.recoverable ?? status < 500 };
     }
-    res.writeHead(status, { 'Content-Type': 'application/json' });
+    res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
     res.end(JSON.stringify(data));
   };
 
