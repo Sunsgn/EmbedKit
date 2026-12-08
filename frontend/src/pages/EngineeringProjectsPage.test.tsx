@@ -16,7 +16,7 @@ import { listAiCliTools } from '../services/aiCli';
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
 vi.mock('../services/localFiles', () => ({ revokeLocalPath: vi.fn(), selectLocalDirectory: vi.fn() }));
-vi.mock('../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(), scanBoundProject: vi.fn(), scanSelectedProject: vi.fn() }));
+vi.mock('../services/projectScan', async importOriginal => ({ ...(await importOriginal<typeof import('../services/projectScan')>()), createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(), scanBoundProject: vi.fn(), scanSelectedProject: vi.fn() }));
 vi.mock('../services/constraintHub', () => ({ getConstraintHubStatus: vi.fn() }));
 vi.mock('../services/projectDirectory', () => ({ createProjectDirectory: vi.fn(), rollbackProjectDirectory: vi.fn() }));
 vi.mock('../services/projectConstraints', () => ({ installProjectConstraints: vi.fn(), rollbackProjectConstraints: vi.fn() }));
@@ -64,8 +64,10 @@ describe('EngineeringProjectsPage', () => {
 
   it('shows EDA, BOM and excluded runtime-directory evidence for a hardware project', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project,
-      recognition: { projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad', 'Altium Designer'], toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), designArtifacts: ['BOM'], confidence: 1, evidence: Array(), unknowns: Array() },
+      recognition: { projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad', 'Altium Designer'], toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), designArtifacts: ['BOM'], categoryConfidence: { projectTypes: 1, edaTools: 1, designArtifacts: 0.65 }, confidence: 1, evidence: Array(), unknowns: Array() },
       inventory: { scannedAt: '2026-12-08T00:00:00.000Z', fileCount: 6, directoryCount: 2, sourceFileCount: 0, configFileCount: 0, designFileCount: 4, bomFileCount: 2, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: false, excludedDirectoryCount: 3, excludedDirectories: [{ path: '.ai-work', reason: 'AI 工具运行目录' }], entries: Array(), warnings: Array() },
+      scanMetadata: { schemaVersion: 2, scannerVersion: 2, recognitionRuleVersion: 2, adapterVersions: { 'eda.kicad': '1.0.0', 'eda.altium': '1.0.0' }, scanFingerprint: 'a'.repeat(64) },
+      designAnalyses: [{ adapterId: 'eda.kicad', adapterVersion: '1.0.0', path: 'board/main.kicad_pcb', status: 'PASS', kind: 'kicad-pcb', summary: { footprintCount: 12 }, warnings: Array() }],
     }]);
     renderPage();
     await screen.findByRole('region', { name: '工程 AI 命令行对话' });
@@ -77,6 +79,9 @@ describe('EngineeringProjectsPage', () => {
     expect(summary).toHaveTextContent('BOM');
     expect(summary).toHaveTextContent('已排除 3 个运行、缓存或元数据目录');
     expect(screen.getByText('硬件设计').nextElementSibling).toHaveTextContent('4');
+    expect(screen.getByRole('region', { name: '工程扫描版本' })).toHaveTextContent('扫描器 v2 · 规则 v2 · 2 个适配器');
+    expect(screen.getByRole('region', { name: 'EDA 与 BOM 解析结果' })).toHaveTextContent('footprintCount=12');
+    expect(screen.getByRole('region', { name: '分类识别可信度' })).toHaveTextContent('设计资料65%');
   });
 
   it('opens project analysis with a refresh-safe project id in the URL', async () => {

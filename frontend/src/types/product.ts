@@ -50,9 +50,28 @@ export interface ProjectRecognition {
   buildSystems: string[];
   chipCandidates: string[];
   designArtifacts?: string[];
+  categoryConfidence?: Partial<Record<ProjectRecognitionCategory, number>>;
   confidence: number;
   evidence: ProjectRecognitionEvidence[];
   unknowns: string[];
+}
+
+export interface ProjectDesignAnalysis {
+  adapterId: string;
+  adapterVersion: string;
+  path: string;
+  status: 'PASS' | 'FAIL' | 'UNAVAILABLE';
+  kind: string;
+  summary: Record<string, string | number | boolean>;
+  warnings: Array<string>;
+}
+
+export interface ProjectScanMetadata {
+  schemaVersion: 2;
+  scannerVersion: number;
+  recognitionRuleVersion: number;
+  adapterVersions: Record<string, string>;
+  scanFingerprint: string;
 }
 
 export interface ProjectInventoryEntry {
@@ -117,6 +136,8 @@ export interface EngineeringProject {
   pathStatus?: 'available' | 'missing' | 'unverified';
   recognition?: ProjectRecognition;
   inventory?: ProjectInventory;
+  scanMetadata?: ProjectScanMetadata;
+  designAnalyses?: Array<ProjectDesignAnalysis>;
   artifacts?: ProjectArtifactSummary[];
   constraintIntent?: PortableConstraintIntent;
   createdAt: string;

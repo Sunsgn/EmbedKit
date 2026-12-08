@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PROJECT_SCAN_LIMITS, PROJECT_SCAN_PROFILES, scanProjectDirectory } from './project-scanner.js';
+import { PROJECT_RECOGNITION_LIMITS } from './project-recognition-adapters.js';
 
 const withProject = async (files, callback) => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-adapter-'));
@@ -91,7 +92,22 @@ test('recognizes KiCad, Altium and BOM evidence without guessing a firmware plat
     assert.equal(result.inventory.bomFileCount, 1);
     assert.equal(result.inventory.sourceFileCount, 0);
     assert.ok(result.recognition.evidence.some(item => item.category === 'edaTools' && item.path === 'controller.kicad_pro' && item.confidence === 'high'));
-    assert.ok(result.recognition.evidence.some(item => item.category === 'designArtifacts' && item.path === 'controller_BOM.xlsx' && item.confidence === 'high'));
+    assert.ok(result.recognition.evidence.some(item => item.category === 'designArtifacts' && item.path === 'controller_BOM.xlsx' && item.confidence === 'medium'));
     assert.ok(result.recognition.unknowns.includes('框架/RTOS未识别'));
+    assert.equal(result.recognition.categoryConfidence.edaTools, 1);
+    assert.match(result.scanFingerprint, /^[a-f0-9]{64}$/);
+    assert.equal(result.adapterVersions['eda.kicad'], '1.0.0');
+    assert.ok(result.analyses.some(item => item.adapterId === 'eda.altium' && item.status === 'UNAVAILABLE'));
   });
+});
+
+test('bounds EDA content analysis while retaining file classification', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-eda-limit-'));
+  try {
+    await Promise.all(Array.from({ length: PROJECT_RECOGNITION_LIMITS.maxAnalysisFiles + 1 }, (_, index) => writeFile(join(root, `board-${index}.kicad_pcb`), '(kicad_pcb)')));
+    const result = await scanProjectDirectory(root);
+    assert.equal(result.inventory.designFileCount, PROJECT_RECOGNITION_LIMITS.maxAnalysisFiles + 1);
+    assert.equal(result.analyses.length, PROJECT_RECOGNITION_LIMITS.maxAnalysisFiles);
+    assert.ok(result.inventory.warnings.some(item => item.includes('仅保留前述有界分析结果')));
+  } finally { await rm(root, { recursive: true, force: true }); }
 });

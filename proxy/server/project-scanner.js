@@ -1,7 +1,9 @@
 import { readdir, realpath, stat } from 'fs/promises';
 import { join, resolve } from 'path';
+import { createHash } from 'node:crypto';
+import { PROJECT_RECOGNITION_LIMITS, PROJECT_RECOGNITION_RULE_VERSION, projectRecognitionAdapters } from './project-recognition-adapters.js';
 
-export const PROJECT_SCANNER_API_VERSION = 1;
+export const PROJECT_SCANNER_API_VERSION = 2;
 export const PROJECT_SCAN_PROFILES = Object.freeze({
   standard: Object.freeze({ maxFiles: 5000, maxDepth: 12, timeoutMs: 10_000 }),
   extended: Object.freeze({ maxFiles: 50_000, maxDepth: 32, timeoutMs: 30_000 }),
@@ -18,14 +20,6 @@ const sourceExtensions = new Set(['.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.s
 const configNames = new Set(['cmakelists.txt', 'makefile', 'meson.build', 'platformio.ini', 'west.yml', 'prj.conf', 'freertosconfig.h', 'rtconfig.h']);
 const configExtensions = new Set(['.uvprojx', '.uvproj', '.ewp', '.eww', '.ioc', '.project', '.cproject', '.ld', '.icf', '.sct', '.dts', '.dtsi', '.yaml', '.yml']);
 const artifactExtensions = new Map([['.bin', 'bin'], ['.hex', 'hex'], ['.elf', 'elf'], ['.axf', 'elf'], ['.out', 'elf'], ['.map', 'map'], ['.srec', 'srec'], ['.s19', 'srec']]);
-const kicadExtensions = new Set(['.kicad_pro', '.kicad_sch', '.kicad_pcb']);
-const altiumExtensions = new Set(['.prjpcb', '.schdoc', '.pcbdoc']);
-const bomExtensions = new Set(['.csv', '.xlsx', '.xls']);
-
-function isBomFile(name, extension) {
-  return bomExtensions.has(extension) && /(?:^|[-_.\s])bom(?:[-_.\s]|$)/i.test(name.slice(0, -extension.length));
-}
-
 function addRecognition(recognition, category, value, relativePath, confidence, detail) {
   if (!recognition[category].includes(value)) recognition[category].push(value);
   if (!recognition.evidence.some(item => item.category === category && item.value === value && item.path === relativePath)) recognition.evidence.push({ category, value, path: relativePath, confidence, detail });
@@ -45,9 +39,12 @@ function recognizeFile(recognition, relativePath) {
   if (lower === 'rtconfig.h') addRecognition(recognition, 'frameworks', 'RT-Thread', normalized, 'high', '发现 rtconfig.h');
   if (lower === 'tx_api.h') addRecognition(recognition, 'frameworks', 'ThreadX / Azure RTOS', normalized, 'high', '发现 tx_api.h');
   if (extension === '.ioc') { addRecognition(recognition, 'projectTypes', 'MCU 固件工程', normalized, 'medium', '发现芯片配置工程文件'); const chip = name.replace(/\.ioc$/i, ''); if (/^(?:stm32|gd32|at32|ch32|hc32|mm32|n32)/i.test(chip)) addRecognition(recognition, 'chipCandidates', chip, normalized, 'medium', '由配置文件名推断，需结合工程配置确认'); }
-  if (kicadExtensions.has(extension)) { addRecognition(recognition, 'projectTypes', '电子硬件 / EDA 工程', normalized, 'high', '发现 KiCad 工程或设计文件'); addRecognition(recognition, 'edaTools', 'KiCad', normalized, 'high', `发现 ${extension} 文件`); }
-  if (altiumExtensions.has(extension)) { addRecognition(recognition, 'projectTypes', '电子硬件 / EDA 工程', normalized, 'high', '发现 Altium 工程或设计文件'); addRecognition(recognition, 'edaTools', 'Altium Designer', normalized, 'high', `发现 ${extension} 文件`); }
-  if (isBomFile(lower, extension)) { addRecognition(recognition, 'projectTypes', '电子硬件 / EDA 工程', normalized, 'medium', '发现 BOM 物料清单'); addRecognition(recognition, 'designArtifacts', 'BOM', normalized, 'high', '文件名和表格扩展名符合 BOM 物料清单特征'); }
+}
+
+function categoryConfidence(evidence) {
+  const scores = { high: 1, medium: 0.65, low: 0.35 }, grouped = {};
+  for (const item of evidence) grouped[item.category] = Math.max(grouped[item.category] || 0, scores[item.confidence] || 0);
+  return grouped;
 }
 
 export async function scanProjectDirectory(rootPath, options = {}) {
@@ -60,6 +57,8 @@ export async function scanProjectDirectory(rootPath, options = {}) {
   const inventory = { scannedAt: '', scanMode, fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, designFileCount: 0, bomFileCount: 0, artifactCount: 0, maxFiles, maxDepth, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, excludedDirectories: [], entries: [], warnings: [] };
   const limitReasons = new Set(), depthSamples = [];
   const artifacts = [], queue = [{ path: root, relativePath: '', depth: 0 }];
+  const analyses = Array(), scanHash = createHash('sha256');
+  let adapterCandidateCount = 0, adapterLimitReported = false;
   while (queue.length && inventory.fileCount < maxFiles) {
     if (Date.now() - startedAt > profile.timeoutMs) { limitReasons.add('timeout'); break; }
     const current = queue.shift(); let children;
@@ -67,6 +66,7 @@ export async function scanProjectDirectory(rootPath, options = {}) {
     catch (error) { inventory.warnings.push(`无法读取 ${current.relativePath || '.'}：${String(error.message || error).slice(0, 160)}`); continue; }
     children.sort((a, b) => a.name.localeCompare(b.name));
     for (const child of children) {
+      if (Date.now() - startedAt > profile.timeoutMs) { limitReasons.add('timeout'); break; }
       if (inventory.fileCount >= maxFiles) { limitReasons.add('file-count'); break; }
       const childRelative = current.relativePath ? `${current.relativePath}/${child.name}` : child.name, childPath = join(current.path, child.name);
       if (child.isSymbolicLink()) { inventory.warnings.push(`已跳过符号链接：${childRelative}`); continue; }
@@ -83,12 +83,19 @@ export async function scanProjectDirectory(rootPath, options = {}) {
       let info; try { info = await stat(childPath); } catch { inventory.warnings.push(`文件在扫描期间发生变化：${childRelative}`); continue; }
       inventory.fileCount += 1;
       const lower = child.name.toLowerCase(), extension = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : '';
-      const designFile = kicadExtensions.has(extension) || altiumExtensions.has(extension), bomFile = isBomFile(lower, extension);
-      const category = artifactExtensions.has(extension) ? 'artifact' : designFile ? 'design' : bomFile ? 'bom' : configNames.has(lower) || configExtensions.has(extension) || lower.endsWith('.mk') ? 'config' : sourceExtensions.has(extension) ? 'source' : 'other';
+      scanHash.update(`${childRelative.replace(/\\/g, '/')}\0${info.size}\0${Math.trunc(info.mtimeMs)}\n`);
+      let adapterResult = null;
+      if (projectRecognitionAdapters.supports(extension)) {
+        adapterCandidateCount += 1;
+        adapterResult = await projectRecognitionAdapters.inspect({ absolutePath: childPath, relativePath: childRelative, name: child.name, extension, byteLength: info.size }, { analyze: adapterCandidateCount <= PROJECT_RECOGNITION_LIMITS.maxAnalysisFiles });
+        if (adapterCandidateCount > PROJECT_RECOGNITION_LIMITS.maxAnalysisFiles && !adapterLimitReported) { inventory.warnings.push(`EDA/BOM 解析候选超过 ${PROJECT_RECOGNITION_LIMITS.maxAnalysisFiles} 个，仅保留前述有界分析结果`); adapterLimitReported = true; }
+      }
+      const category = adapterResult?.category || (artifactExtensions.has(extension) ? 'artifact' : configNames.has(lower) || configExtensions.has(extension) || lower.endsWith('.mk') ? 'config' : sourceExtensions.has(extension) ? 'source' : 'other');
       if (category === 'source') inventory.sourceFileCount += 1;
       if (category === 'config') inventory.configFileCount += 1;
       if (category === 'design') inventory.designFileCount += 1;
       if (category === 'bom') inventory.bomFileCount += 1;
+      if (adapterResult) { for (const item of adapterResult.recognition) addRecognition(recognition, item.category, item.value, childRelative, item.confidence, item.detail); if (adapterResult.analysis) analyses.push(adapterResult.analysis); }
       if (category === 'artifact') { inventory.artifactCount += 1; artifacts.push({ path: childRelative, kind: artifactExtensions.get(extension), byteLength: info.size, modifiedAt: info.mtime.toISOString() }); }
       if (inventory.entries.length < PROJECT_SCAN_LIMITS.maxEntries) inventory.entries.push({ path: childRelative, kind: 'file', category, byteLength: info.size });
       recognizeFile(recognition, childRelative);
@@ -103,5 +110,5 @@ export async function scanProjectDirectory(rootPath, options = {}) {
   for (const [field, label] of [['frameworks', '框架/RTOS'], ['ides', 'IDE'], ['edaTools', 'EDA工具'], ['toolchains', '工具链'], ['buildSystems', '构建系统'], ['chipCandidates', '芯片型号']]) if (!recognition[field].length) recognition.unknowns.push(`${label}未识别`);
   const scores = { high: 1, medium: 0.65, low: 0.35 }, evidenceScore = recognition.evidence.reduce((sum, item) => sum + scores[item.confidence], 0);
   inventory.scannedAt = new Date().toISOString();
-  return { schemaVersion: PROJECT_SCANNER_API_VERSION, rootName: root.split(/[\\/]/).filter(Boolean).pop() || root, durationMs: Date.now() - startedAt, recognition: { ...recognition, confidence: recognition.evidence.length ? Math.min(1, evidenceScore / Math.max(1, recognition.evidence.length)) : 0 }, inventory, artifacts: artifacts.slice(0, PROJECT_SCAN_LIMITS.maxArtifacts) };
+  return { schemaVersion: PROJECT_SCANNER_API_VERSION, scannerVersion: PROJECT_SCANNER_API_VERSION, recognitionRuleVersion: PROJECT_RECOGNITION_RULE_VERSION, adapterVersions: projectRecognitionAdapters.versions, scanFingerprint: scanHash.digest('hex'), rootName: root.split(/[\\/]/).filter(Boolean).pop() || root, durationMs: Date.now() - startedAt, recognition: { ...recognition, categoryConfidence: categoryConfidence(recognition.evidence), confidence: recognition.evidence.length ? Math.min(1, evidenceScore / Math.max(1, recognition.evidence.length)) : 0 }, inventory, analyses, artifacts: artifacts.slice(0, PROJECT_SCAN_LIMITS.maxArtifacts) };
 }

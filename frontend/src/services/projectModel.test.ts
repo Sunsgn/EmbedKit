@@ -40,7 +40,7 @@ describe('project model', () => {
 
   it('preserves bounded EDA recognition and excluded-directory evidence', () => {
     const recognition = {
-      projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad'],
+      projectTypes: ['电子硬件 / EDA 工程'], frameworks: Array(), ides: Array(), edaTools: ['KiCad'], categoryConfidence: { projectTypes: 1, edaTools: 1 },
       toolchains: Array(), buildSystems: Array(), chipCandidates: Array(), designArtifacts: ['BOM'], confidence: 1,
       evidence: [{ category: 'edaTools', value: 'KiCad', path: 'board/main.kicad_pcb', confidence: 'high', detail: 'marker' }], unknowns: Array(),
     };
@@ -50,8 +50,17 @@ describe('project model', () => {
       entries: [{ path: 'board/main.kicad_pcb', kind: 'file', category: 'design' }], warnings: Array(),
       excludedDirectoryCount: 1, excludedDirectories: [{ path: '.ai-work', reason: 'AI 工具运行目录' }],
     };
-    const result = normalizeEngineeringProject({ ...legacyProject(), recognition, inventory });
-    expect(result?.recognition).toMatchObject({ edaTools: ['KiCad'], designArtifacts: ['BOM'] });
+    const scanMetadata = { schemaVersion: 2, scannerVersion: 2, recognitionRuleVersion: 2, adapterVersions: { 'eda.kicad': '1.0.0' }, scanFingerprint: 'a'.repeat(64) };
+    const designAnalyses = [{ adapterId: 'eda.kicad', adapterVersion: '1.0.0', path: 'board/main.kicad_pcb', status: 'PASS', kind: 'kicad-pcb', summary: { footprintCount: 12 }, warnings: Array() }];
+    const result = normalizeEngineeringProject({ ...legacyProject(), recognition, inventory, scanMetadata, designAnalyses });
+    expect(result?.recognition).toMatchObject({ edaTools: ['KiCad'], designArtifacts: ['BOM'], categoryConfidence: { projectTypes: 1, edaTools: 1 } });
     expect(result?.inventory).toMatchObject({ designFileCount: 1, bomFileCount: 1, excludedDirectoryCount: 1, excludedDirectories: [{ path: '.ai-work' }] });
+    expect(result?.scanMetadata).toMatchObject({ scannerVersion: 2, recognitionRuleVersion: 2 });
+    expect(result?.designAnalyses?.[0]).toMatchObject({ status: 'PASS', summary: { footprintCount: 12 } });
+  });
+
+  it('rejects malformed scan metadata and unbounded analysis evidence', () => {
+    expect(normalizeEngineeringProject({ ...legacyProject(), scanMetadata: { schemaVersion: 2, scanFingerprint: 'bad' } })).toBeNull();
+    expect(normalizeEngineeringProject({ ...legacyProject(), designAnalyses: Array(201).fill({}) })).toBeNull();
   });
 });

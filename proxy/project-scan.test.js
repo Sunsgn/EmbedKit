@@ -19,7 +19,7 @@ test('scans a real project tree and reports deterministic evidence and artifacts
 
     const result = await scanProjectDirectory(root);
 
-    assert.equal(result.schemaVersion, 1);
+    assert.equal(result.schemaVersion, 2);
     assert.equal(result.inventory.fileCount, 5);
     assert.equal(result.inventory.sourceFileCount, 1);
     assert.equal(result.inventory.configFileCount, 3);

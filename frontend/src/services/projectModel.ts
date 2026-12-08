@@ -6,10 +6,12 @@ import {
   type ProjectFeatureSource,
   type ProjectFeatureStatus,
   type ProjectArtifactSummary,
+  type ProjectDesignAnalysis,
   type ProjectInventory,
   type ProjectRecognition,
   type ProjectRecognitionCategory,
   type ProjectRecognitionConfidence,
+  type ProjectScanMetadata,
 } from '../types/product';
 import { parsePortableConstraintIntent } from '../features/project/constraintIntegrationIntent';
 
@@ -21,6 +23,7 @@ const FEATURE_LIST_LIMIT = 100;
 const PROJECT_INVENTORY_ENTRY_LIMIT = 800;
 const PROJECT_ARTIFACT_LIMIT = 500;
 const PROJECT_RECOGNITION_EVIDENCE_LIMIT = 500;
+const PROJECT_DESIGN_ANALYSIS_LIMIT = 200;
 
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 const text = (value: unknown, limit = PROJECT_TEXT_LIMIT) => typeof value === 'string' ? value.slice(0, limit) : '';
@@ -76,7 +79,25 @@ function parseRecognition(value: unknown): ProjectRecognition | undefined | null
   });
   if (evidence.some(item => item === null)) return null;
   const list = (key: 'projectTypes' | 'frameworks' | 'ides' | 'edaTools' | 'toolchains' | 'buildSystems' | 'chipCandidates' | 'designArtifacts') => textList(value[key], 100);
-  return { projectTypes: list('projectTypes'), frameworks: list('frameworks'), ides: list('ides'), edaTools: list('edaTools'), toolchains: list('toolchains'), buildSystems: list('buildSystems'), chipCandidates: list('chipCandidates'), designArtifacts: list('designArtifacts'), confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0, evidence: evidence as ProjectRecognition['evidence'], unknowns: textList(value.unknowns, 100) };
+  const categoryConfidence = isObject(value.categoryConfidence) ? Object.fromEntries(Object.entries(value.categoryConfidence).filter(([key, score]) => recognitionCategories.has(key as ProjectRecognitionCategory) && typeof score === 'number' && Number.isFinite(score)).map(([key, score]) => [key, Math.max(0, Math.min(1, Number(score)))])) : {};
+  return { projectTypes: list('projectTypes'), frameworks: list('frameworks'), ides: list('ides'), edaTools: list('edaTools'), toolchains: list('toolchains'), buildSystems: list('buildSystems'), chipCandidates: list('chipCandidates'), designArtifacts: list('designArtifacts'), categoryConfidence, confidence: typeof value.confidence === 'number' && Number.isFinite(value.confidence) ? Math.max(0, Math.min(1, value.confidence)) : 0, evidence: evidence as ProjectRecognition['evidence'], unknowns: textList(value.unknowns, 100) };
+}
+
+function parseScanMetadata(value: unknown): ProjectScanMetadata | undefined | null {
+  if (value === undefined) return undefined;
+  if (!isObject(value) || value.schemaVersion !== 2 || !Number.isSafeInteger(value.scannerVersion) || !Number.isSafeInteger(value.recognitionRuleVersion) || typeof value.scanFingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(value.scanFingerprint) || !isObject(value.adapterVersions) || Object.keys(value.adapterVersions).length > 50) return null;
+  if (!Object.entries(value.adapterVersions).every(([key, version]) => /^[a-z0-9._-]{1,100}$/i.test(key) && typeof version === 'string' && version.length <= 50)) return null;
+  return { schemaVersion: 2, scannerVersion: nonNegativeInteger(value.scannerVersion), recognitionRuleVersion: nonNegativeInteger(value.recognitionRuleVersion), adapterVersions: value.adapterVersions as Record<string, string>, scanFingerprint: value.scanFingerprint };
+}
+
+function parseDesignAnalyses(value: unknown): Array<ProjectDesignAnalysis> | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > PROJECT_DESIGN_ANALYSIS_LIMIT) return null;
+  const parsed = value.map(item => {
+    if (!isObject(item) || typeof item.adapterId !== 'string' || typeof item.adapterVersion !== 'string' || typeof item.path !== 'string' || !['PASS', 'FAIL', 'UNAVAILABLE'].includes(String(item.status)) || typeof item.kind !== 'string' || !isObject(item.summary) || Object.keys(item.summary).length > 50 || !Object.values(item.summary).every(entry => ['string', 'number', 'boolean'].includes(typeof entry)) || !Array.isArray(item.warnings) || item.warnings.length > 50) return null;
+    return { adapterId: text(item.adapterId, 100), adapterVersion: text(item.adapterVersion, 50), path: text(item.path, 1000), status: item.status as ProjectDesignAnalysis['status'], kind: text(item.kind, 100), summary: item.summary as ProjectDesignAnalysis['summary'], warnings: textList(item.warnings, 50) };
+  });
+  return parsed.some(item => item === null) ? null : parsed as Array<ProjectDesignAnalysis>;
 }
 
 function parseInventory(value: unknown): ProjectInventory | undefined | null {
@@ -111,9 +132,9 @@ export function normalizeEngineeringProject(value: unknown): EngineeringProject 
   if (!Array.isArray(rawFeatures) || rawFeatures.length > PROJECT_FEATURE_LIMIT || !Array.isArray(rawRequirements) || rawRequirements.length > PROJECT_ENVIRONMENT_REQUIREMENT_LIMIT) return null;
   const features = rawFeatures.map(parseFeature);
   const environmentRequirements = rawRequirements.map(parseRequirement);
-  const recognition = parseRecognition(value.recognition), inventory = parseInventory(value.inventory), artifacts = parseArtifacts(value.artifacts);
+  const recognition = parseRecognition(value.recognition), inventory = parseInventory(value.inventory), artifacts = parseArtifacts(value.artifacts), scanMetadata = parseScanMetadata(value.scanMetadata), designAnalyses = parseDesignAnalyses(value.designAnalyses);
   const constraintIntent = value.constraintIntent === undefined ? undefined : parsePortableConstraintIntent(value.constraintIntent);
-  if (features.some(item => item === null) || environmentRequirements.some(item => item === null) || recognition === null || inventory === null || artifacts === null || constraintIntent === null) return null;
+  if (features.some(item => item === null) || environmentRequirements.some(item => item === null) || recognition === null || inventory === null || artifacts === null || scanMetadata === null || designAnalyses === null || constraintIntent === null) return null;
   const sourceDisplayName = text(isObject(value.source) ? value.source.displayName : '', 300).split(/[\\/]/).filter(Boolean).pop() ?? '';
   const sourceValue = isObject(value.source) && ['local-directory', 'archive', 'manual'].includes(String(value.source.kind)) ? { kind: value.source.kind as 'local-directory' | 'archive' | 'manual', displayName: sourceDisplayName } : { kind: 'manual' as const, displayName: '' };
   const pathStatus = ['available', 'missing', 'unverified'].includes(String(value.pathStatus)) ? value.pathStatus as EngineeringProject['pathStatus'] : 'unverified';
@@ -135,6 +156,8 @@ export function normalizeEngineeringProject(value: unknown): EngineeringProject 
     pathStatus,
     ...(recognition ? { recognition } : {}),
     ...(inventory ? { inventory } : {}),
+    ...(scanMetadata ? { scanMetadata } : {}),
+    ...(designAnalyses ? { designAnalyses } : {}),
     artifacts,
     ...(constraintIntent ? { constraintIntent } : {}),
     createdAt: typeof value.createdAt === 'string' ? value.createdAt : value.updatedAt,
