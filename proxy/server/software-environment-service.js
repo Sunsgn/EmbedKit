@@ -152,8 +152,10 @@ export function createSoftwareEnvironmentService({
       managedInstallations.set(installation.id, installation); await saveManaged();
       job.state = 'passed'; job.progress = 100; job.installation = { ...installation, verificationArgs: undefined }; job.installPath = job.targetPath; pushEvent(job, 'info', `安装完成并验证版本 ${version}`);
     } catch (error) {
-      job.state = job.cancelRequested || /cancelled/i.test(error.message) ? 'cancelled' : 'failed'; job.error = error.message; pushEvent(job, 'error', error.message);
+      const terminalState = job.cancelRequested || /cancelled/i.test(error.message) ? 'cancelled' : 'failed';
+      job.error = error.message; pushEvent(job, 'error', error.message);
       if (targetCreated) await rm(job.cleanupPath || job.targetPath, { recursive: true, force: true }).catch(() => undefined);
+      job.state = terminalState;
     } finally { job.finishedAt = new Date().toISOString(); job.request = null; await rm(archivePath, { force: true }).catch(() => undefined); }
   };
   const startJob = async options => {
