@@ -45,7 +45,7 @@ export function createProjectConstraintAuditor({ sourceRoot, getSelection, now =
   if (!sourceRoot || typeof getSelection !== 'function') throw new Error('Constraint auditor requires a package source and authorized directory selections')
   if (![auditTtlMs, maxAudits, maxTargets, maxEntries, maxDepth, maxFileBytes, maxTotalBytes].every(Number.isSafeInteger) || auditTtlMs < 1 || maxAudits < 1 || maxTargets < 1 || maxEntries < 1 || maxDepth < 1 || maxFileBytes < 1 || maxTotalBytes < 1) throw new Error('Constraint auditor limits must be positive safe integers')
   const audits = new Map()
-  const pruneExpired = () => { const timestamp = now(); for (const [id, audit] of audits) if (Date.parse(audit.expiresAt) <= timestamp) audits.delete(id) }
+  const pruneExpired = () => { const timestamp = now(); for (const [id, record] of audits) if (Date.parse(record.result.expiresAt) <= timestamp) audits.delete(id) }
   const reserveAuditSlot = () => { pruneExpired(); while (audits.size >= maxAudits) audits.delete(audits.keys().next().value) }
 
   async function audit({ selectionId } = {}) {
@@ -146,15 +146,20 @@ export function createProjectConstraintAuditor({ sourceRoot, getSelection, now =
       summary: { targets: items.length, missing: items.filter(item => item.governanceStatus === 'missing').length, current: items.filter(item => item.governanceStatus === 'current').length, customized: items.filter(item => item.governanceStatus === 'project-customized').length, blocking: blocking.length, bytesRead: totalBytes },
       items,
     }
-    reserveAuditSlot(); audits.set(auditId, result); return result
+    reserveAuditSlot(); audits.set(auditId, { result, selectionId, root: canonicalRoot }); return result
   }
 
   function get(auditId) {
     if (typeof auditId !== 'string' || !/^[0-9a-f-]{36}$/i.test(auditId)) throw new ProjectConstraintAuditError('INVALID_AUDIT_ID', 'Audit ID is invalid')
-    pruneExpired(); const audit = audits.get(auditId)
-    if (!audit) throw new ProjectConstraintAuditError('AUDIT_NOT_FOUND', 'Constraint audit is missing or expired', 404)
-    return audit
+    pruneExpired(); const record = audits.get(auditId)
+    if (!record) throw new ProjectConstraintAuditError('AUDIT_NOT_FOUND', 'Constraint audit is missing or expired', 404)
+    return record.result
   }
 
-  return { audit, get }
+  function resolveContext(auditId) {
+    get(auditId)
+    return audits.get(auditId)
+  }
+
+  return { audit, get, resolveContext }
 }

@@ -267,6 +267,7 @@ test('reports local agent version and capabilities', async () => {
   assert.ok(result.capabilities.includes('elf-analysis'));
   assert.ok(result.capabilities.includes('software-environment'));
   assert.ok(result.capabilities.includes('software-installation'));
+  assert.ok(result.capabilities.includes('constraint-plan-v1'));
   assert.ok(result.capabilities.includes('serial-driver-diagnostics'));
   assert.equal(result.capabilities.includes('serial-driver-installation'), process.platform === 'win32');
   assert.ok(result.capabilities.includes('part-source-status'));
@@ -495,6 +496,33 @@ test('audits an authorized project without changing files or exposing its local 
     const unauthorized = await unauthorizedResponse.json();
     assert.equal(unauthorized.code, 'SELECTION_NOT_AUTHORIZED');
     assert.equal(unauthorized.message.includes(project), false);
+  } finally { configureFilePickerAdapter(null); await rm(project, { recursive: true, force: true }); }
+});
+
+test('creates and retrieves a bounded read-only constraint integration plan', async () => {
+  const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-plan-api-'));
+  const instructions = '# Existing private project instructions\n';
+  await writeFile(join(project, 'AGENTS.md'), instructions);
+  configureFilePickerAdapter({ select: async () => ({ path: project }) });
+  try {
+    const selected = await (await fetch(`${agentBaseUrl}/api/files/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'directory' }) })).json();
+    const audit = await (await fetch(`${agentBaseUrl}/api/projects/constraints/audits`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId: selected.selectionId }) })).json();
+    const catalogResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/adapters`), catalog = await catalogResponse.json();
+    assert.equal(catalogResponse.status, 200);
+    assert.equal(catalog.schema, 'embedkit.constraint-adapter-catalog');
+    assert.ok(catalog.adapters.some(adapter => adapter.id === 'codex-project-instructions'));
+    const response = await fetch(`${agentBaseUrl}/api/projects/constraints/plans`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ auditId: audit.auditId, adapterIds: ['codex-project-instructions'] }) });
+    assert.equal(response.status, 201);
+    const plan = await response.json();
+    assert.equal(plan.schema, 'embedkit.constraint-integration-plan');
+    assert.equal(plan.status, 'awaiting-approval');
+    assert.match(plan.planDigest, /^[a-f0-9]{64}$/);
+    assert.equal(JSON.stringify(plan).includes(project), false);
+    assert.equal(JSON.stringify(plan).includes('Existing private project instructions'), false);
+    assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), instructions);
+    const fetched = await fetch(`${agentBaseUrl}/api/projects/constraints/plans/${plan.planId}`);
+    assert.equal(fetched.status, 200);
+    assert.deepEqual(await fetched.json(), plan);
   } finally { configureFilePickerAdapter(null); await rm(project, { recursive: true, force: true }); }
 });
 

@@ -13,6 +13,8 @@ import { createBuildService, createBuildCommand, parseBuildDiagnostic } from './
 import { scanProjectDirectory } from './server/project-scanner.js';
 import { createProjectDirectoryService } from './server/project-directory-service.js';
 import { createProjectConstraintAuditor } from './server/project-constraint-auditor.js';
+import { createProjectConstraintAdapterRegistry } from './server/project-constraint-adapters.js';
+import { createProjectConstraintPlanner } from './server/project-constraint-planner.js';
 import { createProjectConstraintInstaller } from './server/project-constraint-installer.js';
 import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
@@ -210,6 +212,8 @@ const fileSelectionService = createFileSelectionService({
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE });
 const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
 const projectConstraintAuditor = createProjectConstraintAuditor({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, toolVersion: AGENT_VERSION });
+const projectConstraintAdapterRegistry = createProjectConstraintAdapterRegistry();
+const projectConstraintPlanner = createProjectConstraintPlanner({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, resolveAuditContext: projectConstraintAuditor.resolveContext, adapterRegistry: projectConstraintAdapterRegistry });
 const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
 const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
@@ -311,6 +315,9 @@ registerFileAnalysisRoutes(agentRouter, {
   rollbackProjectDirectory: projectDirectoryService.rollback,
   auditProjectConstraints: projectConstraintAuditor.audit,
   getProjectConstraintAudit: projectConstraintAuditor.get,
+  listProjectConstraintAdapters: projectConstraintAdapterRegistry.list,
+  planProjectConstraints: projectConstraintPlanner.create,
+  getProjectConstraintPlan: projectConstraintPlanner.get,
   installProjectConstraints: async req => projectConstraintInstaller.install(await readJSONBody(req)),
   rollbackProjectConstraints: projectConstraintInstaller.rollback,
   revokeSelection: fileSelectionService.revoke,

@@ -1,0 +1,125 @@
+import { randomUUID } from 'node:crypto'
+import { lstat, readFile, realpath } from 'node:fs/promises'
+import { join, resolve } from 'node:path'
+import { PROJECT_CONSTRAINT_ROUTE, mergeConstraintEntry } from './project-constraint-entry.js'
+import { collectConstraintPackage, sha256 } from './project-constraint-package.js'
+
+const BLOCKING_STATUSES = new Set(['legacy-unknown', 'managed-modified', 'conflict', 'unsupported'])
+
+export class ProjectConstraintPlanError extends Error {
+  constructor(code, message, status = 400) { super(message); this.name = 'ProjectConstraintPlanError'; this.code = code; this.status = status }
+}
+
+const deepFreeze = value => {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value
+  Object.freeze(value)
+  for (const child of Object.values(value)) deepFreeze(child)
+  return value
+}
+
+async function pathInfo(path) { try { return await lstat(path) } catch (error) { if (error?.code === 'ENOENT') return null; throw error } }
+
+async function readDirectFile(root, relativePath) {
+  const segments = relativePath.split('/'), target = join(root, ...segments)
+  let current = root
+  for (let index = 0; index < segments.length; index += 1) {
+    current = join(current, segments[index])
+    const info = await pathInfo(current)
+    if (!info) return null
+    if (info.isSymbolicLink()) throw new ProjectConstraintPlanError('UNSAFE_PLAN_TARGET', `Plan target uses an indirect path: ${relativePath}`, 409)
+    if (index < segments.length - 1 && !info.isDirectory()) throw new ProjectConstraintPlanError('UNSAFE_PLAN_TARGET', `Plan target parent is not a directory: ${relativePath}`, 409)
+  }
+  const info = await pathInfo(target)
+  if (!info?.isFile()) throw new ProjectConstraintPlanError('UNSAFE_PLAN_TARGET', `Plan target is not a direct file: ${relativePath}`, 409)
+  return readFile(target)
+}
+
+const digestPlan = input => sha256(JSON.stringify(input))
+
+export function createProjectConstraintPlanner({ sourceRoot, getSelection, resolveAuditContext, adapterRegistry, now = Date.now, planTtlMs = 10 * 60 * 1000, maxPlans = 32, maxActions = 128, maxPreviewBytes = 2 * 1024 * 1024 } = {}) {
+  if (!sourceRoot || typeof getSelection !== 'function' || typeof resolveAuditContext !== 'function' || !adapterRegistry) throw new Error('Constraint planner requires package, authorization, audit, and adapter dependencies')
+  if (![planTtlMs, maxPlans, maxActions, maxPreviewBytes].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error('Constraint planner limits must be positive safe integers')
+  const plans = new Map()
+  const prune = () => { const timestamp = now(); for (const [id, plan] of plans) if (Date.parse(plan.expiresAt) <= timestamp) plans.delete(id) }
+  const store = plan => { prune(); while (plans.size >= maxPlans) plans.delete(plans.keys().next().value); plans.set(plan.planId, plan) }
+
+  async function create({ auditId, adapterIds } = {}) {
+    if (typeof auditId !== 'string') throw new ProjectConstraintPlanError('INVALID_AUDIT_ID', 'An audit ID is required')
+    let context
+    try { context = resolveAuditContext(auditId) }
+    catch (error) { if (error?.name === 'ProjectConstraintAuditError') throw new ProjectConstraintPlanError(error.code, error.message, error.status); throw error }
+    let adapters
+    try { adapters = adapterRegistry.resolve(adapterIds) }
+    catch (error) { throw new ProjectConstraintPlanError('INVALID_ADAPTER_SELECTION', error.message) }
+    let selection
+    try { selection = getSelection(context.selectionId, 'directory') }
+    catch { throw new ProjectConstraintPlanError('SELECTION_NOT_AUTHORIZED', 'Directory authorization expired after the audit', 403) }
+    const root = await realpath(resolve(selection.path))
+    if (root !== context.root) throw new ProjectConstraintPlanError('AUDIT_AUTHORIZATION_CHANGED', 'The authorized project root changed after the audit', 409)
+    const { files, packageDigest } = await collectConstraintPackage(resolve(sourceRoot))
+    if (packageDigest !== context.result.packageDigest) throw new ProjectConstraintPlanError('PACKAGE_CHANGED_AFTER_AUDIT', 'The constraint package changed after the audit', 409)
+    const selectedPaths = new Map()
+    for (const adapter of adapters) for (const path of adapter.targetPaths) selectedPaths.set(path, adapter.id)
+    for (const [path] of files) if (path.startsWith('.ai-engineering/')) selectedPaths.set(path, 'constraint-package')
+    selectedPaths.delete('.ai-engineering/README.md')
+    const auditItems = new Map(context.result.items.map(item => [item.path, item]))
+    const blockingItems = context.result.items.filter(item => BLOCKING_STATUSES.has(item.governanceStatus))
+    const timestamp = now(), expiresAtMs = Math.min(timestamp + planTtlMs, Date.parse(context.result.expiresAt)), planId = randomUUID()
+    if (blockingItems.length) {
+      const issueCodes = [...new Set(blockingItems.flatMap(item => item.issueCodes))].sort()
+      const core = { auditId, packageDigest, adapterIds: adapters.map(item => item.id), status: 'blocked', issueCodes }
+      const plan = deepFreeze({
+        schema: 'embedkit.constraint-integration-plan', schemaVersion: 1, planId, planDigest: digestPlan(core),
+        createdAt: new Date(timestamp).toISOString(), expiresAt: new Date(expiresAtMs).toISOString(), status: 'blocked', canApprove: false,
+        approval: { status: 'blocked-by-audit', requiresDigest: true }, audit: { auditId, packageDigest },
+        adapters: adapters.map(item => ({ id: item.id, adapterVersion: item.adapterVersion, client: item.client })),
+        summary: { targets: selectedPaths.size, actions: 0, creates: 0, updates: 0, unchanged: 0, previewBytes: 0, blocking: blockingItems.length },
+        blockingItems: blockingItems.map(item => ({ path: item.path, governanceStatus: item.governanceStatus, issueCodes: item.issueCodes })),
+        actions: [], limits: { maxActions, maxPreviewBytes },
+      })
+      store(plan); return plan
+    }
+
+    const actions = [], unchanged = []
+    let previewBytes = 0
+    for (const [relativePath, adapterId] of [...selectedPaths].sort(([left], [right]) => left.localeCompare(right))) {
+      const auditItem = auditItems.get(relativePath)
+      if (!auditItem) throw new ProjectConstraintPlanError('AUDIT_TARGET_MISSING', `Audit did not cover plan target: ${relativePath}`, 409)
+      const current = await readDirectFile(root, relativePath)
+      if ((auditItem.kind === 'missing') !== (current === null) || (current && auditItem.sha256 !== sha256(current))) throw new ProjectConstraintPlanError('PROJECT_CHANGED_AFTER_AUDIT', `Project target changed after audit: ${relativePath}`, 409)
+      const source = files.get(relativePath)
+      if (!source) throw new ProjectConstraintPlanError('ADAPTER_SOURCE_MISSING', `Constraint package does not provide adapter target: ${relativePath}`, 500)
+      const desired = current === null ? source : relativePath.startsWith('.ai-engineering/') ? source : mergeConstraintEntry(current, source)
+      if (current && sha256(current) === sha256(desired)) { unchanged.push(relativePath); continue }
+      const previewContent = relativePath.startsWith('.ai-engineering/') ? desired.toString('utf8') : PROJECT_CONSTRAINT_ROUTE
+      previewBytes += Buffer.byteLength(previewContent)
+      if (actions.length + 1 > maxActions) throw new ProjectConstraintPlanError('PLAN_ACTION_LIMIT', `Constraint plan exceeds ${maxActions} actions`, 413)
+      if (previewBytes > maxPreviewBytes) throw new ProjectConstraintPlanError('PLAN_PREVIEW_LIMIT', `Constraint plan preview exceeds ${maxPreviewBytes} bytes`, 413)
+      actions.push({
+        actionId: `file-${String(actions.length + 1).padStart(3, '0')}`, operation: current === null ? 'create' : 'update', path: relativePath,
+        owner: relativePath.startsWith('.ai-engineering/') ? 'package-managed' : 'project-owned', adapterId,
+        before: current === null ? { exists: false } : { exists: true, sha256: sha256(current), byteLength: current.length },
+        after: { sha256: sha256(desired), byteLength: desired.length },
+        preview: { encoding: 'utf-8', rendering: relativePath.startsWith('.ai-engineering/') ? 'complete-target' : 'append-managed-block', content: previewContent },
+      })
+    }
+    const core = { auditId, packageDigest, adapterIds: adapters.map(item => item.id), actions: actions.map(({ preview, ...action }) => ({ ...action, previewSha256: sha256(preview.content) })) }
+    const plan = deepFreeze({
+      schema: 'embedkit.constraint-integration-plan', schemaVersion: 1, planId, planDigest: digestPlan(core),
+      createdAt: new Date(timestamp).toISOString(), expiresAt: new Date(expiresAtMs).toISOString(), status: 'awaiting-approval', canApprove: true,
+      approval: { status: 'not-approved', requiresDigest: true }, audit: { auditId, packageDigest },
+      adapters: adapters.map(item => ({ id: item.id, adapterVersion: item.adapterVersion, client: item.client })),
+      summary: { targets: selectedPaths.size, actions: actions.length, creates: actions.filter(item => item.operation === 'create').length, updates: actions.filter(item => item.operation === 'update').length, unchanged: unchanged.length, previewBytes, blocking: 0 },
+      unchangedPaths: unchanged, actions, limits: { maxActions, maxPreviewBytes },
+    })
+    store(plan); return plan
+  }
+
+  function get(planId) {
+    if (typeof planId !== 'string' || !/^[0-9a-f-]{36}$/i.test(planId)) throw new ProjectConstraintPlanError('INVALID_PLAN_ID', 'Plan ID is invalid')
+    prune(); const plan = plans.get(planId)
+    if (!plan) throw new ProjectConstraintPlanError('PLAN_NOT_FOUND', 'Constraint plan is missing or expired', 404)
+    return plan
+  }
+  return Object.freeze({ create, get })
+}
