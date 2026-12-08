@@ -132,7 +132,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     sessions.set(session.id, session); return publicSession(session);
   };
   const sendMessage = async (id, promptValue, requestedIdleTimeoutMs, requestedAccessMode) => {
-    prune(); const session = sessions.get(id); if (!session) throw new Error('AI CLI session is missing or expired'); if (running.has(id)) throw new Error('AI CLI session already has a running request');
+    prune(); const session = sessions.get(id); if (!session) throw new AiCliRequestError('AI CLI session is missing or expired', { code: 'AI_CLI_SESSION_MISSING', statusCode: 404 }); if (running.has(id)) throw new Error('AI CLI session already has a running request');
     const prompt = typeof promptValue === 'string' ? promptValue.trim() : ''; if (!prompt || prompt.length > MAX_PROMPT_CHARS || /\0/.test(prompt)) throw new Error(`Prompt must contain 1-${MAX_PROMPT_CHARS} characters`);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
     const effectivePrompt = session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt;

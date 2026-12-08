@@ -73,6 +73,19 @@ describe('ProjectCliChat', () => {
     expect(screen.queryByText('目录重新授权')).not.toBeInTheDocument();
   });
 
+  it('reconnects and retries once when an Agent restart invalidates the in-memory session', async () => {
+    const restarted = { ...session, id: 'session-after-restart' };
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce(restarted);
+    vi.mocked(sendAiCliMessage).mockRejectedValueOnce(Object.assign(new Error('session missing'), { code: 'AI_CLI_SESSION_MISSING' })).mockResolvedValueOnce({ schemaVersion: 1, session: { ...restarted, turnCount: 1 }, message: { role: 'assistant', content: '重连后已回复' } });
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '继续分析' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    expect(await screen.findByText('重连后已回复')).toBeVisible();
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1');
+    expect(sendAiCliMessage).toHaveBeenNthCalledWith(2, 'session-after-restart', '继续分析', 1_800_000, 'elevated');
+  });
+
   it('shows both paths when a different directory is selected', async () => {
     saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-2', path: 'D:\\projects\\another', expiresAt: new Date(Date.now() + 60_000).toISOString() });
     render(<ProjectCliChat project={project} binding={binding} />);

@@ -110,7 +110,14 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     const prompt = input.trim(), userMessage: ChatMessage = { role: 'user', content: prompt };
     cancelRequestedRef.current = false; setInput(''); appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true); setError('');
     try { const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); }
-    catch (reason) { finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(reason instanceof Error ? reason.message : String(reason)); }
+    catch (reason) {
+      let failure = reason;
+      if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
+        const recreated = await createAiCliSession(session.toolId, '', '', bindingId), result = await sendAiCliMessage(recreated.id, prompt, idleTimeoutMinutes * 60_000, accessMode);
+        summaryToolNameRef.current = recreated.toolName; setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); return;
+      } catch (retryReason) { failure = retryReason; }
+      finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure));
+    }
     finally { setRunning(false); }
   };
   const cancel = async () => { if (!session) return; cancelRequestedRef.current = true; await cancelAiCliMessage(session.id).catch(() => undefined); setRunning(false); };

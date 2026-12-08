@@ -141,6 +141,12 @@ test('rejects oversized prompts before starting a process', async () => {
   await assert.rejects(() => service.sendMessage(session.id, 'valid', 60_000, 'full-access'), /read-only, workspace-write, or elevated/);
 });
 
+test('classifies a session lost after Local Agent restart as recoverable', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner: () => { throw new Error('must not spawn'); }, platform: 'test' });
+  await assert.rejects(service.sendMessage('11111111-1111-4111-8111-111111111111', 'inspect'), error => error.code === 'AI_CLI_SESSION_MISSING' && error.statusCode === 404 && error.recoverable === true);
+});
+
 test('switches tools by reusing an authorized session directory', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-switch-'));
   const adapters = ['codex', 'claude'].map(id => ({ id, name: id, versionArgs: ['--version'], resolve: async () => id, args: () => [], parse: () => ({ content: 'ok' }) }));
