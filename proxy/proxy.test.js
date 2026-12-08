@@ -268,6 +268,7 @@ test('reports local agent version and capabilities', async () => {
   assert.ok(result.capabilities.includes('software-environment'));
   assert.ok(result.capabilities.includes('software-installation'));
   assert.ok(result.capabilities.includes('constraint-plan-v1'));
+  assert.ok(result.capabilities.includes('constraint-recovery-v1'));
   assert.ok(result.capabilities.includes('serial-driver-diagnostics'));
   assert.equal(result.capabilities.includes('serial-driver-installation'), process.platform === 'win32');
   assert.ok(result.capabilities.includes('part-source-status'));
@@ -500,7 +501,8 @@ test('audits an authorized project without changing files or exposing its local 
 });
 
 test('creates and retrieves a bounded read-only constraint integration plan', async () => {
-  const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-plan-api-'));
+  const project = await mkdtemp(join(tmpdir(), 'embedkit-constraint-plan-api-')), operationState = await mkdtemp(join(tmpdir(), 'embedkit-constraint-operation-api-'));
+  process.env.EMBEDKIT_CONSTRAINT_OPERATION_ROOT = operationState;
   const instructions = '# Existing private project instructions\n';
   await writeFile(join(project, 'AGENTS.md'), instructions);
   configureFilePickerAdapter({ select: async () => ({ path: project }) });
@@ -523,7 +525,22 @@ test('creates and retrieves a bounded read-only constraint integration plan', as
     const fetched = await fetch(`${agentBaseUrl}/api/projects/constraints/plans/${plan.planId}`);
     assert.equal(fetched.status, 200);
     assert.deepEqual(await fetched.json(), plan);
-  } finally { configureFilePickerAdapter(null); await rm(project, { recursive: true, force: true }); }
+    const approvalResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/plans/${plan.planId}/approvals`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planDigest: plan.planDigest }) });
+    assert.equal(approvalResponse.status, 201);
+    const approval = await approvalResponse.json();
+    const operationResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/operations`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ planId: plan.planId, approvalId: approval.approvalId, idempotencyKey: 'proxy-operation-key-0001' }) });
+    assert.equal(operationResponse.status, 201);
+    const operation = await operationResponse.json();
+    assert.equal(operation.state, 'completed');
+    assert.equal(JSON.stringify(operation).includes(project), false);
+    assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /Existing private project instructions[\s\S]*EMBEDKIT-AI-CONSTRAINTS:BEGIN/);
+    const operationFetched = await fetch(`${agentBaseUrl}/api/projects/constraints/operations/${operation.operationId}`);
+    assert.deepEqual(await operationFetched.json(), operation);
+    const rollbackResponse = await fetch(`${agentBaseUrl}/api/projects/constraints/operations/${operation.operationId}/rollback`, { method: 'POST' });
+    assert.equal(rollbackResponse.status, 200);
+    assert.equal((await rollbackResponse.json()).state, 'rolled-back');
+    assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), instructions);
+  } finally { configureFilePickerAdapter(null); delete process.env.EMBEDKIT_CONSTRAINT_OPERATION_ROOT; await rm(project, { recursive: true, force: true }); await rm(operationState, { recursive: true, force: true }); }
 });
 
 test('reads selected files only through bounded revocable selection tokens', async () => {

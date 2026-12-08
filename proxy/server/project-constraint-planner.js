@@ -39,9 +39,10 @@ const digestPlan = input => sha256(JSON.stringify(input))
 export function createProjectConstraintPlanner({ sourceRoot, getSelection, resolveAuditContext, adapterRegistry, now = Date.now, planTtlMs = 10 * 60 * 1000, maxPlans = 32, maxActions = 128, maxPreviewBytes = 2 * 1024 * 1024 } = {}) {
   if (!sourceRoot || typeof getSelection !== 'function' || typeof resolveAuditContext !== 'function' || !adapterRegistry) throw new Error('Constraint planner requires package, authorization, audit, and adapter dependencies')
   if (![planTtlMs, maxPlans, maxActions, maxPreviewBytes].every(value => Number.isSafeInteger(value) && value > 0)) throw new Error('Constraint planner limits must be positive safe integers')
-  const plans = new Map()
-  const prune = () => { const timestamp = now(); for (const [id, plan] of plans) if (Date.parse(plan.expiresAt) <= timestamp) plans.delete(id) }
-  const store = plan => { prune(); while (plans.size >= maxPlans) plans.delete(plans.keys().next().value); plans.set(plan.planId, plan) }
+  const plans = new Map(), contexts = new Map()
+  const remove = id => { plans.delete(id); contexts.delete(id) }
+  const prune = () => { const timestamp = now(); for (const [id, plan] of plans) if (Date.parse(plan.expiresAt) <= timestamp) remove(id) }
+  const store = (plan, context) => { prune(); while (plans.size >= maxPlans) remove(plans.keys().next().value); plans.set(plan.planId, plan); contexts.set(plan.planId, context) }
 
   async function create({ auditId, adapterIds } = {}) {
     if (typeof auditId !== 'string') throw new ProjectConstraintPlanError('INVALID_AUDIT_ID', 'An audit ID is required')
@@ -77,10 +78,10 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
         blockingItems: blockingItems.map(item => ({ path: item.path, governanceStatus: item.governanceStatus, issueCodes: item.issueCodes })),
         actions: [], limits: { maxActions, maxPreviewBytes },
       })
-      store(plan); return plan
+      store(plan, { plan, root, selectionId: context.selectionId, rootIdentity: context.result.rootIdentity, desired: new Map() }); return plan
     }
 
-    const actions = [], unchanged = []
+    const actions = [], unchanged = [], desiredFiles = new Map()
     let previewBytes = 0
     for (const [relativePath, adapterId] of [...selectedPaths].sort(([left], [right]) => left.localeCompare(right))) {
       const auditItem = auditItems.get(relativePath)
@@ -102,6 +103,7 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
         after: { sha256: sha256(desired), byteLength: desired.length },
         preview: { encoding: 'utf-8', rendering: relativePath.startsWith('.ai-engineering/') ? 'complete-target' : 'append-managed-block', content: previewContent },
       })
+      desiredFiles.set(relativePath, Buffer.from(desired))
     }
     const core = { auditId, packageDigest, adapterIds: adapters.map(item => item.id), actions: actions.map(({ preview, ...action }) => ({ ...action, previewSha256: sha256(preview.content) })) }
     const plan = deepFreeze({
@@ -112,7 +114,7 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
       summary: { targets: selectedPaths.size, actions: actions.length, creates: actions.filter(item => item.operation === 'create').length, updates: actions.filter(item => item.operation === 'update').length, unchanged: unchanged.length, previewBytes, blocking: 0 },
       unchangedPaths: unchanged, actions, limits: { maxActions, maxPreviewBytes },
     })
-    store(plan); return plan
+    store(plan, { plan, root, selectionId: context.selectionId, rootIdentity: context.result.rootIdentity, desired: desiredFiles }); return plan
   }
 
   function get(planId) {
@@ -121,5 +123,6 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
     if (!plan) throw new ProjectConstraintPlanError('PLAN_NOT_FOUND', 'Constraint plan is missing or expired', 404)
     return plan
   }
-  return Object.freeze({ create, get })
+  function resolveContext(planId) { get(planId); return contexts.get(planId) }
+  return Object.freeze({ create, get, resolveContext })
 }

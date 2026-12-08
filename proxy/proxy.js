@@ -15,6 +15,7 @@ import { createProjectDirectoryService } from './server/project-directory-servic
 import { createProjectConstraintAuditor } from './server/project-constraint-auditor.js';
 import { createProjectConstraintAdapterRegistry } from './server/project-constraint-adapters.js';
 import { createProjectConstraintPlanner } from './server/project-constraint-planner.js';
+import { createProjectConstraintOperationService } from './server/project-constraint-operations.js';
 import { createProjectConstraintInstaller } from './server/project-constraint-installer.js';
 import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
@@ -214,6 +215,11 @@ const projectDirectoryService = createProjectDirectoryService({ getSelection: fi
 const projectConstraintAuditor = createProjectConstraintAuditor({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, toolVersion: AGENT_VERSION });
 const projectConstraintAdapterRegistry = createProjectConstraintAdapterRegistry();
 const projectConstraintPlanner = createProjectConstraintPlanner({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, resolveAuditContext: projectConstraintAuditor.resolveContext, adapterRegistry: projectConstraintAdapterRegistry });
+let projectConstraintOperations;
+const getProjectConstraintOperations = () => {
+  if (!projectConstraintOperations) projectConstraintOperations = createProjectConstraintOperationService({ stateRoot: process.env.EMBEDKIT_CONSTRAINT_OPERATION_ROOT || join(AGENT_DATA_ROOT, 'constraint-integrations'), resolvePlanContext: projectConstraintPlanner.resolveContext });
+  return projectConstraintOperations;
+};
 const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
 const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
@@ -318,6 +324,13 @@ registerFileAnalysisRoutes(agentRouter, {
   listProjectConstraintAdapters: projectConstraintAdapterRegistry.list,
   planProjectConstraints: projectConstraintPlanner.create,
   getProjectConstraintPlan: projectConstraintPlanner.get,
+  approveProjectConstraintPlan: (planId, body) => getProjectConstraintOperations().approve(planId, body),
+  startProjectConstraintOperation: body => getProjectConstraintOperations().start(body),
+  getProjectConstraintOperation: operationId => getProjectConstraintOperations().get(operationId),
+  cancelProjectConstraintOperation: operationId => getProjectConstraintOperations().cancel(operationId),
+  rollbackProjectConstraintOperation: operationId => getProjectConstraintOperations().rollback(operationId),
+  listProjectConstraintRecovery: () => getProjectConstraintOperations().listRecovery(),
+  resolveProjectConstraintRecovery: (operationId, body) => getProjectConstraintOperations().resolveRecovery(operationId, body),
   installProjectConstraints: async req => projectConstraintInstaller.install(await readJSONBody(req)),
   rollbackProjectConstraints: projectConstraintInstaller.rollback,
   revokeSelection: fileSelectionService.revoke,

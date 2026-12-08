@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AGENT_ROUTES } from '../../../contracts/agent-api.js'
 import { requestAgentRoute } from './agentClient'
-import { createProjectConstraintPlan, getProjectConstraintPlan, installProjectConstraints, listProjectConstraintAdapters, rollbackProjectConstraints } from './projectConstraints'
+import { approveProjectConstraintPlan, createProjectConstraintPlan, getProjectConstraintOperation, getProjectConstraintPlan, installProjectConstraints, listProjectConstraintAdapters, resolveProjectConstraintRecovery, rollbackConstraintOperation, rollbackProjectConstraints, startProjectConstraintOperation } from './projectConstraints'
 
 vi.mock('./agentClient', () => ({ requestAgentRoute: vi.fn() }))
 
@@ -32,5 +32,19 @@ describe('project constraint installer client', () => {
     vi.mocked(requestAgentRoute).mockResolvedValue({})
     await getProjectConstraintPlan('plan/id')
     expect(requestAgentRoute).toHaveBeenCalledWith(expect.objectContaining({ path: '/api/projects/constraints/plans/plan%2Fid' }))
+  })
+
+  it('binds approval and recoverable operations to opaque identifiers and digests', async () => {
+    vi.mocked(requestAgentRoute).mockResolvedValue({})
+    await approveProjectConstraintPlan('plan/id', 'a'.repeat(64))
+    expect(requestAgentRoute).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/projects/constraints/plans/plan%2Fid/approvals' }), expect.objectContaining({ body: JSON.stringify({ planDigest: 'a'.repeat(64) }) }))
+    await startProjectConstraintOperation('plan-1', 'approval-1', 'request-key-0001')
+    expect(requestAgentRoute).toHaveBeenLastCalledWith(AGENT_ROUTES.projectConstraintOperations, expect.objectContaining({ body: JSON.stringify({ planId: 'plan-1', approvalId: 'approval-1', idempotencyKey: 'request-key-0001' }) }))
+    await getProjectConstraintOperation('operation/id')
+    expect(requestAgentRoute).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/projects/constraints/operations/operation%2Fid' }))
+    await rollbackConstraintOperation('operation/id')
+    expect(requestAgentRoute).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/projects/constraints/operations/operation%2Fid/rollback' }), { method: 'POST' })
+    await resolveProjectConstraintRecovery('operation/id')
+    expect(requestAgentRoute).toHaveBeenLastCalledWith(expect.objectContaining({ path: '/api/projects/constraints/recovery/operation%2Fid/resolve' }), expect.objectContaining({ body: JSON.stringify({ decision: 'rollback' }) }))
   })
 })
