@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProjectCliChat from './ProjectCliChat';
 import { closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
@@ -51,6 +51,19 @@ describe('ProjectCliChat', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     await screen.findByText('只读分析完成');
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '继续分析', 720_000, 'workspace-write');
+  });
+
+  it('keeps session identity and controls together in the compact top bar', async () => {
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    const topBar = screen.getByLabelText('AI CLI 顶部会话栏');
+    expect(within(topBar).getByText('本机 AI 命令行对话')).toBeVisible();
+    expect(within(topBar).getByText(/默认使用完整本机权限/)).toBeVisible();
+    expect(within(topBar).getByLabelText('当前 AI 模型')).toHaveTextContent('CLI 系统默认');
+    expect(within(topBar).getByRole('combobox', { name: 'AI CLI 工程权限' })).toHaveValue('elevated');
+    expect(within(topBar).getByRole('spinbutton', { name: 'AI CLI 无输出超时（分钟）' })).toHaveValue(30);
+    expect(within(topBar).getByText(/Codex CLI · 0 轮/)).toBeVisible();
+    expect(topBar).toHaveClass('overflow-x-auto', 'py-2');
   });
 
   it('uses elevated access by default without a second confirmation', async () => {
