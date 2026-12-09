@@ -67,6 +67,18 @@ describe('AiPage local Ollama availability', () => {
     expect(screen.getByLabelText('模型')).toHaveValue('openrouter/free');
   });
 
+  it('automatically retries discovery while the Local Agent is starting', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'local', model: 'qwen2.5:7b', apiKey: '', customEndpoint: 'http://127.0.0.1:9999/proxy/http://localhost:11434/v1/chat/completions' });
+    vi.mocked(detectLocalServers)
+      .mockResolvedValueOnce(Array())
+      .mockResolvedValueOnce([{ name: 'Ollama', url: 'http://localhost:11434', chatUrl: 'http://localhost:11434/v1/chat/completions', models: [{ id: 'qwen2.5:7b', name: 'qwen2.5:7b' }] }]);
+
+    render(<AiPage />);
+
+    expect(await screen.findByText(/Ollama: qwen2.5:7b/)).toBeVisible();
+    expect(detectLocalServers).toHaveBeenCalledTimes(2);
+  });
+
   it('restores the current-session recap after refresh and prefills it for continuation', async () => {
     vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
     vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, onChunk, onDone) => {

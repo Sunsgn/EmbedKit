@@ -43,9 +43,38 @@ const quickPrompts = [
 const DEFAULT_PROVIDER: ProviderKey = 'openrouter';
 const DEFAULT_MODEL = AI_PROVIDERS.openrouter.defaultModel;
 const DEFAULT_LOCAL_ENDPOINT = localProxyUrl('http://localhost:11434/v1/chat/completions');
+const LOCAL_DISCOVERY_MAX_ATTEMPTS = 6;
+const LOCAL_DISCOVERY_INITIAL_DELAY_MS = 400;
+const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = ['openrouter', 'gemini', 'custom', 'local', 'huggingface'];
 const defaultAiConfig = (): AiConfig => ({ schemaVersion: 2, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '' });
 const NO_LOCAL_MODELS_MESSAGE = 'Ollama 服务已启动，但本机没有可用模型。请先运行 ollama pull qwen2.5:7b，完成后在 AI 设置中点击“刷新”。';
+
+const waitForLocalDiscoveryRetry = (delayMs: number, signal: AbortSignal) => new Promise<void>((resolve) => {
+  if (signal.aborted) {
+    resolve();
+    return;
+  }
+  const handleAbort = () => {
+    window.clearTimeout(timer);
+    resolve();
+  };
+  const timer = window.setTimeout(() => {
+    signal.removeEventListener('abort', handleAbort);
+    resolve();
+  }, delayMs);
+  signal.addEventListener('abort', handleAbort, { once: true });
+});
+
+async function detectLocalServersWithRetry(signal: AbortSignal): Promise<Array<LocalServer>> {
+  for (let attempt = 0; attempt < LOCAL_DISCOVERY_MAX_ATTEMPTS && !signal.aborted; attempt += 1) {
+    const servers = await detectLocalServers();
+    if (servers.length > 0 || attempt === LOCAL_DISCOVERY_MAX_ATTEMPTS - 1 || signal.aborted) return servers;
+    const delayMs = Math.min(LOCAL_DISCOVERY_INITIAL_DELAY_MS * (2 ** attempt), LOCAL_DISCOVERY_MAX_DELAY_MS);
+    await waitForLocalDiscoveryRetry(delayMs, signal);
+  }
+  return Array<LocalServer>();
+}
 
 function extractCode(content: string): string | undefined {
   const match = content.match(/```(\w+)?\n([\s\S]*?)```/);
@@ -153,9 +182,12 @@ export default function AiPage() {
 
   // Detect local servers when local provider is selected
   useEffect(() => {
-    if (config.provider === 'local') {
-      detectLocalServers().then(applyDetectedServers).catch(() => setServerLoading(false));
-    }
+    if (config.provider !== 'local') return;
+    const controller = new AbortController();
+    detectLocalServersWithRetry(controller.signal)
+      .then(servers => { if (!controller.signal.aborted) applyDetectedServers(servers); })
+      .catch(() => { if (!controller.signal.aborted) setServerLoading(false); });
+    return () => controller.abort();
   }, [applyDetectedServers, config.provider]);
 
   useEffect(() => {
@@ -613,8 +645,9 @@ export default function AiPage() {
                     <button
                       type="button"
                       onClick={async () => {
+                        const controller = new AbortController();
                         setServerLoading(true);
-                        try { applyDetectedServers(await detectLocalServers()); }
+                        try { applyDetectedServers(await detectLocalServersWithRetry(controller.signal)); }
                         catch { setServerLoading(false); }
                       }}
                       className="text-xs text-blue-400 hover:text-blue-300 flex items-center gap-1"
