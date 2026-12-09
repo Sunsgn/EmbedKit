@@ -12,6 +12,7 @@ const generalRules = `### EmbedKit 通用约束（EMBEDKIT-GENERAL）
 
 - 产品能力保持平台无关；芯片、RTOS、IDE、工具链和操作系统差异进入适配器，不写死在通用模型中。
 - 导入工程只建立安全目录关联并生成合并约束，不因发现 BOM、EDA、固件或源码文件自动启动专业分析；只有用户当前任务命中相应专业时，AI 才按项目规则读取和处理相关文件。
+- 收到实现类任务后先读取现有工程证据并按规则索引加载当前任务所需Profile、专业规范和一个主工作流；先给出运行或设计模型、资源影响、阻塞性未知项、方案和验证方法，再开始实现，不因芯片或平台名称默认裸机、RTOS、工具链或硬件资源。
 - 结论必须保留文件、行号、输入、版本、计算依据、可信度和未知项；静态推测、自动化测试与真实设备验证必须明确区分。
 - 本地源码、固件、MAP、日志和设备数据默认仅在本地处理；外部上传、危险硬件操作、Git 推送、发布和生产切换必须另行明确授权。
 - 输入、日志、队列、文件和长任务必须有上限、超时、取消、失败分类、资源释放和恢复路径；未知格式安全降级并保留原始证据。
@@ -114,4 +115,4 @@ ${mergeRules}
 `
 }
 
-export const mergedConstraintPromptPrefix = `在处理本次请求前，必须先完整读取项目根目录下的 ${MERGED_CONSTRAINT_PATH}，按其中的 PROJECT、EMBEDKIT-GENERAL、MERGED 与 CONFLICT 规则执行。不得仅凭本提示推测文件内容；若文件不可读取，必须停止修改并明确报告。`
+export const mergedConstraintPromptPrefix = `在处理本次请求前，必须先完整读取项目根目录下的 ${MERGED_CONSTRAINT_PATH}，按其中的 PROJECT、EMBEDKIT-GENERAL、MERGED 与 CONFLICT 规则执行。若合并规则指向项目内的 .ai-engineering，则继续读取 rules/00_规范效力与加载规则.md 和 RULES_INDEX.md，并按当前任务只加载命中的Profile、专业规范和一个主工作流；实现前先给出运行或设计模型、项目证据、资源影响、阻塞性未知项、方案和验证方法。不得仅凭本提示推测文件内容；若必需规则不可读取，必须停止依赖该规则的修改并明确报告。`

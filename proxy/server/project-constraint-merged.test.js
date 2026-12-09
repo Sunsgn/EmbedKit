@@ -32,6 +32,7 @@ test('collects supported sources in stable order and builds separated determinis
   assert.match(first, /EmbedKit 通用约束（EMBEDKIT-GENERAL）/)
   assert.match(first, /导入工程只建立安全目录关联并生成合并约束/)
   assert.match(first, /只有用户当前任务命中相应专业时/)
+  assert.match(first, /先给出运行或设计模型、资源影响、阻塞性未知项、方案和验证方法/)
   assert.match(first, /合并与冲突规则（MERGE）/)
   assert.equal(MERGED_CONSTRAINT_PATH, '.ai/MERGED_CONSTRAINTS.md')
   assert.equal(MERGED_CONSTRAINT_SCHEMA, 'embedkit.merged-ai-constraints/v2')

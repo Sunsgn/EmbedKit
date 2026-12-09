@@ -1,6 +1,6 @@
 # 包级完整性清单
 
-- 规范版本：6.0.1
+- 规范版本：6.1.0
 - 结构版本：2
 - 生成范围：本规范目录内全部Markdown文件
 - 哈希算法：SHA-256
@@ -10,17 +10,17 @@
 
 | 相对路径 | SHA-256 |
 |---|---|
-| `.ai-engineering/RULES_INDEX.md` | `1ba8994f0ff67d12a0df4687f7f8c2dfb383228d2b63a8e742e7108456559e6d` |
-| `.ai-engineering/VERSION.md` | `6f63aa6a941c8e9a545621caca4531a6d8f01694a61004dc7fd56b04fb28b9bf` |
+| `.ai-engineering/RULES_INDEX.md` | `bc8b757642c0186e0b74a3bba93b6ee1d5c3acc3ac0e45398e8da0c59aeb7f49` |
+| `.ai-engineering/VERSION.md` | `2535569daeb7fa46f1ce87b76445a1e06651b45cdfc8a85f8736b99172887254` |
 | `.ai-engineering/disciplines/hardware/PCB设计与审核规范.md` | `e49f98d5eef06a823c3c60acbcc1962c4daf6d93adcc98db42e699298e1b3170` |
 | `.ai-engineering/disciplines/hardware/原理图审核规范.md` | `3700693099fb82de283f439466058f4e698c77193db4299c6d857daecf69a40f` |
 | `.ai-engineering/disciplines/hardware/电子硬件工程总规范.md` | `c90c060426e50d5b2df2c251de9679b1c93dada795936f4f31eaff63eb9c8f0a` |
-| `.ai-engineering/disciplines/integration/软硬件协同分析规范.md` | `5e44f1044992a27aa0f8d33d4aafb08f95a76a37d36cb4c744b687b73f3728fb` |
+| `.ai-engineering/disciplines/integration/软硬件协同分析规范.md` | `bd03d1c0966d3d02ee1e81ca388c5b2f5d1fe007ef534714e4abb56a4f224cd7` |
 | `.ai-engineering/disciplines/lifecycle/供应链与现场维护规范.md` | `43d5e095de7566522b2653e6116f0538d7c01ec22713df411452c495d7aecf04` |
 | `.ai-engineering/disciplines/manufacturing/生产制造与校准规范.md` | `3ec8f3b68e7c77bb9c9dee2656ed51c96b998090438a3710ad668f31c7119ccf` |
 | `.ai-engineering/disciplines/mechanical/机械热与可靠性规范.md` | `99dc027bc10a6a2b78b3fc2ae1311f2243e38fc82f9f4cd2175a0e76707829d4` |
 | `.ai-engineering/disciplines/security/安全合规与发布规范.md` | `2f53863dc344ba0e9e340e341d3c1b2962af4d4ac846820a12435886c239f4bc` |
-| `.ai-engineering/disciplines/software/嵌入式软件工程规范.md` | `024c20585ad52e75074c1f22e5e1f519e30c0c91f9e8dc4fa8640a518003b8f9` |
+| `.ai-engineering/disciplines/software/嵌入式软件工程规范.md` | `96dc86af62c7963b89c849c22e3bb466f8a26d81248580ab41d9f85bff68097a` |
 | `.ai-engineering/disciplines/system/系统工程与需求规范.md` | `0b9724ea0b1f1f47958745f675c38e687f1fb3913799edcb1ae188efad41029f` |
 | `.ai-engineering/disciplines/testing/真实测试与交付规范.md` | `796056efbe691ab554290bc9d9c5df5b46e3c901caa6f537027d9f41ce468ade` |
 | `.ai-engineering/installation/MANIFEST.md` | `81304d4dab5b5760e4f3ff20f8540a1989d1c443052674565fd36cf43c88454f` |
@@ -42,7 +42,7 @@
 | `.ai-engineering/project/SYSTEM_PROFILE.md` | `0d7640dbc5896a2671dcfdb0734313b89c527bfc1c0b56ad7e2b374f8e30fc2b` |
 | `.ai-engineering/project/TEST_PROFILE.md` | `da248f2f7911c5e7739b47ae2399e0030f78922418f59fa91129d756c16e442c` |
 | `.ai-engineering/project/TOOL_CAPABILITIES.md` | `fe92ee5e958872ba70f2d6a23339f8ce89051e5e0c30a69c90c188d75d3f06f1` |
-| `.ai-engineering/rules/00_规范效力与加载规则.md` | `173e6da9675dd5427d70059e5fbec4d692bd6f4d18d191cdc8973497ca645d8a` |
+| `.ai-engineering/rules/00_规范效力与加载规则.md` | `763b9fd683a92b41ba46940d0667a98d555c707cf7b6dd21f12c781f1bc37a4c` |
 | `.ai-engineering/rules/01_通用工程开发约束.md` | `0c48456b704b2c7f96f57efda11607a96468ff9d1767052efba3b158b5947c00` |
 | `.ai-engineering/rules/02_安全与权限约束.md` | `b907701b5b5e5707747e8575588ebe405ed63a2971391e84320a835432caf922` |
 | `.ai-engineering/rules/03_证据与完成判定.md` | `4eebe2ceecd33592a94189ab9edd64219cd656d8dc096a6c96e3905fec02cf23` |
@@ -69,7 +69,7 @@
 | `.ai-engineering/workflows/测试与问题整改工作流.md` | `dad2ffa2b7107da85b06d17fb78a583949d7c1067b5a3cbe9473f9686693e0f0` |
 | `.ai-engineering/workflows/生产交付工作流.md` | `8b6bee7073028d3e963bcb978698f84d758831d6c1c567e5ae506a0d27bbcc58` |
 | `.ai-engineering/workflows/系统工程工作流.md` | `a63a186470c983bf5e5cb4f0448de8f0d94ec4f2c8a063d32ff2c2df722db011` |
-| `.ai-engineering/workflows/软件任务工作流.md` | `c2a9bd3501f471de1932b665ba078662547be875e7cb2cb9402b1985f91e91be` |
+| `.ai-engineering/workflows/软件任务工作流.md` | `d41cfd80379783a91473fa13e09a0a1d6b144f3728b3e1a9facadaeca18d7811` |
 | `.ai-engineering/workflows/软硬件协同分析工作流.md` | `baf5ffcce6486713fd227340729810557f378e79e686e42f88481cc0d29710ce` |
 | `.github/copilot-instructions.md` | `44060fac52e11ce36c4c3ba6f9c9eb6dc55096d0c8b964a65cc2ea93c0491e7a` |
 | `AGENTS.md` | `052de522d66d6d0d5119491c2aa3d7bf618baa97a6c4d03d44f30e1e8526cc62` |

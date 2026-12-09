@@ -10,17 +10,17 @@
 
 | 相对路径 | SHA-256 |
 |---|---|
-| `.ai-engineering/RULES_INDEX.md` | `6ee772e39d3ef2e5dc8905d1a27694e4681130805ce39be433d32f9a0b1ef1f5` |
-| `.ai-engineering/VERSION.md` | `977016476a593373647a7cd6e37f7a076cc79b429bdeadb3b694ed242ca17546` |
+| `.ai-engineering/RULES_INDEX.md` | `cdd34c2ed67856ea600d9e4ece3ac022199f603f9135b80a03abae14b9ed0c68` |
+| `.ai-engineering/VERSION.md` | `102a84b3f51b86989f78b1e84478106fb65bcb354a933768fbb64eb0415058f4` |
 | `.ai-engineering/disciplines/hardware/PCB设计与审核规范.md` | `6bfa80a67adf1086e85ffa3be43484eca0afcc14b7a9699d86704e88c096eeaf` |
 | `.ai-engineering/disciplines/hardware/原理图审核规范.md` | `0ce1234970dc04aeed525caeb9d4014c0fb8b2e7f7148b2331ef5780e61f81a8` |
 | `.ai-engineering/disciplines/hardware/电子硬件工程总规范.md` | `0145aa5a2e7b0b538edb70bc7e8f07c57d971e7ed2f6068cf810fe1927fc3fbd` |
-| `.ai-engineering/disciplines/integration/软硬件协同分析规范.md` | `3700039ef3d2d2669f574ead7919a84b5faf32fa89ccb41ba746a06943a39ebd` |
+| `.ai-engineering/disciplines/integration/软硬件协同分析规范.md` | `9577d65626be9ca415669cd44510fb0f8faa865bc75ba7fdeb9feb8c5c74050b` |
 | `.ai-engineering/disciplines/lifecycle/供应链与现场维护规范.md` | `06245ba7295923385417da4977be002b499dee2e57c9d0f19bc48a9f8333d19d` |
 | `.ai-engineering/disciplines/manufacturing/生产制造与校准规范.md` | `25ac8cbe7ea558ae0cbf72892bd62aec554beab1ddd14cf64085b9af5084c345` |
 | `.ai-engineering/disciplines/mechanical/机械热与可靠性规范.md` | `772ad1f3e323c1e787a9e0814a0fb5f3509b0bca708d4b7bd9e25688d3989a98` |
 | `.ai-engineering/disciplines/security/安全合规与发布规范.md` | `4e10bd6647aea6935fd252e47beaa58cf56d46ba53adae5a57c734f789d5196b` |
-| `.ai-engineering/disciplines/software/嵌入式软件工程规范.md` | `df50a429cb3b4bb62aeb462b9ad6860110e022fc5cb5f271c366a91232d7f6be` |
+| `.ai-engineering/disciplines/software/嵌入式软件工程规范.md` | `123be0a0e93718321aa78772bfe18b87061c19453826db8fe55fd818c0dbb68f` |
 | `.ai-engineering/disciplines/system/系统工程与需求规范.md` | `c9131fc8d17cfef6fcb1773b1317dd8544c38e3db2c8f15dfd829cc78fdc9070` |
 | `.ai-engineering/disciplines/testing/真实测试与交付规范.md` | `fd8166775f511060fb7f03a7c03a32009477882bb975e40d08e55a694519d51a` |
 | `.ai-engineering/installation/MANIFEST.md` | `faf5dc1d3f46d98e05a8d445e84c40a5f142d5ee8594f0846f3b6a4495a9e275` |
@@ -42,7 +42,7 @@
 | `.ai-engineering/project/SYSTEM_PROFILE.md` | `39d05f55f1cb30898d46487c64892f695b394e6c2a6c20b067d901a9141531a3` |
 | `.ai-engineering/project/TEST_PROFILE.md` | `e582caed17f208608d8731f4e63430e447c82141d30b228f0140fa64a6248559` |
 | `.ai-engineering/project/TOOL_CAPABILITIES.md` | `453ba70c66f67d14d0b7e4929873c8431c8670e367d291d4d79d4a923c2bf70c` |
-| `.ai-engineering/rules/00_规范效力与加载规则.md` | `871fbac744546d8ca37ffb0ab31ce73769bcc2e01ba912bf86208962e6773c52` |
+| `.ai-engineering/rules/00_规范效力与加载规则.md` | `5d9bb7de82511fcb339fbfa9ccd085686830c4b259f25ab3d182303b12e2e6ea` |
 | `.ai-engineering/rules/01_通用工程开发约束.md` | `93244ffd1c7aeb51383c4e3a87520bcdcd1f6afc1fa988b6409aab07ad93ef37` |
 | `.ai-engineering/rules/02_安全与权限约束.md` | `dfca1fa544fca8c9fba3785a29af95f44d4b70891104e398e2d0b9062715ae18` |
 | `.ai-engineering/rules/03_证据与完成判定.md` | `d5b8550c9f20b43b84ed1310249ef0e2be1f5ee6613e2409cf51014f79d430e4` |
@@ -69,7 +69,7 @@
 | `.ai-engineering/workflows/测试与问题整改工作流.md` | `4ba61ac4c6b86467ba8f9419b756f76acdb5c57003b6eea572974ba86cfe6dda` |
 | `.ai-engineering/workflows/生产交付工作流.md` | `2b72e92c5f4ce48c195ec8c4cc6ea89c0aef0171dd16ec22390b81bdb0c1f4b3` |
 | `.ai-engineering/workflows/系统工程工作流.md` | `1b976f619e5f23be0f35f39d3a2af4030fad6eb5ff97f9377e89c85d1d24f375` |
-| `.ai-engineering/workflows/软件任务工作流.md` | `e9285f06db05fa7048a78316ed27c22931d6648073af1748bad559d5a1d9a3a7` |
+| `.ai-engineering/workflows/软件任务工作流.md` | `44495d9c29f8f2026c7fddf4bebc138b6260cdbe9b7265adf14826dd3e5a6a2f` |
 | `.ai-engineering/workflows/软硬件协同分析工作流.md` | `156729e25e9c5484557cf80ee6120df270f331398e006a3c9a0201609edffcef` |
 | `.github/copilot-instructions.md` | `3f9af0a81b66088f7959645dc4e6cf74de391168d4f60f7f889d0a713ae153d7` |
 | `AGENTS.md` | `79947871421a15b160a060de0dc719852ce053f30ac04e504c5d0dc95baa145a` |
