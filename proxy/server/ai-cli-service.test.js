@@ -52,7 +52,7 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
     const tools = await service.detectTools(); assert.deepEqual(tools.tools, [{ id: 'test-cli', name: 'Test CLI', available: true, version: 'Test CLI 1.2.3' }]);
     const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
-    assert.equal(result.message.content, 'reply:inspect this project'); assert.equal(result.session.turnCount, 1);
+    assert.match(result.message.content, /^reply:inspect this project/); assert.equal(result.session.turnCount, 1);
     assert.equal(session.accessMode, 'workspace-write');
     assert.equal(calls[1].options.cwd, directory); assert.equal(calls[1].options.shell, false); assert.equal(calls[1].args.includes('inspect this project'), false);
   } finally { await rm(directory, { recursive: true, force: true }); }
@@ -79,7 +79,9 @@ test('loads the merged project rule for every task and exposes it on the session
     assert.match(received, /必须先完整读取项目根目录下的 \.ai\/MERGED_CONSTRAINTS\.md/);
     assert.match(received, /继续读取 rules\/00_规范效力与加载规则\.md 和 RULES_INDEX\.md/);
     assert.match(received, /实现前先给出运行或设计模型、项目证据、资源影响、阻塞性未知项、方案和验证方法/);
-    assert.match(received, /用户任务：\ninspect this project$/);
+    assert.match(received, /用户任务：\ninspect this project/);
+    assert.match(received, /提供“结论”或“结论摘要”章节/);
+    assert.match(received, /两个及以上对象、方案或结果对比时，使用 Markdown 表格/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
@@ -278,9 +280,27 @@ test('exposes bounded activity while a CLI answer is still running', async () =>
   messageChild.stdout.write(`${JSON.stringify({ type: 'turn.started' })}\n${JSON.stringify({ type: 'item.started', item: { type: 'command_execution' } })}\n`);
   await new Promise(resolve => setImmediate(resolve));
   const running = service.publicSession(service.getSession(session.id));
-  assert.equal(running.state, 'running'); assert.equal(running.activity.phase, 'AI 正在检查工程'); assert.ok(running.activity.outputBytes > 0); assert.ok(running.activity.lastOutputAt);
+  assert.equal(running.state, 'running'); assert.equal(running.activity.phase, 'AI 正在检查工程'); assert.ok(running.activity.outputBytes > 0); assert.ok(running.activity.lastOutputAt); assert.equal(running.activity.preview, '');
   messageChild.emit('close', 0); await pending;
   assert.equal(service.publicSession(service.getSession(session.id)).activity, undefined);
+});
+
+test('exposes a bounded assistant preview before a Codex process finishes', async () => {
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'codex');
+  let call = 0, messageChild;
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
+    if (call++ === 0) queueMicrotask(() => child.emit('close', 0)); else messageChild = child;
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'codex', directorySelectionId: 'selection-1' });
+  const pending = service.sendMessage(session.id, 'inspect'); await new Promise(resolve => setImmediate(resolve));
+  messageChild.stdout.write(`${JSON.stringify({ type: 'thread.started', thread_id: 'thread-live' })}\n`);
+  messageChild.stdout.write(`${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: '## 结论\n正在整理结果' } })}\n`);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.publicSession(service.getSession(session.id)).activity.preview, '## 结论\n正在整理结果');
+  messageChild.emit('close', 0); assert.equal((await pending).message.content, '## 结论\n正在整理结果');
 });
 
 test('reports signal termination with structured CLI diagnostics instead of a null exit code', async () => {

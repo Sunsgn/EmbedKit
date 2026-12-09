@@ -14,7 +14,7 @@ const persistentBinding = { ...binding, bindingId: 'binding-1' };
 const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0, constraintsPath: '.ai/MERGED_CONSTRAINTS.md' };
 
 describe('ProjectCliChat', () => {
-  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(getAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.mocked(sendAiCliMessage).mockReset(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(getAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
 
   it('uses the short-lived project authorization and sends a CLI message', async () => {
     saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: '\\\\?\\D:\\projects\\controller\\', expiresAt: new Date(Date.now() + 60_000).toISOString() });
@@ -115,14 +115,43 @@ describe('ProjectCliChat', () => {
 
   it('shows bounded live CLI activity while the final answer is pending', async () => {
     vi.mocked(sendAiCliMessage).mockReturnValue(new Promise(() => undefined));
-    vi.mocked(getAiCliSession).mockResolvedValue({ ...session, state: 'running', activity: { phase: 'AI 正在检查工程', startedAt: '2026-12-09T00:00:00.000Z', lastOutputAt: '2026-12-09T00:00:01.000Z', outputBytes: 128 } });
+    vi.mocked(getAiCliSession).mockResolvedValue({ ...session, state: 'running', activity: { phase: 'AI 正在检查工程', startedAt: '2026-12-09T00:00:00.000Z', lastOutputAt: '2026-12-09T00:00:01.000Z', outputBytes: 128, preview: '## 结论\n正在整理证据' } });
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '检查工程' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('AI 正在检查工程')).toBeVisible();
+    expect(await screen.findByLabelText('AI 实时输出')).toHaveTextContent('正在整理证据');
     expect(screen.getByText(/最近活动/)).toBeVisible();
     expect(getAiCliSession).toHaveBeenCalledWith('session-1');
+  });
+
+  it('queues correction directions without stopping the active request', async () => {
+    let completeFirst!: (value: Awaited<ReturnType<typeof sendAiCliMessage>>) => void;
+    vi.mocked(sendAiCliMessage).mockReturnValueOnce(new Promise(resolve => { completeFirst = resolve; })).mockResolvedValueOnce({ schemaVersion: 1, session: { ...session, turnCount: 2 }, message: { role: 'assistant', content: '已按修正方向完成' } });
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    const input = screen.getByRole('textbox', { name: '发送给命令行 AI' });
+    fireEvent.change(input, { target: { value: '先分析启动流程' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    fireEvent.change(input, { target: { value: '优先检查中断竞态' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送修正方向' }));
+    expect(screen.getByText('修正方向已排队，不会暂停当前任务')).toBeVisible();
+    expect(screen.getByRole('button', { name: '停止当前 AI 任务' })).toBeVisible();
+    completeFirst({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '初步结果' } });
+    expect(await screen.findByText('已按修正方向完成')).toBeVisible();
+    expect(sendAiCliMessage).toHaveBeenNthCalledWith(2, 'session-1', expect.stringContaining('优先检查中断竞态'), 1_800_000, 'elevated');
+  });
+
+  it('renders final conclusions prominently and comparisons as a table', async () => {
+    vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '## 结论\n方案 B 风险更低。\n\n| 方案 | 风险 |\n| --- | --- |\n| A | 高 |\n| B | 低 |' } });
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByRole('textbox', { name: '发送给命令行 AI' }), { target: { value: '对比两个方案' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    expect(await screen.findByLabelText('AI 对比表格')).toBeVisible();
+    expect(screen.getByText('方案 B 风险更低。')).toBeVisible();
+    expect(screen.getByText('结论', { selector: 'span' })).toBeVisible();
   });
 
   it('reattaches a running session after refresh without closing it and recovers the completed answer', async () => {

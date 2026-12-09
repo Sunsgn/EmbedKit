@@ -8,8 +8,10 @@ import { revokeLocalPath, type LocalPathSelection } from '../../services/localFi
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
 import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
+import StructuredMarkdown from '../../components/StructuredMarkdown';
 
-type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type ChatMessage = { role: 'user' | 'assistant'; content: string; queueId?: string; queueState?: 'queued' | 'sending' | 'cancelled' };
+type QueuedCorrection = { id: string; prompt: string };
 type StoredCliSession = { schemaVersion: 1; sessionId: string; toolId: string; seenTurnCount: number };
 const storedSessionKey = (projectId: string) => `embedkit.project-cli-session.v1:${projectId}`;
 const loadStoredSession = (projectId: string): StoredCliSession | null => { try { const value = JSON.parse(sessionStorage.getItem(storedSessionKey(projectId)) || 'null') as Partial<StoredCliSession> | null; return value?.schemaVersion === 1 && typeof value.sessionId === 'string' && typeof value.toolId === 'string' && Number.isInteger(value.seenTurnCount) && Number(value.seenTurnCount) >= 0 ? value as StoredCliSession : null; } catch { return null; } };
@@ -31,6 +33,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const [idleTimeoutMinutes, setIdleTimeoutMinutes] = useState(loadAiCliIdleTimeoutMinutes);
   const [accessMode, setAccessMode] = useState<AiCliAccessMode>(loadAiCliAccessMode);
   const [restoreChecked, setRestoreChecked] = useState(false);
+  const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
   const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
   const activeSessionId = session?.id ?? '';
   const summaryMessagesRef = useRef<ChatMessage[]>([]);
@@ -42,6 +45,8 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const cancelRequestedRef = useRef(false);
   const autoConnectAttemptRef = useRef('');
   const switchAttemptRef = useRef('');
+  const correctionQueueRef = useRef<Array<QueuedCorrection>>(Array());
+  const correctionSequenceRef = useRef(0);
 
   const updateMessages = useCallback((updater: ChatMessage[] | ((current: ChatMessage[]) => ChatMessage[])) => {
     setMessages(current => typeof updater === 'function' ? updater(current) : updater);
@@ -129,7 +134,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
           }
         }
       } catch { /* the pending message request owns final error reporting */ }
-      if (!stopped) timer = window.setTimeout(() => void poll(), 1_000);
+      if (!stopped) timer = window.setTimeout(() => void poll(), 500);
     };
     void poll();
     return () => { stopped = true; window.clearTimeout(timer); };
@@ -145,28 +150,48 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
 
   const acceptDirectory = (selection: LocalPathSelection) => { if (!selection.selectionId || !selection.path || !selection.expiresAt) return; saveProjectCliAuthorization({ projectId: project.id, selectionId: selection.selectionId, path: selection.path, expiresAt: selection.expiresAt }); void connect(toolId, selection); };
   const send = async () => {
-    if (!session || !input.trim() || running) return;
-    const prompt = input.trim(), userMessage: ChatMessage = { role: 'user', content: prompt };
-    cancelRequestedRef.current = false; detachedRequestRef.current = false; setInput(''); appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true); setError('');
-    try {
-      const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode);
-      if (!mountedRef.current) return;
-      saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active');
+    if (!session || !input.trim()) return;
+    const prompt = input.trim(); setError('');
+    if (running) {
+      if (correctionQueueRef.current.length >= 8) { setError('最多可排队 8 条修正方向，请等待当前结果后再继续。'); return; }
+      setInput('');
+      const correction = { id: `correction-${Date.now()}-${correctionSequenceRef.current += 1}`, prompt };
+      correctionQueueRef.current = [...correctionQueueRef.current, correction]; setQueuedCorrections(correctionQueueRef.current);
+      updateMessages(value => [...value, { role: 'user', content: prompt, queueId: correction.id, queueState: 'queued' }]);
+      return;
     }
-    catch (reason) {
-      if (!mountedRef.current) return;
-      let failure = reason;
-      if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
-        const recreated = await createAiCliSession(session.toolId, '', '', bindingId, session.model ?? preferredModel), result = await sendAiCliMessage(recreated.id, prompt, idleTimeoutMinutes * 60_000, accessMode);
+    setInput('');
+    const userMessage: ChatMessage = { role: 'user', content: prompt };
+    cancelRequestedRef.current = false; detachedRequestRef.current = false; appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true);
+    let activeSession = session, activePrompt = prompt;
+    while (activePrompt && mountedRef.current && !cancelRequestedRef.current) {
+      try {
+        const result = await sendAiCliMessage(activeSession.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
         if (!mountedRef.current) return;
-        summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); return;
-      } catch (retryReason) { failure = retryReason; }
-      if (!mountedRef.current) return;
-      finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure));
+        activeSession = result.session; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active');
+      }
+      catch (reason) {
+        if (!mountedRef.current) return;
+        let failure = reason;
+        let recovered = false;
+        if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
+          const recreated = await createAiCliSession(activeSession.toolId, '', '', bindingId, activeSession.model ?? preferredModel), result = await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
+          if (!mountedRef.current) return;
+          recovered = true; activeSession = result.session; summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active');
+        } catch (retryReason) { failure = retryReason; }
+        if (!recovered) { finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure)); break; }
+      }
+      const next = correctionQueueRef.current.shift(); setQueuedCorrections([...correctionQueueRef.current]);
+      if (!next) break;
+      activePrompt = `请在不丢失已有工程证据的前提下，按以下修正方向调整后续方案：\n\n${next.prompt}`;
+      const correctionMessage: ChatMessage = { role: 'user', content: next.prompt };
+      appendSummaryMessage(correctionMessage);
+      updateMessages(value => value.map(message => message.queueId === next.id ? { ...message, queueState: 'sending' } : message));
+      setSession(activeSession);
     }
-    finally { if (mountedRef.current) setRunning(false); }
+    if (mountedRef.current) setRunning(false);
   };
-  const cancel = async () => { if (!session) return; cancelRequestedRef.current = true; await cancelAiCliMessage(session.id).catch(() => undefined); setRunning(false); };
+  const cancel = async () => { if (!session) return; cancelRequestedRef.current = true; const cancelled = new Set(correctionQueueRef.current.map(item => item.id)); correctionQueueRef.current = Array(); setQueuedCorrections(Array()); updateMessages(value => value.map(message => message.queueId && cancelled.has(message.queueId) ? { ...message, queueState: 'cancelled' } : message)); await cancelAiCliMessage(session.id).catch(() => undefined); setRunning(false); };
   const close = async () => { finalizeSummary('manual', true); startSummarySession(); clearStoredSession(project.id); if (session) await closeAiCliSession(session.id).catch(() => undefined); setSession(null); updateMessages([]); };
   useEffect(() => {
     if (!session || !preferredToolId || (session.toolId === preferredToolId && (session.model ?? '') === preferredModel) || running) return;
@@ -180,7 +205,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     {session && <p aria-label="当前 AI 模型" className="border-b border-[#30363d] bg-purple-500/[0.03] px-4 py-1.5 text-[10px] text-purple-200">当前模型：{session.model || 'CLI 系统默认（具体版本由账户或本机配置决定）'}</p>}
     <header className="flex flex-wrap items-center gap-3 border-b border-[#30363d] p-4"><span className="rounded-lg bg-purple-500/10 p-2 text-purple-300"><Bot size={18} /></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">本机 AI 命令行对话</h3><p className="text-[10px] text-gray-500">默认使用完整本机权限（含 .git 和工程外路径）；可随时降为当前工程可写或只读。</p></div>{session && <><label className="flex items-center gap-1 text-[10px] text-gray-400">权限<select aria-label="AI CLI 工程权限" value={accessMode} disabled={running} onChange={event => { const value = event.target.value as AiCliAccessMode; setAccessMode(value); saveAiCliAccessMode(value); }} className="rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-gray-200 disabled:opacity-50"><option value="elevated">完整本机权限（含 .git）</option><option value="workspace-write">仅当前工程可写</option><option value="read-only">只读分析</option></select></label><label className="flex items-center gap-1 text-[10px] text-gray-400" title="CLI 有 stdout 或 stderr 输出时会自动重新计时">无输出超时<input aria-label="AI CLI 无输出超时（分钟）" type="number" min={AI_CLI_IDLE_TIMEOUT_MINUTES.min} max={AI_CLI_IDLE_TIMEOUT_MINUTES.max} step={1} value={idleTimeoutMinutes} disabled={running} onChange={event => { const value = Number(event.target.value); if (!Number.isInteger(value) || value < AI_CLI_IDLE_TIMEOUT_MINUTES.min || value > AI_CLI_IDLE_TIMEOUT_MINUTES.max) return; setIdleTimeoutMinutes(value); saveAiCliIdleTimeoutMinutes(value); }} className="w-14 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-gray-200 disabled:opacity-50" />分钟</label><span className="text-[10px] text-green-300">{session.toolName} · {session.turnCount} 轮{session.constraintsPath ? ` · 规则 ${session.constraintsPath}` : ''}</span><button onClick={() => void close()} title="关闭 CLI 会话" className="rounded border border-red-500/20 p-2 text-red-300"><Trash2 size={13} /></button></>}</header>
     {previousSummary && <aside aria-label="上轮会话摘要" className="m-3 mb-0 rounded-lg border border-purple-500/25 bg-purple-500/5 p-3 text-xs text-gray-300"><div className="flex items-center justify-between gap-2"><b className="text-purple-200">上轮会话摘要</b><span className="text-[10px] text-gray-500">{new Date(previousSummary.updatedAt).toLocaleString()}</span></div><p className="mt-2 whitespace-pre-wrap leading-5">{previousSummary.summary}</p><div className="mt-2 flex gap-3"><button type="button" onClick={() => setInput(`请基于以下上轮会话摘要继续：\n${previousSummary.summary}\n\n`)} className="text-purple-300 hover:text-purple-200">带摘要继续</button><button type="button" onClick={() => { deleteChatSessionSummary(previousSummary.id); setPreviousSummary(null); }} className="text-gray-500 hover:text-red-300">清除摘要</button></div></aside>}
-    {!session ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{loading || connecting ? <p className="flex h-full min-h-72 items-center justify-center gap-2 text-xs text-purple-300"><Loader2 size={14} className="animate-spin" />{loading ? '正在检测本机 AI…' : '正在连接当前工程，最长等待 20 秒…'}</p> : <><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">{preferredToolId ? <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2 text-xs text-gray-400"><span className="text-[9px] text-gray-600">当前模型</span><b className="mt-1 block text-gray-200">{tools.find(tool => tool.id === toolId)?.name ?? '未检测到可用模型'}</b></div> : <label className="text-xs text-gray-400">命令行工具<select aria-label="命令行 AI 工具" value={toolId} onChange={event => setToolId(event.target.value)} className="field mt-1"><option value="">请选择可用工具</option>{tools.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.available}>{tool.name}{tool.available ? ` · ${tool.version}` : ' · 未检测到'}</option>)}</select></label>}<button onClick={() => void connect(toolId)} disabled={!toolId || !bindingPath} className="self-end rounded-lg bg-purple-600 px-4 py-2.5 text-xs text-white disabled:opacity-40"><Terminal size={13} className="mr-1 inline" />连接项目目录</button></div>{!bindingPath && <p className="mt-3 text-xs text-yellow-300">当前工程未绑定本机目录，请先“定位并扫描”。</p>}{!tools.some(item => item.available) && <p className="mt-3 text-xs text-yellow-300">未检测到受支持的 Codex CLI 或 Claude Code CLI。</p>}{authorizing && <div className="mt-4"><p className="mb-2 text-xs text-yellow-300">首次连接或 Agent 重启后需要确认一次项目目录；后续切换模型不再重复选择。</p><LocalDirectoryBrowser onSelect={acceptDirectory} onCancel={() => setAuthorizing(false)} /></div>}</>}</div> : <><div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{messages.map((message, index) => <div key={index} className={`max-w-[88%] whitespace-pre-wrap rounded-lg px-3 py-2 text-xs leading-5 ${message.role === 'user' ? 'ml-auto bg-blue-600 text-white' : 'border border-[#30363d] bg-[#0d1117] text-gray-300'}`}>{message.content}</div>)}{running && <div aria-live="polite" className="flex items-center gap-2 rounded-lg border border-purple-500/20 bg-purple-500/5 px-3 py-2 text-xs text-purple-300"><Loader2 size={13} className="animate-spin" /><span><b className="font-medium">{session.activity?.phase ?? '请求已发送，等待 AI 首个输出'}</b><small className="ml-2 text-[10px] text-gray-500">{session.activity?.lastOutputAt ? `最近活动 ${new Date(session.activity.lastOutputAt).toLocaleTimeString()}` : '可随时停止'}</small></span></div>}</div><div className="flex shrink-0 gap-2 border-t border-[#30363d] p-3"><textarea aria-label="发送给命令行 AI" value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || running) return; event.preventDefault(); void send(); }} maxLength={16000} placeholder="直接输入问题，例如：分析这个工程的启动流程" className="field min-h-20 flex-1 resize-y" />{running ? <button onClick={() => void cancel()} className="rounded-lg border border-red-500/30 px-4 text-red-300"><Square size={15} /></button> : <button aria-label="发送给命令行 AI" onClick={() => void send()} disabled={!input.trim()} className="rounded-lg bg-purple-600 px-4 text-white disabled:opacity-40"><Send size={15} /></button>}</div></>}
+    {!session ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{loading || connecting ? <p className="flex h-full min-h-72 items-center justify-center gap-2 text-xs text-purple-300"><Loader2 size={14} className="animate-spin" />{loading ? '正在检测本机 AI…' : '正在连接当前工程，最长等待 20 秒…'}</p> : <><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">{preferredToolId ? <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2 text-xs text-gray-400"><span className="text-[9px] text-gray-600">当前模型</span><b className="mt-1 block text-gray-200">{tools.find(tool => tool.id === toolId)?.name ?? '未检测到可用模型'}</b></div> : <label className="text-xs text-gray-400">命令行工具<select aria-label="命令行 AI 工具" value={toolId} onChange={event => setToolId(event.target.value)} className="field mt-1"><option value="">请选择可用工具</option>{tools.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.available}>{tool.name}{tool.available ? ` · ${tool.version}` : ' · 未检测到'}</option>)}</select></label>}<button onClick={() => void connect(toolId)} disabled={!toolId || !bindingPath} className="self-end rounded-lg bg-purple-600 px-4 py-2.5 text-xs text-white disabled:opacity-40"><Terminal size={13} className="mr-1 inline" />连接项目目录</button></div>{!bindingPath && <p className="mt-3 text-xs text-yellow-300">当前工程未绑定本机目录，请先“定位并扫描”。</p>}{!tools.some(item => item.available) && <p className="mt-3 text-xs text-yellow-300">未检测到受支持的 Codex CLI 或 Claude Code CLI。</p>}{authorizing && <div className="mt-4"><p className="mb-2 text-xs text-yellow-300">首次连接或 Agent 重启后需要确认一次项目目录；后续切换模型不再重复选择。</p><LocalDirectoryBrowser onSelect={acceptDirectory} onCancel={() => setAuthorizing(false)} /></div>}</>}</div> : <><div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{messages.map((message, index) => <div key={message.queueId ?? index} className={`max-w-[88%] rounded-lg px-3 py-2 text-xs leading-5 ${message.role === 'user' ? 'ml-auto bg-blue-600 text-white' : 'border border-[#30363d] bg-[#0d1117] text-gray-300'}`}>{message.role === 'assistant' ? <StructuredMarkdown content={message.content} /> : <><p className="whitespace-pre-wrap">{message.content}</p>{message.queueState && <small className="mt-1 block text-[9px] text-blue-100/75">{message.queueState === 'queued' ? '修正方向已排队，不会暂停当前任务' : message.queueState === 'sending' ? '正在同一会话中应用修正方向' : '已随停止操作取消'}</small>}</>}</div>)}{running && <div aria-live="polite" className="rounded-lg border border-purple-500/20 bg-purple-500/5 px-3 py-2 text-xs text-purple-300"><div className="flex items-center gap-2"><Loader2 size={13} className="animate-spin" /><b className="font-medium">{session.activity?.phase ?? '请求已发送，等待 AI 首个输出'}</b><small className="ml-auto text-[10px] text-gray-500">{session.activity?.lastOutputAt ? `最近活动 ${new Date(session.activity.lastOutputAt).toLocaleTimeString()}` : '当前任务持续运行'}</small></div>{session.activity?.preview && <div aria-label="AI 实时输出" className="mt-3 border-t border-purple-500/15 pt-3"><StructuredMarkdown content={session.activity.preview} live /></div>}{queuedCorrections.length > 0 && <p className="mt-2 text-[10px] text-blue-200">已排队 {queuedCorrections.length} 条修正方向，将在当前轮结束后自动执行。</p>}</div>}</div><div className="flex shrink-0 gap-2 border-t border-[#30363d] p-3"><textarea aria-label="发送给命令行 AI" value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return; event.preventDefault(); void send(); }} maxLength={16000} placeholder={running ? '当前任务继续运行；输入修正方向并发送，将自动排队' : '直接输入问题，例如：分析这个工程的启动流程'} className="field min-h-20 flex-1 resize-y" /><button aria-label={running ? '发送修正方向' : '发送给命令行 AI'} onClick={() => void send()} disabled={!input.trim()} className="rounded-lg bg-purple-600 px-4 text-white disabled:opacity-40"><Send size={15} /></button>{running && <button aria-label="停止当前 AI 任务" onClick={() => void cancel()} className="rounded-lg border border-red-500/30 px-4 text-red-300"><Square size={15} /></button>}</div></>}
     {error && <p className="border-t border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">{error}</p>}
   </section>;
 }

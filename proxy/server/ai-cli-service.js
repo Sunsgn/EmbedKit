@@ -7,6 +7,7 @@ import { MERGED_CONSTRAINT_PATH, mergedConstraintPromptPrefix } from './project-
 export const AI_CLI_API_VERSION = 1;
 const MAX_PROMPT_CHARS = 16_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
+const MAX_LIVE_PREVIEW_CHARS = 64 * 1024;
 const MAX_SESSIONS = 8;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const TOOL_PROBE_TIMEOUT_MS = 10_000;
@@ -17,6 +18,11 @@ const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TI
 const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write', 'elevated']);
 const AI_CLI_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const MERGED_CONSTRAINT_MAX_BYTES = 1024 * 1024;
+const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
+1. 使用 Markdown 分节整理最终结果，并提供“结论”或“结论摘要”章节。
+2. 涉及两个及以上对象、方案或结果对比时，使用 Markdown 表格，列出对比项、差异、依据和建议。
+3. 明确区分已验证结论、基于证据的推断、未知项与后续验证方法；不要把推断写成已验证事实。
+4. 结论保持可执行，并尽量附源码、日志、命令或原始数据位置。`;
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
 async function resolveMergedConstraintPath(cwd, required = false) {
@@ -88,6 +94,7 @@ export const defaultAiCliAdapters = [
       || event?.type === 'error'
       || event?.type === 'turn.failed'
       || (event?.type === 'item.completed' && ['agent_message', 'error'].includes(event.item?.type)),
+    previewEvent: event => event?.type === 'item.completed' && event.item?.type === 'agent_message' ? event.item.text || '' : '',
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.codex)) : Promise.resolve('codex'),
     args: session => session.vendorSessionId
       ? ['exec', 'resume', ...(session.model ? ['--model', session.model] : []), '-c', `sandbox_mode="${session.accessMode}"`, '-c', 'approval_policy="never"', '--json', '--skip-git-repo-check', session.vendorSessionId, '-']
@@ -102,6 +109,7 @@ export const defaultAiCliAdapters = [
     id: 'claude', name: 'Claude Code CLI', versionArgs: ['--version'],
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
+    previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
     parse(output) { const value = JSON.parse(output.trim()); return { vendorSessionId: value.session_id || '', content: value.result || '' }; },
   },
 ];
@@ -123,7 +131,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   let detectedTools = null;
   const publicSession = session => {
     const execution = running.get(session.id);
-    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes } } : {}) };
+    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
   };
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
   const reserveSessionSlot = () => {
@@ -165,7 +173,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     prune(); const session = sessions.get(id); if (!session) throw new AiCliRequestError('AI CLI session is missing or expired', { code: 'AI_CLI_SESSION_MISSING', statusCode: 404 }); if (running.has(id)) throw new Error('AI CLI session already has a running request');
     const prompt = typeof promptValue === 'string' ? promptValue.trim() : ''; if (!prompt || prompt.length > MAX_PROMPT_CHARS || /\0/.test(prompt)) throw new Error(`Prompt must contain 1-${MAX_PROMPT_CHARS} characters`);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
-    const effectivePrompt = session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt;
+    const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
@@ -174,7 +182,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
       catch (error) { reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const startedAt = new Date(now()).toISOString();
-      const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0 };
+      const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };
       running.set(id, execution); let stdout = '', stderr = '', outputBytes = 0, capturedOutputBytes = 0, settled = false, activityBuffer = '', discardingJsonlLine = false;
       let idleTimer;
       const finish = (error, code, signal) => { if (settled) return; settled = true; cancelTimeout(idleTimer); running.delete(id); if (error) { reject(error instanceof AiCliRequestError ? error : new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; } const diagnostic = structuredCliDiagnostic(stdout) || stderr.trim().slice(0, 1000); if (code === null) { if (execution.stopReason) { reject(new AiCliRequestError(execution.stopReason === 'cancelled' ? 'AI CLI request was cancelled' : 'AI CLI session was closed', { code: execution.stopReason === 'cancelled' ? 'AI_CLI_CANCELLED' : 'AI_CLI_SESSION_CLOSED', statusCode: 409 })); return; } reject(new AiCliRequestError(`AI CLI process was terminated${signal ? ` by ${signal}` : ' before returning an exit code'}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_TERMINATED', statusCode: 502 })); return; } if (code !== 0) { reject(new AiCliRequestError(`AI CLI exited with code ${code}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_EXITED', statusCode: 502 })); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); const message = { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) }; session.vendorSessionId = result.vendorSessionId || session.vendorSessionId; session.turnCount += 1; session.lastMessage = message; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message }); } catch (parseError) { reject(new AiCliRequestError(`AI CLI output could not be parsed: ${parseError.message}`, { code: 'AI_CLI_INVALID_OUTPUT', statusCode: 502 })); } };
@@ -199,7 +207,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         let newline;
         while ((newline = activityBuffer.indexOf('\n')) >= 0) {
           const rawLine = activityBuffer.slice(0, newline + 1), line = rawLine.replace(/\r?\n$/, ''); activityBuffer = activityBuffer.slice(newline + 1);
-          try { const event = JSON.parse(line); execution.phase = codexActivityPhase(event) || execution.phase; if (session.adapter.retainOutputEvent(event) && !capture(rawLine)) return false; } catch { /* ignore non-JSON CLI output */ }
+          try { const event = JSON.parse(line); execution.phase = codexActivityPhase(event) || execution.phase; const preview = session.adapter.previewEvent?.(event); if (preview) execution.preview = String(preview).slice(-MAX_LIVE_PREVIEW_CHARS); if (session.adapter.retainOutputEvent(event) && !capture(rawLine)) return false; } catch { /* ignore non-JSON CLI output */ }
         }
         if (Buffer.byteLength(activityBuffer) > MAX_OUTPUT_BYTES) { activityBuffer = ''; discardingJsonlLine = true; }
         return true;
@@ -207,7 +215,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       const append = target => chunk => {
         const byteLength = Buffer.byteLength(chunk); outputBytes += byteLength; execution.outputBytes = outputBytes; execution.lastOutputAt = new Date(now()).toISOString(); const text = chunk.toString();
         let accepted = true;
-        if (target === 'stdout') { if (session.adapter.outputFormat === 'jsonl') accepted = captureJsonl(text); else { updateActivity(text); accepted = capture(text); } }
+        if (target === 'stdout') { if (session.adapter.outputFormat === 'jsonl') accepted = captureJsonl(text); else { updateActivity(text); accepted = capture(text); if (accepted) { const preview = session.adapter.previewOutput?.(stdout); if (preview) execution.preview = String(preview).slice(-MAX_LIVE_PREVIEW_CHARS); } } }
         else { stderr = `${stderr}${text}`.slice(-MAX_OUTPUT_BYTES); if (execution.phase === 'AI CLI 已启动，等待首个输出') execution.phase = 'AI CLI 正在准备运行环境'; }
         if (!accepted) return;
         armIdleTimer();

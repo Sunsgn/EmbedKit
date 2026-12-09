@@ -4,7 +4,7 @@ import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
 
 export interface AiCliTool { id: string; name: string; available: boolean; version: string }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';
-export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number }
+export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number; preview?: string }
 export interface AiCliSession { id: string; toolId: string; toolName: string; model?: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; activity?: AiCliActivity; lastMessage?: { role: 'assistant'; content: string } }
 export const listAiCliTools = () => agentRequest<{ schemaVersion: 1; tools: AiCliTool[] }>(agentPaths.aiCliTools);
 export const createAiCliSession = (toolId: string, directorySelectionId = '', sourceSessionId = '', projectBindingId = '', model = '') => agentRequest<AiCliSession>(agentPaths.aiCliSessions, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ toolId, directorySelectionId, sourceSessionId, projectBindingId, model }) }, 20_000);
