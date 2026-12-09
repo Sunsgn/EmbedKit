@@ -6,7 +6,7 @@ import { sha256 } from './project-constraint-package.js'
 
 export const MERGED_CONSTRAINT_PATH = '.ai/MERGED_CONSTRAINTS.md'
 export const MERGED_CONSTRAINT_SOURCE_PATHS = Object.freeze(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'AI-INSTRUCTIONS.md', '.github/copilot-instructions.md'])
-export const MERGED_CONSTRAINT_SCHEMA = 'embedkit.merged-ai-constraints/v1'
+export const MERGED_CONSTRAINT_SCHEMA = 'embedkit.merged-ai-constraints/v2'
 
 const generalRules = `### EmbedKit 通用约束（EMBEDKIT-GENERAL）
 
@@ -28,6 +28,14 @@ const mergeRules = `### 合并与冲突规则（MERGE）
 
 async function pathInfo(path) { try { return await lstat(path) } catch (error) { if (error?.code === 'ENOENT') return null; throw error } }
 
+function equivalentManagedText(content, managedSource) {
+  if (!managedSource) return false
+  try {
+    const normalize = value => new TextDecoder('utf-8', { fatal: true }).decode(value).replace(/^\uFEFF/u, '').replaceAll('\r\n', '\n')
+    return normalize(content) === normalize(managedSource)
+  } catch { return false }
+}
+
 function removeKnownEmbedKitBlock(text, relativePath) {
   const begin = text.indexOf(PROJECT_CONSTRAINT_BEGIN), end = text.indexOf(PROJECT_CONSTRAINT_END)
   if (begin < 0 && end < 0) return text
@@ -37,7 +45,8 @@ function removeKnownEmbedKitBlock(text, relativePath) {
   return `${text.slice(0, begin)}${text.slice(end + PROJECT_CONSTRAINT_END.length)}`.replace(/\s+$/, '')
 }
 
-export async function collectMergedConstraintSources(root, { maxFileBytes = 256 * 1024, maxTotalBytes = 1024 * 1024 } = {}) {
+export async function collectMergedConstraintSources(root, { maxFileBytes = 256 * 1024, maxTotalBytes = 1024 * 1024, managedSourceFiles = new Map() } = {}) {
+  if (!(managedSourceFiles instanceof Map)) throw new Error('Managed AI constraint sources must be provided as a Map')
   const sources = new Array()
   let totalBytes = 0
   for (const relativePath of MERGED_CONSTRAINT_SOURCE_PATHS) {
@@ -58,25 +67,42 @@ export async function collectMergedConstraintSources(root, { maxFileBytes = 256 
     let text
     try { text = new TextDecoder('utf-8', { fatal: true }).decode(content) }
     catch { throw new Error(`AI constraint source is not valid UTF-8: ${relativePath}`) }
+    const hadManagedBlock = text.includes(PROJECT_CONSTRAINT_BEGIN) || text.includes(PROJECT_CONSTRAINT_END)
     const projectText = removeKnownEmbedKitBlock(text, relativePath).trim()
-    sources.push({ path: relativePath, sha256: sha256(content), content: projectText })
+    const managedSource = managedSourceFiles.get(relativePath)
+    const classification = equivalentManagedText(content, managedSource) || (hadManagedBlock && !projectText)
+      ? 'embedkit-adapter'
+      : 'project-owned'
+    sources.push({ path: relativePath, sha256: sha256(content), classification, content: classification === 'project-owned' ? projectText : '' })
   }
   return sources
 }
 
 export function buildMergedConstraintDocument(sources) {
-  const sourceDigest = sha256(JSON.stringify(sources.map(source => ({ path: source.path, sha256: source.sha256 }))))
-  const projectRules = sources.length
-    ? sources.map(source => `### 项目专属约束来源：${source.path}\n\n<!-- EMBEDKIT-PROJECT-SOURCE:BEGIN path=${source.path} sha256=${source.sha256} -->\n${source.content || '该来源只包含已知 EmbedKit 旧受管块，无额外项目专属正文。'}\n<!-- EMBEDKIT-PROJECT-SOURCE:END -->`).join('\n\n')
+  const normalizedSources = sources.map(source => ({ ...source, classification: source.classification || 'project-owned' }))
+  const sourceDigest = sha256(JSON.stringify(normalizedSources.map(source => ({ path: source.path, sha256: source.sha256, classification: source.classification }))))
+  const projectSources = normalizedSources.filter(source => source.classification === 'project-owned' && source.content)
+  const adapterSources = normalizedSources.filter(source => source.classification === 'embedkit-adapter')
+  const projectRules = projectSources.length
+    ? projectSources.map(source => `### 项目专属约束来源：${source.path}\n\n<!-- EMBEDKIT-PROJECT-SOURCE:BEGIN path=${source.path} sha256=${source.sha256} -->\n${source.content}\n<!-- EMBEDKIT-PROJECT-SOURCE:END -->`).join('\n\n')
     : '### 项目专属约束（PROJECT-OWNED）\n\n未发现受支持的既有 AI 规则入口。项目事实仍必须来自当前工程证据，未知项不得用经验补齐。'
+  const adapterRules = adapterSources.length
+    ? adapterSources.map(source => `- \`${source.path}\` · SHA-256 \`${source.sha256}\``).join('\n')
+    : '- 未发现与当前 EmbedKit 包一致的工具适配入口。'
   return `<!-- EMBEDKIT-MERGED-AI-CONSTRAINTS schema=${MERGED_CONSTRAINT_SCHEMA} sourceDigest=${sourceDigest} -->
 # AI 合并约束
 
-本文件由 EmbedKit 从项目现有 AI 规则入口确定性生成。AI 开始或继续任务前必须完整读取本文件，并按来源标签合并执行。
+本文件由 EmbedKit 从项目现有 AI 规则入口确定性生成。AI 开始或继续任务前必须完整读取本文件，并按来源标签合并执行。工具适配入口只负责发现和路由，不作为项目专属技术约束重复执行。
 
 ## 项目专属约束（PROJECT-OWNED）
 
 ${projectRules}
+
+## 工具适配入口（EMBEDKIT-ADAPTERS）
+
+以下文件与当前 EmbedKit 包在严格 UTF-8 文本、BOM 和换行规范化后等价，保留为客户端发现入口；它们不是项目专属规则，正文不在本文件中重复。下列 SHA-256 仍对应项目文件原始字节：
+
+${adapterRules}
 
 ## EmbedKit 通用约束
 

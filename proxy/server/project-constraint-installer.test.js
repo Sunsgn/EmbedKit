@@ -70,6 +70,18 @@ test('entry-only import preserves source rules and creates one merged file under
   assert.equal(await readFile(join(project, 'AGENTS.md'), 'utf8'), original)
 })
 
+test('entry-only import lists newline-normalized package entries as adapters instead of project rules', async t => {
+  const { installer, project } = await fixture(t)
+  await mkdir(join(project, '.github'), { recursive: true })
+  await writeFile(join(project, 'AGENTS.md'), '# Board-specific rule\n')
+  await writeFile(join(project, '.github', 'copilot-instructions.md'), '\ufeff# Copilot entry\r\n')
+  await installer.install({ selectionId: 'project-1', entryOnly: true })
+  const merged = await readFile(join(project, '.ai', 'MERGED_CONSTRAINTS.md'), 'utf8')
+  assert.match(merged, /项目专属约束来源：AGENTS\.md[\s\S]*Board-specific rule/)
+  assert.match(merged, /工具适配入口（EMBEDKIT-ADAPTERS）[\s\S]*`\.github\/copilot-instructions\.md`/)
+  assert.doesNotMatch(merged, /Copilot entry/)
+})
+
 test('fails before writing when an installed constraint body conflicts', async t => {
   const { installer, project } = await fixture(t)
   await mkdir(join(project, '.ai-engineering', 'rules'), { recursive: true }); await writeFile(join(project, '.ai-engineering', 'rules', 'rule.md'), '# User-owned different rule\n')

@@ -45,7 +45,7 @@ export function createProjectConstraintInstaller({ sourceRoot, getSelection, now
       const { files, packageDigest } = await collectConstraintPackage(resolve(sourceRoot), limits), plans = []
       let consideredFiles = 0
       if (entryOnly) {
-        const sources = await collectMergedConstraintSources(root, { maxFileBytes, maxTotalBytes })
+        const sources = await collectMergedConstraintSources(root, { maxFileBytes, maxTotalBytes, managedSourceFiles: files })
         const relativePath = MERGED_CONSTRAINT_PATH, target = join(root, ...relativePath.split('/')), info = await pathInfo(target)
         const content = Buffer.from(buildMergedConstraintDocument(sources), 'utf8')
         consideredFiles = 1

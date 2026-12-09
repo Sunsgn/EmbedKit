@@ -116,7 +116,8 @@
 |---|---|---|---|
 | `hub-authority` | Constraint Hub 正式规则、路由、Schema | EmbedKit 发布包 | 只读引用，不复制成第二份可编辑规则 |
 | `package-managed` | 生成的 `.ai/MERGED_CONSTRAINTS.md`；新建工程可选完整规则包 | EmbedKit 确定性生成器 | 根据来源摘要重建，可回滚 |
-| `project-owned` | 原有 `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`、`AI-INSTRUCTIONS.md` 和 Copilot 指令 | 用户工程 | 原字节保留，只读作为项目专属约束来源 |
+| `project-owned` | 原有入口中扣除已知 EmbedKit 受管块和包内工具适配正文后剩余的项目规则 | 用户工程 | 原字节保留，只读作为项目专属约束来源 |
+| `embedkit-adapter` | 与当前 EmbedKit 包在 UTF-8、BOM 和换行规范化后等价的客户端入口，或仅含已知受管块的入口 | EmbedKit 安装包 | 只记录路径和原始字节哈希，不重复为项目技术规则 |
 | `client-managed` | MCP/客户端配置中的 EmbedKit 节点 | 对应客户端适配器 | 只管理明确键或受管块 |
 | `shared-config` | 同时含用户配置和多个工具配置的 JSON/JSONC/TOML | 用户工程 + 键级所有权 | AST/结构化合并，禁止整文件重写 |
 | `runtime-local` | 绑定、锁、幂等键、恢复日志、备份 | Local Agent | 存于用户级数据目录，不进入工程归档 |
@@ -158,7 +159,7 @@
 
 ### 6.1 旧项目使用 `.ai` 单一合并规则文件
 
-导入旧项目时只创建或更新 `.ai/MERGED_CONSTRAINTS.md`，不复制 `.ai-engineering/`。生成器按固定顺序只读采集五个受支持入口，记录相对路径和 SHA-256，并将正文按来源分段保留。来源文件全部属于 `project-owned`，生成文件属于 `package-managed`。
+导入旧项目时只创建或更新 `.ai/MERGED_CONSTRAINTS.md`，不复制 `.ai-engineering/`。生成器按固定顺序只读采集五个受支持入口，记录相对路径和原始字节 SHA-256；与当前 EmbedKit 包在严格 UTF-8 文本、BOM 和换行规范化后等价，或仅含已知受管块的入口归为 `embedkit-adapter`，只记录发现证据，其余正文才按来源进入 `project-owned`。生成文件属于 `package-managed`。
 
 合并文件自包含三类信息：
 

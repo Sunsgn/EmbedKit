@@ -91,7 +91,7 @@ export function createProjectConstraintPlanner({ sourceRoot, getSelection, resol
       const source = files.get(relativePath)
       if (!source && relativePath !== MERGED_CONSTRAINT_PATH) throw new ProjectConstraintPlanError('ADAPTER_SOURCE_MISSING', `Constraint package does not provide adapter target: ${relativePath}`, 500)
       if (relativePath === MERGED_CONSTRAINT_PATH && !mergedSources) {
-        mergedSources = await collectMergedConstraintSources(root)
+        mergedSources = await collectMergedConstraintSources(root, { managedSourceFiles: files })
         const present = new Map(mergedSources.map(item => [item.path, item]))
         for (const path of MERGED_CONSTRAINT_SOURCE_PATHS) {
           const item = auditItems.get(path), collected = present.get(path)
