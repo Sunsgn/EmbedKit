@@ -173,8 +173,30 @@ test('stops a CLI response that exceeds the byte limit in one chunk', async () =
   };
   const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
-  await assert.rejects(() => service.sendMessage(session.id, 'inspect'), /exceeded 1048576 bytes/);
+  await assert.rejects(() => service.sendMessage(session.id, 'inspect'), /retained output exceeded 1048576 bytes/);
   assert.equal(killed, true);
+});
+
+test('streams large Codex command events without treating raw activity as retained output', async () => {
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'codex');
+  let call = 0;
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
+    queueMicrotask(() => {
+      if (call++ === 0) { child.stdout.write('codex-cli 1.0'); child.emit('close', 0); return; }
+      child.stdout.write(`${JSON.stringify({ type: 'thread.started', thread_id: 'thread-1' })}\n`);
+      const noisyEvent = `${JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', aggregated_output: 'x'.repeat(700_000) } })}\n`;
+      child.stdout.write(noisyEvent); child.stdout.write(noisyEvent);
+      child.stdout.write(`${JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'analysis complete' } })}\n`);
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'codex', directorySelectionId: 'selection-1' });
+  const result = await service.sendMessage(session.id, 'inspect');
+  assert.equal(result.message.content, 'analysis complete');
+  assert.equal(service.getSession(session.id).vendorSessionId, 'thread-1');
 });
 
 test('classifies execution timeout and keeps the session reusable', async () => {
