@@ -45,6 +45,7 @@ describe('ProjectCliChat', () => {
   it('persists and sends the adjustable inactivity timeout', async () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
     fireEvent.change(screen.getByRole('combobox', { name: 'AI CLI 工程权限' }), { target: { value: 'workspace-write' } });
     fireEvent.change(screen.getByRole('spinbutton', { name: 'AI CLI 无输出超时（分钟）' }), { target: { value: '12' } });
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '继续分析' } });
@@ -53,23 +54,30 @@ describe('ProjectCliChat', () => {
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '继续分析', 720_000, 'workspace-write');
   });
 
-  it('keeps session identity and controls together in the compact top bar', async () => {
+  it('keeps the top bar compact and moves detailed controls into a settings popover', async () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
     const topBar = screen.getByLabelText('AI CLI 顶部会话栏');
     expect(within(topBar).getByText('本机 AI 命令行对话')).toBeVisible();
-    expect(within(topBar).getByText(/默认使用完整本机权限/)).toBeVisible();
-    expect(within(topBar).getByLabelText('当前 AI 模型')).toHaveTextContent('CLI 系统默认');
-    expect(within(topBar).getByRole('combobox', { name: 'AI CLI 工程权限' })).toHaveValue('elevated');
-    expect(within(topBar).getByRole('spinbutton', { name: 'AI CLI 无输出超时（分钟）' })).toHaveValue(30);
     expect(within(topBar).getByText(/Codex CLI · 0 轮/)).toBeVisible();
-    expect(topBar).toHaveClass('overflow-x-auto', 'py-2');
+    expect(screen.queryByRole('dialog', { name: 'AI CLI 会话设置' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'AI CLI 工程权限' })).not.toBeInTheDocument();
+    fireEvent.click(within(topBar).getByRole('button', { name: '打开 AI CLI 设置' }));
+    const settings = screen.getByRole('dialog', { name: 'AI CLI 会话设置' });
+    expect(within(settings).getByText(/默认使用完整本机权限/)).toBeVisible();
+    expect(within(settings).getByLabelText('当前 AI 模型')).toHaveTextContent('CLI 系统默认');
+    expect(within(settings).getByRole('combobox', { name: 'AI CLI 工程权限' })).toHaveValue('elevated');
+    expect(within(settings).getByRole('spinbutton', { name: 'AI CLI 无输出超时（分钟）' })).toHaveValue(30);
+    expect(settings).toHaveClass('absolute', 'z-30');
+    fireEvent.click(within(settings).getByRole('button', { name: '关闭 AI CLI 设置' }));
+    expect(screen.queryByRole('dialog', { name: 'AI CLI 会话设置' })).not.toBeInTheDocument();
   });
 
   it('uses elevated access by default without a second confirmation', async () => {
     const confirm = vi.spyOn(window, 'confirm');
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
     expect(screen.getByRole('combobox', { name: 'AI CLI 工程权限' })).toHaveValue('elevated');
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '创建 Git 检查点' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
@@ -217,6 +225,7 @@ describe('ProjectCliChat', () => {
     const view = render(<ProjectCliChat project={project} binding={persistentBinding} preferredToolId="codex" />);
     await screen.findByText(/已自动连接当前工程/);
     view.rerender(<ProjectCliChat project={project} binding={persistentBinding} preferredToolId="codex" preferredModel="vendor/model-2" />);
+    fireEvent.click(await screen.findByRole('button', { name: '打开 AI CLI 设置' }));
     expect(await screen.findByLabelText('当前 AI 模型')).toHaveTextContent('vendor/model-2');
     expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', 'session-1', '', 'vendor/model-2');
     expect(closeAiCliSession).toHaveBeenCalledWith('session-1');

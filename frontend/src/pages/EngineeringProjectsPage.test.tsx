@@ -112,7 +112,8 @@ describe('EngineeringProjectsPage', () => {
     await screen.findAllByText('控制器工程');
 
     expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
-    expect(screen.getByText(/默认使用完整本机权限/)).toBeVisible();
+    fireEvent.click(await screen.findByRole('button', { name: '打开 AI CLI 设置' }));
+    expect(screen.getByRole('dialog', { name: 'AI CLI 会话设置' })).toHaveTextContent('默认使用完整本机权限');
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex'));
     expect(screen.getByRole('textbox', { name: 'AI 具体模型' })).toHaveAttribute('placeholder', 'CLI 系统默认');
     expect(listAiCliTools).toHaveBeenCalledTimes(1);
