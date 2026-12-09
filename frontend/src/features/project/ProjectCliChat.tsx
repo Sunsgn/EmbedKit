@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Bot, Loader2, Send, Settings, Square, Terminal, Trash2, X } from 'lucide-react';
+import { Bot, History, Loader2, Send, Settings, Square, Terminal, Trash2, X } from 'lucide-react';
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
 import { cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
 import { clearProjectCliAuthorization, getProjectCliAuthorization, saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
-import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
+import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
 import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
 import StructuredMarkdown from '../../components/StructuredMarkdown';
@@ -24,18 +24,21 @@ const normalizeLocalPath = (input: string) => {
   return `${unc ? '\\\\' : ''}${resolved.join('\\')}`.replace(/\\+$/, '').toLocaleLowerCase();
 };
 const samePath = (left: string, right: string) => Boolean(left && right) && normalizeLocalPath(left) === normalizeLocalPath(right);
+const summaryReasonLabels: Record<ChatSummaryReason, string> = { active: '自动保存', disconnect: '连接中断', refresh: '页面刷新', manual: '主动关闭', 'new-session': '新建会话', 'model-switch': '切换模型' };
 
 export default function ProjectCliChat({ project, binding, preferredToolId = '', preferredModel = '', availableTools }: { project: EngineeringProject; binding: ProjectLocalBinding | null; preferredToolId?: string; preferredModel?: string; availableTools?: AiCliTool[] | null }) {
   const summaryScopeId = `project:${project.id}`;
   const [tools, setTools] = useState<AiCliTool[]>([]), [toolId, setToolId] = useState(''), [session, setSession] = useState<AiCliSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]), [input, setInput] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true), [connecting, setConnecting] = useState(false), [running, setRunning] = useState(false), [authorizing, setAuthorizing] = useState(false);
-  const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary(summaryScopeId));
+  const [summaries, setSummaries] = useState(() => listChatSessionSummaries(summaryScopeId));
   const [idleTimeoutMinutes, setIdleTimeoutMinutes] = useState(loadAiCliIdleTimeoutMinutes);
   const [accessMode, setAccessMode] = useState<AiCliAccessMode>(loadAiCliAccessMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [restoreChecked, setRestoreChecked] = useState(false);
   const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
   const settingsPanelId = useId();
+  const historyPanelId = useId();
   const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
   const activeSessionId = session?.id ?? '';
   const summaryMessagesRef = useRef<ChatMessage[]>([]);
@@ -58,7 +61,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     const summary = buildChatSessionSummary({ id: summaryIdRef.current, scopeId: summaryScopeId, title: project.name, toolName: summaryToolNameRef.current, startedAt: summaryStartedAtRef.current, messages: summaryMessagesRef.current, reason });
     if (!summary) return null;
     saveChatSessionSummary(summary);
-    if (showAsPrevious) setPreviousSummary(summary);
+    if (showAsPrevious) setSummaries(listChatSessionSummaries(summaryScopeId));
     return summary;
   }, [project.name, summaryScopeId]);
   const finalizeSummaryRef = useRef(finalizeSummary);
@@ -170,7 +173,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
       try {
         const result = await sendAiCliMessage(activeSession.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
         if (!mountedRef.current) return;
-        activeSession = result.session; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active');
+        activeSession = result.session; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active'); setSummaries(listChatSessionSummaries(summaryScopeId));
       }
       catch (reason) {
         if (!mountedRef.current) return;
@@ -179,7 +182,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
         if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
           const recreated = await createAiCliSession(activeSession.toolId, '', '', bindingId, activeSession.model ?? preferredModel), result = await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
           if (!mountedRef.current) return;
-          recovered = true; activeSession = result.session; summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active');
+          recovered = true; activeSession = result.session; summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active'); setSummaries(listChatSessionSummaries(summaryScopeId));
         } catch (retryReason) { failure = retryReason; }
         if (!recovered) { finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure)); break; }
       }
@@ -194,7 +197,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     if (mountedRef.current) setRunning(false);
   };
   const cancel = async () => { if (!session) return; cancelRequestedRef.current = true; const cancelled = new Set(correctionQueueRef.current.map(item => item.id)); correctionQueueRef.current = Array(); setQueuedCorrections(Array()); updateMessages(value => value.map(message => message.queueId && cancelled.has(message.queueId) ? { ...message, queueState: 'cancelled' } : message)); await cancelAiCliMessage(session.id).catch(() => undefined); setRunning(false); };
-  const close = async () => { finalizeSummary('manual', true); startSummarySession(); clearStoredSession(project.id); if (session) await closeAiCliSession(session.id).catch(() => undefined); setSettingsOpen(false); setSession(null); updateMessages([]); };
+  const close = async () => { finalizeSummary('manual', true); startSummarySession(); clearStoredSession(project.id); if (session) await closeAiCliSession(session.id).catch(() => undefined); setHistoryOpen(false); setSettingsOpen(false); setSession(null); updateMessages([]); };
   useEffect(() => {
     if (!session || !preferredToolId || (session.toolId === preferredToolId && (session.model ?? '') === preferredModel) || running) return;
     const attemptKey = `${session.id}:${preferredToolId}:${preferredModel}`; if (switchAttemptRef.current === attemptKey) return; switchAttemptRef.current = attemptKey;
@@ -209,9 +212,20 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
         <span className="rounded-md bg-purple-500/10 p-1.5 text-purple-300"><Bot size={15} /></span>
         <h3 className="shrink-0 text-xs font-semibold">本机 AI 命令行对话</h3>
         <span title={session ? `${session.toolName} · ${session.turnCount} 轮${session.constraintsPath ? ` · 规则 ${session.constraintsPath}` : ''}` : '尚未连接本机 AI CLI'} className={`min-w-0 flex-1 truncate text-[10px] ${session ? 'text-green-300' : 'text-gray-600'}`}>{session ? `${session.toolName} · ${session.turnCount} 轮${session.constraintsPath ? ` · 规则 ${session.constraintsPath}` : ''}` : '尚未连接'}</span>
-        <button type="button" aria-label="打开 AI CLI 设置" aria-expanded={settingsOpen} aria-controls={settingsPanelId} onClick={() => setSettingsOpen(value => !value)} className="ml-auto rounded border border-[#30363d] p-1.5 text-gray-300 hover:border-purple-500/40 hover:text-purple-200"><Settings size={13} /></button>
+        <button type="button" aria-label="打开会话摘要历史" aria-expanded={historyOpen} aria-controls={historyPanelId} onClick={() => { setHistoryOpen(value => !value); setSettingsOpen(false); }} className="ml-auto flex items-center gap-1 rounded border border-[#30363d] px-2 py-1.5 text-[10px] text-gray-300 hover:border-purple-500/40 hover:text-purple-200"><History size={13} /><span>历史{summaries.length ? ` ${summaries.length}` : ''}</span></button>
+        <button type="button" aria-label="打开 AI CLI 设置" aria-expanded={settingsOpen} aria-controls={settingsPanelId} onClick={() => { setSettingsOpen(value => !value); setHistoryOpen(false); }} className="rounded border border-[#30363d] p-1.5 text-gray-300 hover:border-purple-500/40 hover:text-purple-200"><Settings size={13} /></button>
         {session && <button type="button" aria-label="关闭 CLI 会话" onClick={() => void close()} className="rounded border border-red-500/20 p-1.5 text-red-300"><Trash2 size={13} /></button>}
       </div>
+      {historyOpen && <div id={historyPanelId} role="dialog" aria-label="会话摘要历史" className="absolute right-3 top-[calc(100%+0.5rem)] z-30 flex max-h-[min(70vh,36rem)] w-[min(30rem,calc(100vw-3rem))] flex-col overflow-hidden rounded-xl border border-purple-500/30 bg-[#161b22] shadow-2xl">
+        <div className="flex shrink-0 items-start gap-3 border-b border-[#30363d] p-4"><div className="min-w-0 flex-1"><h4 className="text-sm font-semibold text-purple-100">会话摘要</h4><p className="mt-1 text-[10px] leading-5 text-gray-500">摘要在当前浏览器本地自动生成和保存，不会上传源码或日志。</p></div><button type="button" aria-label="关闭会话摘要历史" onClick={() => setHistoryOpen(false)} className="rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200"><X size={14} /></button></div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 scrollbar-thin">
+          {summaries.length ? summaries.map((summary, index) => <article key={summary.id} className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3 text-xs text-gray-300">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[9px] text-gray-600"><b className="text-purple-200">{summary.toolName}</b><span>{summary.turnCount} 轮</span><span>{summaryReasonLabels[summary.reason]}</span><time dateTime={summary.updatedAt}>{new Date(summary.updatedAt).toLocaleString()}</time></div>
+            <p className="mt-2 whitespace-pre-wrap leading-5">{summary.summary}</p>
+            <div className="mt-3 flex flex-wrap gap-3"><button type="button" onClick={() => { setInput(`请基于以下上轮会话摘要继续：\n${summary.summary}\n\n`); setHistoryOpen(false); }} className="text-purple-300 hover:text-purple-200">带摘要继续</button><button type="button" aria-label={`删除摘要 ${index + 1}`} onClick={() => { deleteChatSessionSummary(summary.id); setSummaries(current => current.filter(item => item.id !== summary.id)); }} className="text-gray-500 hover:text-red-300">删除摘要</button></div>
+          </article>) : <p className="py-10 text-center text-xs text-gray-600">当前工程还没有可恢复的会话摘要。</p>}
+        </div>
+      </div>}
       {settingsOpen && <div id={settingsPanelId} role="dialog" aria-label="AI CLI 会话设置" className="absolute right-3 top-[calc(100%+0.5rem)] z-30 w-[min(23rem,calc(100vw-3rem))] rounded-xl border border-purple-500/30 bg-[#161b22] p-4 shadow-2xl">
         <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><h4 className="text-sm font-semibold text-purple-100">会话设置</h4><p className="mt-1 text-[10px] leading-5 text-gray-500">配置只影响本机 AI CLI；运行中的任务结束后才能修改。</p></div><button type="button" aria-label="关闭 AI CLI 设置" onClick={() => setSettingsOpen(false)} className="rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200"><X size={14} /></button></div>
         <div className="mt-3 space-y-3">
@@ -223,7 +237,6 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
         </div>
       </div>}
     </header>
-    {previousSummary && <aside aria-label="上轮会话摘要" className="m-3 mb-0 rounded-lg border border-purple-500/25 bg-purple-500/5 p-3 text-xs text-gray-300"><div className="flex items-center justify-between gap-2"><b className="text-purple-200">上轮会话摘要</b><span className="text-[10px] text-gray-500">{new Date(previousSummary.updatedAt).toLocaleString()}</span></div><p className="mt-2 whitespace-pre-wrap leading-5">{previousSummary.summary}</p><div className="mt-2 flex gap-3"><button type="button" onClick={() => setInput(`请基于以下上轮会话摘要继续：\n${previousSummary.summary}\n\n`)} className="text-purple-300 hover:text-purple-200">带摘要继续</button><button type="button" onClick={() => { deleteChatSessionSummary(previousSummary.id); setPreviousSummary(null); }} className="text-gray-500 hover:text-red-300">清除摘要</button></div></aside>}
     {!session ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{loading || connecting ? <p className="flex h-full min-h-72 items-center justify-center gap-2 text-xs text-purple-300"><Loader2 size={14} className="animate-spin" />{loading ? '正在检测本机 AI…' : '正在连接当前工程，最长等待 20 秒…'}</p> : <><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">{preferredToolId ? <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2 text-xs text-gray-400"><span className="text-[9px] text-gray-600">当前模型</span><b className="mt-1 block text-gray-200">{tools.find(tool => tool.id === toolId)?.name ?? '未检测到可用模型'}</b></div> : <label className="text-xs text-gray-400">命令行工具<select aria-label="命令行 AI 工具" value={toolId} onChange={event => setToolId(event.target.value)} className="field mt-1"><option value="">请选择可用工具</option>{tools.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.available}>{tool.name}{tool.available ? ` · ${tool.version}` : ' · 未检测到'}</option>)}</select></label>}<button onClick={() => void connect(toolId)} disabled={!toolId || !bindingPath} className="self-end rounded-lg bg-purple-600 px-4 py-2.5 text-xs text-white disabled:opacity-40"><Terminal size={13} className="mr-1 inline" />连接项目目录</button></div>{!bindingPath && <p className="mt-3 text-xs text-yellow-300">当前工程未绑定本机目录，请先“定位并扫描”。</p>}{!tools.some(item => item.available) && <p className="mt-3 text-xs text-yellow-300">未检测到受支持的 Codex CLI 或 Claude Code CLI。</p>}{authorizing && <div className="mt-4"><p className="mb-2 text-xs text-yellow-300">首次连接或 Agent 重启后需要确认一次项目目录；后续切换模型不再重复选择。</p><LocalDirectoryBrowser onSelect={acceptDirectory} onCancel={() => setAuthorizing(false)} /></div>}</>}</div> : <><div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{messages.map((message, index) => <div key={message.queueId ?? index} className={`max-w-[88%] rounded-lg px-3 py-2 text-xs leading-5 ${message.role === 'user' ? 'ml-auto bg-blue-600 text-white' : 'border border-[#30363d] bg-[#0d1117] text-gray-300'}`}>{message.role === 'assistant' ? <StructuredMarkdown content={message.content} /> : <><p className="whitespace-pre-wrap">{message.content}</p>{message.queueState && <small className="mt-1 block text-[9px] text-blue-100/75">{message.queueState === 'queued' ? '修正方向已排队，不会暂停当前任务' : message.queueState === 'sending' ? '正在同一会话中应用修正方向' : '已随停止操作取消'}</small>}</>}</div>)}{running && <div aria-live="polite" className="rounded-lg border border-purple-500/20 bg-purple-500/5 px-3 py-2 text-xs text-purple-300"><div className="flex items-center gap-2"><Loader2 size={13} className="animate-spin" /><b className="font-medium">{session.activity?.phase ?? '请求已发送，等待 AI 首个输出'}</b><small className="ml-auto text-[10px] text-gray-500">{session.activity?.lastOutputAt ? `最近活动 ${new Date(session.activity.lastOutputAt).toLocaleTimeString()}` : '当前任务持续运行'}</small></div>{session.activity?.preview && <div aria-label="AI 实时输出" className="mt-3 border-t border-purple-500/15 pt-3"><StructuredMarkdown content={session.activity.preview} live /></div>}{queuedCorrections.length > 0 && <p className="mt-2 text-[10px] text-blue-200">已排队 {queuedCorrections.length} 条修正方向，将在当前轮结束后自动执行。</p>}</div>}</div><div className="flex shrink-0 gap-2 border-t border-[#30363d] p-3"><textarea aria-label="发送给命令行 AI" value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return; event.preventDefault(); void send(); }} maxLength={16000} placeholder={running ? '当前任务继续运行；输入修正方向并发送，将自动排队' : '直接输入问题，例如：分析这个工程的启动流程'} className="field min-h-20 flex-1 resize-y" /><button aria-label={running ? '发送修正方向' : '发送给命令行 AI'} onClick={() => void send()} disabled={!input.trim()} className="rounded-lg bg-purple-600 px-4 text-white disabled:opacity-40"><Send size={15} /></button>{running && <button aria-label="停止当前 AI 任务" onClick={() => void cancel()} className="rounded-lg border border-red-500/30 px-4 text-red-300"><Square size={15} /></button>}</div></>}
     {error && <p className="border-t border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">{error}</p>}
   </section>;

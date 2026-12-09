@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildChatSessionSummary, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary } from './chatSessionSummaries';
+import { buildChatSessionSummary, deleteChatSessionSummary, latestChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary } from './chatSessionSummaries';
 
 const memoryStorage = () => {
   const values = new Map<string, string>();
@@ -24,10 +24,12 @@ describe('chat session summaries', () => {
     const first = buildChatSessionSummary({ id: 'session-1', scopeId: 'assistant', title: 'AI 助手', toolName: 'local', startedAt: '', reason: 'active', messages: [{ role: 'user', content: '问题一' }] })!;
     saveChatSessionSummary(first, storage);
     saveChatSessionSummary({ ...first, summary: '更新后的摘要', updatedAt: '2026-12-04T02:00:00.000Z' }, storage);
+    saveChatSessionSummary({ ...first, id: 'session-2', summary: '较早的摘要', updatedAt: '2026-12-04T01:00:00.000Z' }, storage);
     expect(latestChatSessionSummary('assistant', storage)?.summary).toBe('更新后的摘要');
+    expect(listChatSessionSummaries('assistant', storage).map(item => item.id)).toEqual(['session-1', 'session-2']);
     expect(latestChatSessionSummary('project:p1', storage)).toBeNull();
     deleteChatSessionSummary('session-1', storage);
-    expect(latestChatSessionSummary('assistant', storage)).toBeNull();
+    expect(latestChatSessionSummary('assistant', storage)?.id).toBe('session-2');
   });
 
   it('does not create an empty recap before the user asks a question', () => {

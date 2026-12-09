@@ -84,8 +84,12 @@ export function saveChatSessionSummary(summary: ChatSessionSummary, storage: Pic
   return summary;
 }
 
+export function listChatSessionSummaries(scopeId: string, storage: Pick<Storage, 'getItem'> = localStorage): ChatSessionSummary[] {
+  return readStore(storage).records.filter(item => item.scopeId === scopeId).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+}
+
 export function latestChatSessionSummary(scopeId: string, storage: Pick<Storage, 'getItem'> = localStorage): ChatSessionSummary | null {
-  return readStore(storage).records.filter(item => item.scopeId === scopeId).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))[0] ?? null;
+  return listChatSessionSummaries(scopeId, storage)[0] ?? null;
 }
 
 export function deleteChatSessionSummary(id: string, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {

@@ -71,6 +71,10 @@ describe('ProjectCliChat', () => {
     expect(settings).toHaveClass('absolute', 'z-30');
     fireEvent.click(within(settings).getByRole('button', { name: '关闭 AI CLI 设置' }));
     expect(screen.queryByRole('dialog', { name: 'AI CLI 会话设置' })).not.toBeInTheDocument();
+    fireEvent.click(within(topBar).getByRole('button', { name: '打开 AI CLI 设置' }));
+    fireEvent.click(within(topBar).getByRole('button', { name: '打开会话摘要历史' }));
+    expect(screen.queryByRole('dialog', { name: 'AI CLI 会话设置' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: '会话摘要历史' })).toBeVisible();
   });
 
   it('uses elevated access by default without a second confirmation', async () => {
@@ -250,10 +254,16 @@ describe('ProjectCliChat', () => {
     first.unmount();
 
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
-    expect(await screen.findByRole('complementary', { name: '上轮会话摘要' })).toHaveTextContent('分析启动流程');
+    expect(screen.queryByRole('dialog', { name: '会话摘要历史' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '打开会话摘要历史' })).toHaveTextContent('历史 1');
+    fireEvent.click(screen.getByRole('button', { name: '打开会话摘要历史' }));
+    expect(screen.getByRole('dialog', { name: '会话摘要历史' })).toHaveTextContent('分析启动流程');
     fireEvent.click(screen.getByRole('button', { name: '带摘要继续' }));
     expect((screen.getByPlaceholderText(/直接输入问题/) as HTMLTextAreaElement).value).toContain('只读分析完成');
-    fireEvent.click(screen.getByRole('button', { name: '清除摘要' }));
-    expect(screen.queryByRole('complementary', { name: '上轮会话摘要' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: '会话摘要历史' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '打开会话摘要历史' }));
+    fireEvent.click(screen.getByRole('button', { name: '删除摘要 1' }));
+    expect(screen.getByRole('dialog', { name: '会话摘要历史' })).toHaveTextContent('当前工程还没有可恢复的会话摘要');
+    expect(screen.getByRole('button', { name: '打开会话摘要历史' })).toHaveTextContent('历史');
   });
 });
