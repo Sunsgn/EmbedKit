@@ -100,6 +100,22 @@ describe('AiPage local Ollama availability', () => {
     expect(sessionStorage.getItem('embedkit-ai-secrets') || '').not.toContain('data:image/png');
   });
 
+  it('accepts images pasted into or dropped onto the message input', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
+    const pastedPng = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'clipboard.png', { type: 'image/png' });
+    const droppedJpeg = new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'board.jpg', { type: 'image/jpeg' });
+    render(<AiPage />);
+
+    const input = screen.getByRole('textbox', { name: 'AI 消息输入' });
+    fireEvent.paste(input, { clipboardData: { files: [pastedPng] } });
+    expect(await screen.findByAltText('clipboard.png')).toBeVisible();
+
+    const dropZone = input.parentElement as HTMLDivElement;
+    fireEvent.drop(dropZone, { dataTransfer: { files: [droppedJpeg], types: ['Files'] } });
+    expect(await screen.findByAltText('board.jpg')).toBeVisible();
+    expect(screen.getByLabelText('待发送图片').children).toHaveLength(2);
+  });
+
   it('restores selected images when the model rejects visual input', async () => {
     vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
     vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, _onChunk, _onDone, onError) => onError('当前模型不支持图片'));

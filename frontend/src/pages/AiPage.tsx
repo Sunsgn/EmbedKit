@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback, type ChangeEvent } from 'react';
+import { useState, useRef, useEffect, useCallback, type ChangeEvent, type ClipboardEvent, type DragEvent } from 'react';
 import {
   Sparkles,
   Send,
@@ -106,6 +106,7 @@ export default function AiPage() {
   const [input, setInput] = useState('');
   const [selectedImages, setSelectedImages] = useState<Array<AiImageAttachment>>(Array());
   const [isReadingImages, setIsReadingImages] = useState(false);
+  const [isDraggingImages, setIsDraggingImages] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [selectedChip, setSelectedChip] = useState(chips[0]);
   const [showCode, setShowCode] = useState<number | null>(null);
@@ -213,9 +214,7 @@ export default function AiPage() {
         ? config.apiKey.length > 10
         : true;
 
-  const handleImageSelection = async (event: ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(event.target.files || Array<File>());
-    event.target.value = '';
+  const addImageFiles = async (files: Array<File>) => {
     if (isReadingImages || files.length === 0) return;
     const availableSlots = AI_IMAGE_MAX_COUNT - selectedImages.length;
     if (availableSlots <= 0) {
@@ -246,6 +245,25 @@ export default function AiPage() {
     } finally {
       setIsReadingImages(false);
     }
+  };
+
+  const handleImageSelection = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || Array<File>());
+    event.target.value = '';
+    void addImageFiles(files);
+  };
+
+  const handleImagePaste = (event: ClipboardEvent<HTMLInputElement>) => {
+    const files = Array.from(event.clipboardData.files);
+    if (files.length === 0) return;
+    event.preventDefault();
+    void addImageFiles(files);
+  };
+
+  const handleImageDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDraggingImages(false);
+    void addImageFiles(Array.from(event.dataTransfer.files));
   };
 
   const handleSend = async () => {
@@ -549,7 +567,23 @@ export default function AiPage() {
               <p className="mt-1 text-[10px] text-yellow-300">所选模型必须支持视觉输入；不支持时服务会返回能力错误，可更换视觉模型后重试。</p>
             </div>
           )}
-          <div className="flex gap-2">
+          <div
+            className={`flex gap-2 rounded-lg transition-colors ${isDraggingImages ? 'bg-blue-500/10 ring-2 ring-blue-500/70' : ''}`}
+            onDragEnter={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              setIsDraggingImages(true);
+            }}
+            onDragOver={(event) => {
+              if (!event.dataTransfer.types.includes('Files')) return;
+              event.preventDefault();
+              event.dataTransfer.dropEffect = 'copy';
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setIsDraggingImages(false);
+            }}
+            onDrop={handleImageDrop}
+          >
             <input
               ref={imageInputRef}
               type="file"
@@ -565,16 +599,19 @@ export default function AiPage() {
               disabled={isTyping || isReadingImages || selectedImages.length >= AI_IMAGE_MAX_COUNT}
               aria-label="上传图片"
               title="上传 PNG、JPEG 或 WebP 图片"
-              className="px-3 py-2.5 bg-[#0d1117] border border-[#30363d] text-gray-400 hover:text-white hover:border-gray-600 rounded-lg transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-2.5 bg-[#0d1117] border border-[#30363d] text-gray-400 hover:text-white hover:border-gray-600 rounded-lg transition-colors disabled:opacity-50"
             >
               <ImagePlus size={16} />
+              <span className="text-xs">图片</span>
             </button>
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={handleImagePaste}
               onKeyDown={(e) => e.key === 'Enter' && handleSend()}
               placeholder="问我关于嵌入式开发的问题..."
+              aria-label="AI 消息输入"
               className="flex-1 bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2.5 text-sm text-white placeholder-gray-500 outline-none focus:border-blue-500 transition-colors"
             />
             <button
@@ -586,6 +623,7 @@ export default function AiPage() {
               <Send size={16} />
             </button>
           </div>
+          <p className="mt-1 text-[10px] text-gray-600">支持点击选择、从剪贴板粘贴或拖入 PNG、JPEG、WebP；最多 {AI_IMAGE_MAX_COUNT} 张，单张 5 MiB、合计 12 MiB。</p>
           <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-gray-500">
             <p>{config.provider === 'local'
               ? '本地模式：对话和你主动选择的图片发送到配置的本机模型服务；图片不持久化。'
