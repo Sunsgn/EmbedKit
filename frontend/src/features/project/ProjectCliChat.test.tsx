@@ -142,7 +142,9 @@ describe('ProjectCliChat', () => {
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '检查工程' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('AI 正在检查工程')).toBeVisible();
-    expect(await screen.findByLabelText('AI 实时输出')).toHaveTextContent('正在整理证据');
+    const liveOutput = await screen.findByLabelText('AI 实时输出');
+    expect(liveOutput).toHaveTextContent('正在整理证据');
+    expect(liveOutput.firstElementChild).toHaveClass('ai-live-output', 'text-black');
     expect(screen.getByText(/最近活动/)).toBeVisible();
     expect(getAiCliSession).toHaveBeenCalledWith('session-1');
   });

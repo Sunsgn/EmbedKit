@@ -29,7 +29,7 @@ function inlineContent(text: string): ReactNode {
 
 export default function StructuredMarkdown({ content, live = false }: { content: string; live?: boolean }) {
   const decorated = useMemo(() => decorateBlocks(parseMarkdownBlocks(content)), [content]);
-  return <div className={`space-y-2 break-words text-xs leading-5 ${live ? 'text-purple-100' : 'text-gray-300'}`}>
+  return <div className={`space-y-2 break-words text-xs leading-5 ${live ? 'ai-live-output text-black' : 'text-gray-300'}`}>
     {decorated.map(({ block, conclusion, highlighted }, index) => {
       if (block.type === 'heading') {
         return <h4 key={index} className={conclusion ? 'rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 font-semibold text-amber-200' : 'pt-1 font-semibold text-gray-100'}>{conclusion && <span className="mr-2 rounded bg-amber-300/15 px-1.5 py-0.5 text-[9px] uppercase tracking-wide">结论</span>}{inlineContent(block.text)}</h4>;
