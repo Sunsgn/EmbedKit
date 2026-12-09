@@ -25,7 +25,7 @@ describe('AiPage local Ollama availability', () => {
     render(<AiPage />);
 
     expect(screen.getByText(/默认使用云端网页 API/)).toBeVisible();
-    expect(screen.getByText(/云端模式：发送时仅将当前对话/)).toBeVisible();
+    expect(screen.getByText(/云端模式：当前对话和你主动选择的图片/)).toBeVisible();
     expect(screen.getByRole('button', { name: '配置 AI 服务' })).toBeVisible();
     fireEvent.change(screen.getByPlaceholderText('问我关于嵌入式开发的问题...'), { target: { value: '分析这段代码' } });
     expect(screen.getByRole('button', { name: '发送消息' })).toBeDisabled();
@@ -46,7 +46,7 @@ describe('AiPage local Ollama availability', () => {
     render(<AiPage />);
 
     expect(detectLocalServers).not.toHaveBeenCalled();
-    expect(screen.getByText(/云端模式：发送时仅将当前对话/)).toBeVisible();
+    expect(screen.getByText(/云端模式：当前对话和你主动选择的图片/)).toBeVisible();
   });
 
   it('distinguishes a running Ollama service from an installed model', async () => {
@@ -77,6 +77,42 @@ describe('AiPage local Ollama availability', () => {
 
     expect(await screen.findByText(/Ollama: qwen2.5:7b/)).toBeVisible();
     expect(detectLocalServers).toHaveBeenCalledTimes(2);
+  });
+
+  it('uploads an image-only prompt without persisting image bytes', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
+    vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, _onChunk, onDone) => onDone());
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'board.png', { type: 'image/png' });
+    render(<AiPage />);
+
+    fireEvent.change(screen.getByLabelText('选择图片'), { target: { files: [png] } });
+    expect(await screen.findByAltText('board.png')).toBeVisible();
+    expect(screen.getByRole('button', { name: '发送消息' })).toBeEnabled();
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    await waitFor(() => expect(streamAiResponse).toHaveBeenCalledTimes(1));
+    const requestMessages = vi.mocked(streamAiResponse).mock.calls[0][1];
+    expect(requestMessages.at(-1)).toMatchObject({
+      role: 'user',
+      images: [{ mimeType: 'image/png' }],
+    });
+    expect(localStorage.getItem('embedkit-ai-config') || '').not.toContain('data:image/png');
+    expect(sessionStorage.getItem('embedkit-ai-secrets') || '').not.toContain('data:image/png');
+  });
+
+  it('restores selected images when the model rejects visual input', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
+    vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, _onChunk, _onDone, onError) => onError('当前模型不支持图片'));
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'retry.png', { type: 'image/png' });
+    render(<AiPage />);
+
+    fireEvent.change(screen.getByLabelText('选择图片'), { target: { files: [png] } });
+    expect(await screen.findByAltText('retry.png')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByText('当前模型不支持图片')).toBeVisible();
+    expect(screen.getByLabelText('待发送图片')).toBeVisible();
+    expect(screen.getByAltText('retry.png')).toBeVisible();
   });
 
   it('restores the current-session recap after refresh and prefills it for continuation', async () => {

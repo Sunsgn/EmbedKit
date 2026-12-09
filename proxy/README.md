@@ -23,7 +23,8 @@ Optional comma-separated settings:
 - `EMBEDKIT_ALLOWED_TARGETS`: complete target origins such as `http://127.0.0.1:9000`
 - `EMBEDKIT_PROXY_HOST`: listening address; keep `127.0.0.1` unless LAN access is intentional
 - `EMBEDKIT_PROXY_PORT`: listening port
-- `EMBEDKIT_MAX_REQUEST_BYTES`: maximum proxied request size
+- `EMBEDKIT_MAX_REQUEST_BYTES`: maximum request size for ordinary Local Agent APIs (default 2 MiB)
+- `EMBEDKIT_MAX_AI_PROXY_REQUEST_BYTES`: maximum request size for the allowlisted AI forwarding endpoint (default 18 MiB, sized for bounded multimodal requests); when omitted, an explicitly configured `EMBEDKIT_MAX_REQUEST_BYTES` remains the compatibility fallback
 - `EMBEDKIT_MAX_SELECTED_FILE_BYTES`: maximum size of a file authorized for chunked reading (default 512 MiB)
 
 For a custom local server, add its origin explicitly instead of enabling arbitrary URL forwarding.

@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
+import { useState, useRef, useEffect, useCallback, type ChangeEvent } from 'react';
 import {
   Sparkles,
   Send,
@@ -18,17 +18,20 @@ import {
   X,
   Key,
   Loader2,
+  ImagePlus,
 } from 'lucide-react';
 import CodeEditor from '../components/CodeEditor';
 import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
 import { clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryMessage, type ChatSummaryReason } from '../services/chatSessionSummaries';
+import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, readAiImageAttachment, type AiImageAttachment } from '../services/aiImageInput';
 
 interface Message {
   role: 'user' | 'assistant';
   content: string;
   code?: string;
+  images?: Array<AiImageAttachment>;
   timestamp: Date;
 }
 
@@ -101,6 +104,8 @@ export default function AiPage() {
     },
   ]);
   const [input, setInput] = useState('');
+  const [selectedImages, setSelectedImages] = useState<Array<AiImageAttachment>>(Array());
+  const [isReadingImages, setIsReadingImages] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [selectedChip, setSelectedChip] = useState(chips[0]);
   const [showCode, setShowCode] = useState<number | null>(null);
@@ -111,6 +116,7 @@ export default function AiPage() {
   const [serverLoading, setServerLoading] = useState(true);
   const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary('assistant'));
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
 
   // AI Config (persisted to localStorage)
   const [config, setConfig] = useState<AiConfig>(() => {
@@ -207,8 +213,43 @@ export default function AiPage() {
         ? config.apiKey.length > 10
         : true;
 
+  const handleImageSelection = async (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || Array<File>());
+    event.target.value = '';
+    if (isReadingImages || files.length === 0) return;
+    const availableSlots = AI_IMAGE_MAX_COUNT - selectedImages.length;
+    if (availableSlots <= 0) {
+      setError(`每次最多上传 ${AI_IMAGE_MAX_COUNT} 张图片`);
+      return;
+    }
+    setIsReadingImages(true);
+    try {
+      const accepted: Array<AiImageAttachment> = Array();
+      const failures: Array<string> = Array();
+      let totalBytes = selectedImages.reduce((sum, image) => sum + image.size, 0);
+      for (const file of files.slice(0, availableSlots)) {
+        try {
+          const image = await readAiImageAttachment(file);
+          if (totalBytes + image.size > AI_IMAGE_MAX_TOTAL_BYTES) {
+            failures.push(`${file.name} 会使图片合计超过 12 MiB 上限`);
+            continue;
+          }
+          totalBytes += image.size;
+          accepted.push(image);
+        } catch (selectionError) {
+          failures.push(selectionError instanceof Error ? selectionError.message : `${file.name} 读取失败`);
+        }
+      }
+      if (files.length > availableSlots) failures.push(`每次最多上传 ${AI_IMAGE_MAX_COUNT} 张图片`);
+      if (accepted.length) setSelectedImages(current => [...current, ...accepted]);
+      setError(failures.length ? failures.join('；') : null);
+    } finally {
+      setIsReadingImages(false);
+    }
+  };
+
   const handleSend = async () => {
-    if (!input.trim() || isTyping) return;
+    if ((!input.trim() && selectedImages.length === 0) || isTyping || isReadingImages) return;
     if (!isConfigured) {
       setError(config.provider === 'local' ? '请先选择已安装的本地模型，或填写可用的本地兼容端点。' : '请先在 AI 设置中填写云端服务 API Key。');
       setShowSettings(true);
@@ -220,11 +261,13 @@ export default function AiPage() {
       return;
     }
 
-    const userMsg: Message = { role: 'user', content: input, timestamp: new Date() };
-    summaryMessagesRef.current = [...summaryMessagesRef.current, { role: 'user', content: input }];
+    const userInput = input.trim() || '请识别并分析图片中的内容，指出可核验的细节与不确定项。';
+    const requestImages = selectedImages.map(image => ({ mimeType: image.mimeType, dataUrl: image.dataUrl }));
+    const userMsg: Message = { role: 'user', content: userInput, images: selectedImages, timestamp: new Date() };
+    summaryMessagesRef.current = [...summaryMessagesRef.current, { role: 'user', content: `${userInput}${selectedImages.length ? `（附 ${selectedImages.length} 张图片，未持久化）` : ''}` }];
     setMessages((prev) => [...prev, userMsg]);
-    const userInput = input;
     setInput('');
+    setSelectedImages(Array());
     setIsTyping(true);
     setError(null);
 
@@ -245,7 +288,7 @@ export default function AiPage() {
     try {
       await streamAiResponse(
         config,
-        [...history.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: enhancedInput }],
+        [...history.map(m => ({ role: m.role, content: m.content })), { role: 'user', content: enhancedInput, images: requestImages }],
         (chunk) => {
           fullContent += chunk;
           const code = extractCode(fullContent);
@@ -268,14 +311,26 @@ export default function AiPage() {
         (err) => {
           finalizeSummary('disconnect');
           setError(err);
-          setMessages(prev => prev.slice(0, -1));
+          if (userMsg.images?.length) {
+            setMessages(prev => prev.slice(0, -2));
+            setSelectedImages(userMsg.images || Array<AiImageAttachment>());
+            setInput(userInput);
+          } else {
+            setMessages(prev => prev.slice(0, -1));
+          }
           setIsTyping(false);
         },
       );
     } catch {
       finalizeSummary('disconnect');
       setError('请求失败，请检查网络连接');
-      setMessages(prev => prev.slice(0, -1));
+      if (userMsg.images?.length) {
+        setMessages(prev => prev.slice(0, -2));
+        setSelectedImages(userMsg.images || Array<AiImageAttachment>());
+        setInput(userInput);
+      } else {
+        setMessages(prev => prev.slice(0, -1));
+      }
       setIsTyping(false);
     }
   };
@@ -309,6 +364,7 @@ export default function AiPage() {
     startSummarySession();
     setMessages([{ role: 'assistant', content: '新会话已启动。有什么可以帮你的？', timestamp: new Date() }]);
     setInput('');
+    setSelectedImages(Array());
     setError(null);
   };
 
@@ -401,6 +457,13 @@ export default function AiPage() {
                 {msg.content && (
                   <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
                 )}
+                {msg.images?.length ? (
+                  <div className="mt-2 grid max-w-md grid-cols-2 gap-2">
+                    {msg.images.map(image => (
+                      <img key={image.id} src={image.dataUrl} alt={image.name} className="max-h-48 w-full rounded-md border border-white/20 object-contain bg-black/20" />
+                    ))}
+                  </div>
+                ) : null}
 
                 {!msg.content && isTyping && i === messages.length - 1 && (
                   <div className="flex gap-1.5 py-1">
@@ -466,7 +529,46 @@ export default function AiPage() {
 
         {/* Input */}
         <div className="border-t border-[#30363d] bg-[#161b22] p-3">
+          {selectedImages.length > 0 && (
+            <div className="mb-2">
+              <div className="flex flex-wrap gap-2" aria-label="待发送图片">
+                {selectedImages.map(image => (
+                  <div key={image.id} className="group relative h-20 w-20 overflow-hidden rounded-lg border border-[#30363d] bg-[#0d1117]">
+                    <img src={image.dataUrl} alt={image.name} className="h-full w-full object-contain" />
+                    <button
+                      type="button"
+                      onClick={() => setSelectedImages(current => current.filter(item => item.id !== image.id))}
+                      aria-label={`移除图片 ${image.name}`}
+                      className="absolute right-1 top-1 rounded bg-black/70 p-1 text-gray-300 hover:text-white"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+              <p className="mt-1 text-[10px] text-yellow-300">所选模型必须支持视觉输入；不支持时服务会返回能力错误，可更换视觉模型后重试。</p>
+            </div>
+          )}
           <div className="flex gap-2">
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept={AI_IMAGE_ACCEPT}
+              multiple
+              onChange={handleImageSelection}
+              className="hidden"
+              aria-label="选择图片"
+            />
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              disabled={isTyping || isReadingImages || selectedImages.length >= AI_IMAGE_MAX_COUNT}
+              aria-label="上传图片"
+              title="上传 PNG、JPEG 或 WebP 图片"
+              className="px-3 py-2.5 bg-[#0d1117] border border-[#30363d] text-gray-400 hover:text-white hover:border-gray-600 rounded-lg transition-colors disabled:opacity-50"
+            >
+              <ImagePlus size={16} />
+            </button>
             <input
               type="text"
               value={input}
@@ -477,7 +579,7 @@ export default function AiPage() {
             />
             <button
               onClick={handleSend}
-              disabled={!input.trim() || isTyping || !isConfigured || localServiceWithoutModels}
+              disabled={(!input.trim() && selectedImages.length === 0) || isTyping || isReadingImages || !isConfigured || localServiceWithoutModels}
               aria-label="发送消息"
               className="px-4 py-2.5 bg-blue-600 hover:bg-blue-500 text-white rounded-lg transition-colors disabled:opacity-50"
             >
@@ -486,8 +588,8 @@ export default function AiPage() {
           </div>
           <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-gray-500">
             <p>{config.provider === 'local'
-              ? '本地模式：对话发送到你配置的本机模型服务。'
-              : `云端模式：发送时仅将当前对话和所选芯片信息传输至 ${providerInfo.name}，不会自动上传工程文件。`}</p>
+              ? '本地模式：对话和你主动选择的图片发送到配置的本机模型服务；图片不持久化。'
+              : `云端模式：当前对话和你主动选择的图片将传输至 ${providerInfo.name}；不会自动上传工程文件，图片不持久化。`}</p>
             {!isConfigured && <button type="button" onClick={() => setShowSettings(true)} className="shrink-0 text-blue-300 hover:text-blue-200">配置 AI 服务</button>}
           </div>
         </div>

@@ -47,6 +47,39 @@ export interface LocalServer {
   models: Array<{ id: string; name: string; size?: string }>;
 }
 
+export interface AiRequestImage {
+  mimeType: 'image/png' | 'image/jpeg' | 'image/webp';
+  dataUrl: string;
+}
+
+export interface AiRequestMessage {
+  role: string;
+  content: string;
+  images?: Array<AiRequestImage>;
+}
+
+export function toOpenAiMessages(messages: Array<AiRequestMessage>) {
+  return messages.map(message => message.images?.length ? {
+    role: message.role,
+    content: [
+      { type: 'text', text: message.content },
+      ...message.images.map(image => ({ type: 'image_url', image_url: { url: image.dataUrl } })),
+    ],
+  } : { role: message.role, content: message.content });
+}
+
+export function toGeminiContents(messages: Array<AiRequestMessage>) {
+  return messages.map(message => ({
+    role: message.role === 'assistant' ? 'model' : 'user',
+    parts: [
+      { text: message.content },
+      ...(message.images || Array<AiRequestImage>()).map(image => ({
+        inlineData: { mimeType: image.mimeType, data: image.dataUrl.slice(image.dataUrl.indexOf(',') + 1) },
+      })),
+    ],
+  }));
+}
+
 export async function detectLocalServers(): Promise<LocalServer[]> {
   try {
     const res = await fetch(`${LOCAL_PROXY_BASE}${agentPaths.aiServers}`);
@@ -71,7 +104,7 @@ export async function fetchLocalModels(serverName: string): Promise<Array<{ id: 
 
 export async function streamAiResponse(
   config: AiConfig,
-  messages: Array<{ role: string; content: string }>,
+  messages: Array<AiRequestMessage>,
   onChunk: (text: string) => void,
   onDone: () => void,
   onError: (error: string) => void,
@@ -128,7 +161,7 @@ export async function streamAiResponse(
 
 async function streamGemini(
   config: AiConfig,
-  messages: Array<{ role: string; content: string }>,
+  messages: Array<AiRequestMessage>,
   endpoint: string,
   apiKey: string,
   onChunk: (text: string) => void,
@@ -137,10 +170,7 @@ async function streamGemini(
 ) {
   const url = endpoint.replace('{model}', config.model);
 
-  const geminiMessages = messages.map(m => ({
-    role: m.role === 'assistant' ? 'model' : 'user',
-    parts: [{ text: m.content }],
-  }));
+  const geminiMessages = toGeminiContents(messages);
 
   const response = await fetch(`${url}?key=${apiKey}&alt=sse`, {
     method: 'POST',
@@ -174,7 +204,7 @@ async function streamGemini(
 
 async function streamOpenAIFormat(
   config: AiConfig,
-  messages: Array<{ role: string; content: string }>,
+  messages: Array<AiRequestMessage>,
   endpoint: string,
   apiKey: string,
   onChunk: (text: string) => void,
@@ -183,7 +213,7 @@ async function streamOpenAIFormat(
 ) {
   const orMessages = [
     { role: 'system' as const, content: SYSTEM_PROMPT },
-    ...messages,
+    ...toOpenAiMessages(messages),
   ];
 
   const headers: Record<string, string> = {

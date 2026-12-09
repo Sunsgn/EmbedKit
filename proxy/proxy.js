@@ -48,6 +48,7 @@ const PORT = process.env.EMBEDKIT_PROXY_PORT || 9999;
 const HOST = process.env.EMBEDKIT_PROXY_HOST || '127.0.0.1';
 const AGENT_VERSION = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).version;
 const MAX_REQUEST_BYTES = Number(process.env.EMBEDKIT_MAX_REQUEST_BYTES || 2 * 1024 * 1024);
+const MAX_AI_PROXY_REQUEST_BYTES = Number(process.env.EMBEDKIT_MAX_AI_PROXY_REQUEST_BYTES || process.env.EMBEDKIT_MAX_REQUEST_BYTES || 18 * 1024 * 1024);
 const MAX_NETWORK_SESSIONS = 16;
 const MAX_NETWORK_EVENTS = 2000;
 const MAX_NETWORK_PEERS = 64;
@@ -176,6 +177,7 @@ const allowedTargets = new Set((process.env.EMBEDKIT_ALLOWED_TARGETS || [
 ].join(',')).split(',').map(value => value.trim()).filter(Boolean));
 
 const httpBoundary = createHttpBoundary({ allowedOrigins, maxRequestBytes: MAX_REQUEST_BYTES });
+const aiProxyHttpBoundary = createHttpBoundary({ allowedOrigins, maxRequestBytes: MAX_AI_PROXY_REQUEST_BYTES });
 export const isAllowedOrigin = httpBoundary.isAllowedOrigin;
 const setCORS = httpBoundary.setCors;
 const jsonRes = httpBoundary.jsonResponse;
@@ -199,7 +201,7 @@ export function validateProxyTarget(targetUrl) {
 const readJSONBody = httpBoundary.readJsonBody;
 const proxyRequest = createForwardProxy({
   validateTarget: validateProxyTarget,
-  readRequestBody: httpBoundary.readRequestBody,
+  readRequestBody: aiProxyHttpBoundary.readRequestBody,
   jsonResponse: jsonRes,
 });
 
