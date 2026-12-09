@@ -37,6 +37,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const summaryIdRef = useRef(createChatSessionSummaryId(`project-${project.id}`));
   const summaryStartedAtRef = useRef(new Date().toISOString());
   const summaryToolNameRef = useRef('本机 AI 命令行');
+  const mountedRef = useRef(true);
   const detachedRequestRef = useRef(false);
   const cancelRequestedRef = useRef(false);
   const autoConnectAttemptRef = useRef('');
@@ -55,6 +56,10 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   }, [project.name, summaryScopeId]);
   const finalizeSummaryRef = useRef(finalizeSummary);
   useEffect(() => { finalizeSummaryRef.current = finalizeSummary; }, [finalizeSummary]);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
   const startSummarySession = useCallback(() => {
     summaryMessagesRef.current = [];
     summaryIdRef.current = createChatSessionSummaryId(`project-${project.id}`);
@@ -143,16 +148,23 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     if (!session || !input.trim() || running) return;
     const prompt = input.trim(), userMessage: ChatMessage = { role: 'user', content: prompt };
     cancelRequestedRef.current = false; detachedRequestRef.current = false; setInput(''); appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true); setError('');
-    try { const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode); saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); }
+    try {
+      const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode);
+      if (!mountedRef.current) return;
+      saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active');
+    }
     catch (reason) {
+      if (!mountedRef.current) return;
       let failure = reason;
       if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
         const recreated = await createAiCliSession(session.toolId, '', '', bindingId), result = await sendAiCliMessage(recreated.id, prompt, idleTimeoutMinutes * 60_000, accessMode);
+        if (!mountedRef.current) return;
         summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); return;
       } catch (retryReason) { failure = retryReason; }
+      if (!mountedRef.current) return;
       finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure));
     }
-    finally { setRunning(false); }
+    finally { if (mountedRef.current) setRunning(false); }
   };
   const cancel = async () => { if (!session) return; cancelRequestedRef.current = true; await cancelAiCliMessage(session.id).catch(() => undefined); setRunning(false); };
   const close = async () => { finalizeSummary('manual', true); startSummarySession(); clearStoredSession(project.id); if (session) await closeAiCliSession(session.id).catch(() => undefined); setSession(null); updateMessages([]); };

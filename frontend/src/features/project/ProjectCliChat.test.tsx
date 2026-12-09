@@ -138,6 +138,26 @@ describe('ProjectCliChat', () => {
     expect(closeAiCliSession).not.toHaveBeenCalled();
   });
 
+  it('does not mark a reply as seen when it completes while the project page is unmounted', async () => {
+    const completedSession = { ...session, state: 'ready' as const, turnCount: 1, lastMessage: { role: 'assistant' as const, content: '切页期间完成的结果' } };
+    let completeRequest!: (value: Awaited<ReturnType<typeof sendAiCliMessage>>) => void;
+    vi.mocked(sendAiCliMessage).mockReturnValue(new Promise(resolve => { completeRequest = resolve; }));
+    const first = render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '执行长任务' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    await screen.findByText(/请求已发送/);
+    first.unmount();
+
+    completeRequest({ schemaVersion: 1, session: completedSession, message: completedSession.lastMessage });
+    await waitFor(() => expect(JSON.parse(sessionStorage.getItem('embedkit.project-cli-session.v1:project-1') || '{}').seenTurnCount).toBe(0));
+
+    vi.mocked(getAiCliSession).mockResolvedValue(completedSession);
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    expect(await screen.findByText('切页期间完成的结果')).toBeVisible();
+    expect(createAiCliSession).toHaveBeenCalledTimes(1);
+  });
+
   it('switches models through the existing project session without requesting the directory again', async () => {
     vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1' }, { id: 'claude', name: 'Claude Code CLI', available: true, version: '2' }] });
     vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, id: 'session-2', toolId: 'claude', toolName: 'Claude Code CLI' });
