@@ -9,7 +9,6 @@ import { applyAppearance, loadAppearance, saveAppearance, type AppearanceSetting
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const EngineeringProjectsPage = lazy(() => import('./pages/EngineeringProjectsPage'));
-const EditorPage = lazy(() => import('./pages/EditorPage'));
 const CommunicationPage = lazy(() => import('./pages/CommunicationPage'));
 const TestAutomationPage = lazy(() => import('./pages/TestAutomationPage'));
 const ToolboxPage = lazy(() => import('./pages/ToolboxPage'));
@@ -24,6 +23,11 @@ const ConstraintHubPage = lazy(() => import('./pages/ConstraintHubPage'));
 
 function LoadingPage() {
   return <div className="flex h-full items-center justify-center text-sm text-gray-500"><span className="mr-2 h-4 w-4 animate-spin rounded-full border-2 border-blue-500 border-t-transparent" />正在加载工作区…</div>;
+}
+
+function LegacyProjectRedirect() {
+  const location = useLocation();
+  return <Navigate to={`/engineering${location.search}`} replace />;
 }
 
 function Sidebar({ isOpen, setIsOpen, onAppearance }: { isOpen: boolean; setIsOpen: (value: boolean) => void; onAppearance: () => void }) {
@@ -94,8 +98,8 @@ function AppShell() {
         <Route path="/engineering" element={<EngineeringProjectsPage />} />
         <Route path="/devices" element={<Navigate to="/engineering" replace />} />
         <Route path="/environment" element={<DevelopmentEnvironmentPage />} />
-        <Route path="/projects" element={<EditorPage />} />
-        <Route path="/editor" element={<Navigate to="/projects" replace />} />
+        <Route path="/projects" element={<LegacyProjectRedirect />} />
+        <Route path="/editor" element={<LegacyProjectRedirect />} />
         <Route path="/communication" element={null} />
         <Route path="/tests" element={<TestAutomationPage />} />
         <Route path="/serial" element={<Navigate to="/communication" replace />} />

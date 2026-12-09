@@ -41,7 +41,8 @@ describe('DashboardPage Local Agent status', () => {
     expect(screen.getByText('通信与确定性工具')).toBeVisible();
     expect(screen.getByText('数据与 AI 协作')).toBeVisible();
     expect(screen.getByText('按需使用的扩展能力')).toBeVisible();
-    expect(screen.getByText('工程分析')).toBeVisible();
+    expect(screen.getByText('工程中心')).toBeVisible();
+    expect(screen.queryByText('工程分析')).not.toBeInTheDocument();
     expect(screen.getByText('嵌入式开发约束')).toBeVisible();
     expect(screen.getByText('开发环境')).toBeVisible();
     expect(screen.getByText(/AI 是可选消费者/)).toBeVisible();

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EngineeringProjectsPage from './EngineeringProjectsPage';
 import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
@@ -23,8 +23,7 @@ vi.mock('../services/projectConstraints', () => ({ installProjectConstraints: vi
 vi.mock('../services/aiCli', () => ({ listAiCliTools: vi.fn(() => Promise.resolve({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: 'codex 1.0' }] })), createAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn() }));
 vi.mock('../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\projects', displayPath: 'D:\\projects', name: 'projects', selectionId: 'parent-1', modifiedAt: '', expiresAt: '' })}>测试选择目录</button> }));
 
-const renderPage = () => render(<MemoryRouter><EngineeringProjectsPage /></MemoryRouter>);
-const LocationProbe = () => <span data-testid="location">{useLocation().pathname}{useLocation().search}</span>;
+const renderPage = (entry = '/') => render(<MemoryRouter initialEntries={[entry]}><EngineeringProjectsPage /></MemoryRouter>);
 const project = { schemaVersion: 4 as const, id: 'project-1', name: '控制器工程', productModel: 'EK-1', chipModel: 'Generic MCU', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' as const, displayName: '' }, createdAt: '', updatedAt: '2026-10-15T00:00:00.000Z' };
 const secondProject = { ...project, id: 'project-2', name: '传感器工程' };
 const accessScan = (rootName = 'firmware', inventory = {}) => ({
@@ -89,13 +88,23 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByText('工程识别结果')).not.toBeInTheDocument();
   });
 
-  it('opens project analysis with a refresh-safe project id in the URL', async () => {
-    render(<MemoryRouter initialEntries={['/engineering']}><Routes><Route path="*" element={<><EngineeringProjectsPage /><LocationProbe /></>} /></Routes></MemoryRouter>);
+  it('keeps project analysis in the existing AI CLI workspace', async () => {
+    renderPage();
     await screen.findAllByText('控制器工程'); fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' })); fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
 
-    fireEvent.click(screen.getByRole('button', { name: /工程分析/ }));
+    expect(screen.queryByRole('button', { name: /工程分析/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /本机 AI 命令行/ }));
+    expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
+  });
 
-    expect(screen.getByTestId('location')).toHaveTextContent('/projects?projectId=project-1');
+  it('opens the requested project in the AI CLI workspace for legacy deep links', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([project, secondProject]);
+    renderPage('/engineering?projectId=project-2');
+
+    await screen.findByRole('region', { name: '工程 AI 命令行对话' });
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '项目概览' }));
+    expect(screen.getByRole('heading', { name: '传感器工程' })).toBeVisible();
   });
 
   it('opens the AI CLI workspace inside the selected project', async () => {

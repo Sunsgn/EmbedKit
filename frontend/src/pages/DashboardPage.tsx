@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react';
-import { ArrowRight, BookOpen, Boxes, BrainCircuit, Code2, Cpu, DatabaseBackup, FlaskConical, HardDrive, MonitorCog, Radio, ShieldCheck, Wrench } from 'lucide-react';
+import { ArrowRight, BookOpen, Boxes, BrainCircuit, Cpu, DatabaseBackup, FlaskConical, HardDrive, MonitorCog, Radio, ShieldCheck, Wrench } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { AgentClientError, getAgentStatus, type AgentStatus } from '../services/agentClient';
 import { listEngineeringProjects } from '../services/productStorage';
@@ -8,9 +8,8 @@ interface WorkbenchAction { path: string; title: string; description: string; ic
 interface WorkbenchGroup { title: string; description: string; color: string; icon: ComponentType<{ size?: number; className?: string }>; actions: WorkbenchAction[]; }
 
 const primaryGroups: WorkbenchGroup[] = [
-  { title: '工程与已有材料', description: '记录程序功能，识别源码结构，并分析用户主动导入的工程文件和产物。', color: 'purple', icon: HardDrive, actions: [
-    { path: '/engineering', title: '工程中心', description: '管理工程说明、目录和已有材料', icon: HardDrive },
-    { path: '/projects', title: '工程分析', description: '从源码证据理解陌生程序', icon: Code2 },
+  { title: '工程与已有材料', description: '集中管理工程说明、目录，并在项目上下文中调用本机 AI。', color: 'purple', icon: HardDrive, actions: [
+    { path: '/engineering', title: '工程中心', description: '管理项目概述并使用本机 AI', icon: HardDrive },
   ] },
   { title: '资料与学习', description: '集中查询芯片、元器件、官方文档和平台无关教程。', color: 'blue', icon: Boxes, actions: [
     { path: '/resources', title: '资料中心', description: '查询芯片、手册和官方来源', icon: Boxes },
