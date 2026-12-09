@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
-import { getAiCliSession, sendAiCliMessage } from './aiCli';
+import { createAiCliSession, getAiCliSession, sendAiCliMessage } from './aiCli';
 import { agentRequest, requestAgentRoute } from './agentClient';
 
 vi.mock('./agentClient', () => ({ agentRequest: vi.fn(), requestAgentRoute: vi.fn() }));
@@ -13,6 +13,12 @@ describe('AI CLI agent service', () => {
     await sendAiCliMessage('session-1', 'continue', 600_000, 'workspace-write');
     expect(requestAgentRoute).toHaveBeenCalledWith(expect.objectContaining({ id: 'ai-cli.message', method: 'POST', path: '/api/ai-cli/sessions/session-1/messages', timeoutMs: 0 }), expect.objectContaining({ body: JSON.stringify({ prompt: 'continue', idleTimeoutMs: 600_000, accessMode: 'workspace-write' }) }));
     expect(AGENT_ROUTES.aiCliMessage.timeoutMs).toBe(0);
+  });
+
+  it('sends an explicit model when creating a CLI session', async () => {
+    vi.mocked(agentRequest).mockResolvedValue({ id: 'session-1' });
+    await createAiCliSession('codex', '', '', 'binding-1', 'vendor/model-1');
+    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/sessions', expect.objectContaining({ body: JSON.stringify({ toolId: 'codex', directorySelectionId: '', sourceSessionId: '', projectBindingId: 'binding-1', model: 'vendor/model-1' }) }), 20_000);
   });
 
   it('reads the bounded running activity through the existing session route', async () => {

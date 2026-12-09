@@ -12,6 +12,7 @@ interface Props {
   activeView: EngineeringWorkspaceView;
   aiTools: AiCliTool[];
   aiToolId: string;
+  aiModel: string;
   aiToolsLoading: boolean;
   message: string;
   busy: boolean;
@@ -22,6 +23,7 @@ interface Props {
   onCloseProject: (projectId: string) => void;
   onSelectView: (view: EngineeringWorkspaceView) => void;
   onSelectAiTool: (toolId: string) => void;
+  onSelectAiModel: (model: string) => void;
   onRefreshAiTools: () => void;
   onNewLocalProject: () => void;
   onImportDirectory: () => void;
@@ -53,7 +55,7 @@ export default function EngineeringWorkspaceChrome(props: Props) {
     <header className="shrink-0 rounded-xl border border-[#30363d] bg-[#0d1117] shadow-lg shadow-black/10">
       <div className="flex min-h-14 flex-wrap items-center gap-3 px-4 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-3"><span className="rounded-lg bg-blue-500/10 p-2 text-blue-300"><Cpu size={17} /></span><div className="min-w-0"><h1 className="truncate text-sm font-semibold">嵌入式工程工作台</h1><p className="truncate text-[9px] text-gray-600">{active?.name ?? '尚未打开项目'}{props.message ? ` · ${props.message}` : ''}</p></div></div>
-        <div className="flex items-center gap-1 rounded-lg border border-[#30363d] bg-[#111820] px-2 py-1 text-[10px] text-gray-500"><label className="flex items-center gap-2"><Bot size={13} className="text-purple-300" /><span>AI 模型</span><select aria-label="AI 模型选择" value={props.aiToolId} onChange={event => props.onSelectAiTool(event.target.value)} className="max-w-48 bg-transparent py-1 text-xs text-gray-200 outline-none"><option value="">未检测到模型</option>{props.aiTools.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.available}>{tool.name}{tool.available ? '' : '（离线）'}</option>)}</select></label><button type="button" aria-label="重新检测本机 AI" title="重新检测本机 AI" onClick={props.onRefreshAiTools} disabled={props.aiToolsLoading} className="rounded p-1.5 text-purple-300 hover:bg-purple-500/10 disabled:opacity-40"><RefreshCw size={12} className={props.aiToolsLoading ? 'animate-spin' : ''} /></button></div>
+        <div className="flex items-center gap-2 rounded-lg border border-[#30363d] bg-[#111820] px-2 py-1 text-[10px] text-gray-500"><Bot size={13} className="text-purple-300" /><label className="flex items-center gap-1"><span>工具</span><select aria-label="AI 工具选择" value={props.aiToolId} onChange={event => props.onSelectAiTool(event.target.value)} className="max-w-40 bg-transparent py-1 text-xs text-gray-200 outline-none"><option value="">未检测到工具</option>{props.aiTools.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.available}>{tool.name}{tool.available ? '' : '（离线）'}</option>)}</select></label><label className="flex items-center gap-1 border-l border-[#30363d] pl-2"><span>模型</span><input key={`${props.aiToolId}:${props.aiModel}`} aria-label="AI 具体模型" defaultValue={props.aiModel} disabled={!props.aiToolId} maxLength={128} placeholder="CLI 系统默认" title="留空时由 CLI 账户或本机配置决定；填写后通过结构化 --model 参数启动新会话" onBlur={event => { if (event.currentTarget.value.trim() !== props.aiModel) props.onSelectAiModel(event.currentTarget.value); }} onKeyDown={event => { if (event.key === 'Enter') event.currentTarget.blur(); }} className="w-32 bg-transparent py-1 text-xs text-gray-200 outline-none placeholder:text-gray-700 disabled:opacity-40" /></label><button type="button" aria-label="重新检测本机 AI" title="重新检测本机 AI" onClick={props.onRefreshAiTools} disabled={props.aiToolsLoading} className="rounded p-1.5 text-purple-300 hover:bg-purple-500/10 disabled:opacity-40"><RefreshCw size={12} className={props.aiToolsLoading ? 'animate-spin' : ''} /></button></div>
         <div className="relative"><button aria-label="工程中心菜单" aria-expanded={open} onClick={() => setOpen(value => !value)} className="flex min-w-44 items-center justify-between gap-3 rounded-lg border border-blue-500/30 bg-blue-500/10 px-3 py-2 text-xs text-black"><span className="min-w-0 truncate">{active?.name ?? '工程中心'}</span><ChevronDown size={13} /></button>
           {open && <section role="dialog" aria-label="工程中心" className="absolute right-0 top-[calc(100%+8px)] z-40 w-[min(440px,calc(100vw-32px))] overflow-hidden rounded-xl border border-[#30363d] bg-[#161b22] shadow-2xl shadow-black/50">
             {active && <div className="border-b border-[#30363d] p-3"><p className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-gray-600">当前项目视图</p><div className="grid grid-cols-2 gap-1">{views.map(item => { const Icon = item.icon; return <button key={item.id} onClick={() => choose(() => props.onSelectView(item.id))} className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-xs ${props.activeView === item.id ? 'bg-blue-500/15 text-blue-200' : 'text-gray-400 hover:bg-white/5'}`}><Icon size={13} />{item.label}</button>; })}</div></div>}

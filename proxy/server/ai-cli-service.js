@@ -15,8 +15,10 @@ export const MIN_AI_CLI_IDLE_TIMEOUT_MS = 60 * 1000;
 export const MAX_AI_CLI_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS === undefined ? DEFAULT_AI_CLI_IDLE_TIMEOUT_MS : Number(process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS);
 const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write', 'elevated']);
+const AI_CLI_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const MERGED_CONSTRAINT_MAX_BYTES = 1024 * 1024;
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
+const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
 async function resolveMergedConstraintPath(cwd, required = false) {
   const directory = join(cwd, '.ai'), target = join(cwd, ...MERGED_CONSTRAINT_PATH.split('/'));
   let directoryInfo;
@@ -88,8 +90,8 @@ export const defaultAiCliAdapters = [
       || (event?.type === 'item.completed' && ['agent_message', 'error'].includes(event.item?.type)),
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.codex)) : Promise.resolve('codex'),
     args: session => session.vendorSessionId
-      ? ['exec', 'resume', '-c', `sandbox_mode="${session.accessMode}"`, '-c', 'approval_policy="never"', '--json', '--skip-git-repo-check', session.vendorSessionId, '-']
-      : ['exec', '-c', 'approval_policy="never"', '--json', '--sandbox', session.accessMode, '--skip-git-repo-check', '-C', session.cwd, '-'],
+      ? ['exec', 'resume', ...(session.model ? ['--model', session.model] : []), '-c', `sandbox_mode="${session.accessMode}"`, '-c', 'approval_policy="never"', '--json', '--skip-git-repo-check', session.vendorSessionId, '-']
+      : ['exec', ...(session.model ? ['--model', session.model] : []), '-c', 'approval_policy="never"', '--json', '--sandbox', session.accessMode, '--skip-git-repo-check', '-C', session.cwd, '-'],
     parse(output) {
       let vendorSessionId = '', content = '';
       for (const line of output.split(/\r?\n/)) try { const event = JSON.parse(line); if (event.type === 'thread.started') vendorSessionId = event.thread_id || ''; if (event.type === 'item.completed' && event.item?.type === 'agent_message') content = event.item.text || content; } catch { /* ignore non-JSON diagnostics */ }
@@ -99,7 +101,7 @@ export const defaultAiCliAdapters = [
   {
     id: 'claude', name: 'Claude Code CLI', versionArgs: ['--version'],
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
-    args: session => ['-p', '--output-format', 'json', '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
+    args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     parse(output) { const value = JSON.parse(output.trim()); return { vendorSessionId: value.session_id || '', content: value.result || '' }; },
   },
 ];
@@ -121,7 +123,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   let detectedTools = null;
   const publicSession = session => {
     const execution = running.get(session.id);
-    return { id: session.id, toolId: session.toolId, toolName: session.toolName, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes } } : {}) };
+    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes } } : {}) };
   };
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
   const reserveSessionSlot = () => {
@@ -145,7 +147,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };
-  const createSession = async ({ toolId, directorySelectionId, projectBindingId, sourceSessionId }) => {
+  const createSession = async ({ toolId, directorySelectionId, projectBindingId, sourceSessionId, model: requestedModel }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
     if (!detectedTools) await detectTools();
     const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
@@ -155,7 +157,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const authorizedPath = source ? source.cwd : projectBindingId && resolveProjectBinding ? (await resolveProjectBinding(projectBindingId)).path : getDirectorySelection(directorySelectionId, 'directory').path;
     const cwd = source ? source.cwd : await realpath(authorizedPath), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
     const constraintsPath = await resolveMergedConstraintPath(cwd, Boolean(source?.constraintsPath));
-    const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, executable: tool.executable, adapter, cwd, constraintsPath, vendorSessionId: '', accessMode: 'workspace-write', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
+    const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, model: normalizeModel(requestedModel), executable: tool.executable, adapter, cwd, constraintsPath, vendorSessionId: '', accessMode: 'workspace-write', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
     reserveSessionSlot();
     sessions.set(session.id, session); return publicSession(session);
   };

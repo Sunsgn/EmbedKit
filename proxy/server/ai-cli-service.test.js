@@ -28,6 +28,15 @@ test('maps elevated access to each CLI high-permission mode', () => {
   assert.deepEqual(claudeArgs.slice(claudeArgs.indexOf('--permission-mode'), claudeArgs.indexOf('--permission-mode') + 2), ['--permission-mode', 'bypassPermissions']);
 });
 
+test('passes an explicit structured model ID to each supported CLI', () => {
+  const codex = defaultAiCliAdapters.find(item => item.id === 'codex');
+  const claude = defaultAiCliAdapters.find(item => item.id === 'claude');
+  const session = { cwd: process.cwd(), vendorSessionId: '', accessMode: 'workspace-write', model: 'vendor/model-1.2' };
+  assert.deepEqual(codex.args(session).slice(0, 3), ['exec', '--model', 'vendor/model-1.2']);
+  assert.deepEqual(claude.args(session).slice(3, 5), ['--model', 'vendor/model-1.2']);
+  assert.deepEqual(codex.args({ ...session, vendorSessionId: 'thread-1' }).slice(0, 4), ['exec', 'resume', '--model', 'vendor/model-1.2']);
+});
+
 test('runs a registered AI CLI with stdin, shell disabled and the authorized directory', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-'));
   const calls = [];
@@ -161,6 +170,16 @@ test('switches tools by reusing an authorized session directory', async () => {
     assert.equal(switched.toolId, 'claude');
     assert.equal(switched.state, 'ready');
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('records a selected model and rejects unsafe model arguments', async () => {
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: () => ({ content: 'ok' }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test' });
+  await service.detectTools();
+  const selected = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1', model: 'model-family/v2' });
+  assert.equal(selected.model, 'model-family/v2');
+  await assert.rejects(service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-2', model: 'model; remove-files' }), /1-128 character model ID/);
 });
 
 test('stops a CLI response that exceeds the byte limit in one chunk', async () => {

@@ -24,7 +24,7 @@ describe('ProjectCliChat', () => {
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('只读分析完成')).toBeVisible();
-    expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1');
+    expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1', '', '', '');
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'elevated');
   });
 
@@ -69,7 +69,7 @@ describe('ProjectCliChat', () => {
   it('connects directly through the persistent project binding without selecting the directory again', async () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     expect(await screen.findByText(/已自动连接当前工程/)).toBeVisible();
-    expect(createAiCliSession).toHaveBeenCalledWith('codex', '', '', 'binding-1');
+    expect(createAiCliSession).toHaveBeenCalledWith('codex', '', '', 'binding-1', '');
     expect(screen.queryByText('目录重新授权')).not.toBeInTheDocument();
   });
 
@@ -82,7 +82,7 @@ describe('ProjectCliChat', () => {
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '继续分析' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('重连后已回复')).toBeVisible();
-    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1');
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1', '');
     expect(sendAiCliMessage).toHaveBeenNthCalledWith(2, 'session-after-restart', '继续分析', 1_800_000, 'elevated');
   });
 
@@ -166,7 +166,18 @@ describe('ProjectCliChat', () => {
     await screen.findByText(/已自动连接当前工程/);
     view.rerender(<ProjectCliChat project={project} binding={binding} preferredToolId="claude" />);
     expect(await screen.findByText(/已切换到 Claude Code CLI/)).toBeVisible();
-    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'claude', '', 'session-1');
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'claude', '', 'session-1', '', '');
+  });
+
+  it('switches the underlying model through a new isolated CLI session', async () => {
+    const selected = { ...session, id: 'session-model-2', model: 'vendor/model-2' };
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce(selected);
+    const view = render(<ProjectCliChat project={project} binding={persistentBinding} preferredToolId="codex" />);
+    await screen.findByText(/已自动连接当前工程/);
+    view.rerender(<ProjectCliChat project={project} binding={persistentBinding} preferredToolId="codex" preferredModel="vendor/model-2" />);
+    expect(await screen.findByLabelText('当前 AI 模型')).toHaveTextContent('vendor/model-2');
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', 'session-1', '', 'vendor/model-2');
+    expect(closeAiCliSession).toHaveBeenCalledWith('session-1');
   });
 
   it('requests directory authorization after the short-lived grant expires', async () => {

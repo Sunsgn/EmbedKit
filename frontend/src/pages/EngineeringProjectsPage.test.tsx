@@ -113,18 +113,29 @@ describe('EngineeringProjectsPage', () => {
 
     expect(screen.getByRole('region', { name: '工程 AI 命令行对话' })).toBeVisible();
     expect(screen.getByText(/默认使用完整本机权限/)).toBeVisible();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue('codex'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex'));
+    expect(screen.getByRole('textbox', { name: 'AI 具体模型' })).toHaveAttribute('placeholder', 'CLI 系统默认');
     expect(listAiCliTools).toHaveBeenCalledTimes(1);
   });
 
   it('re-detects local AI tools after the Agent starts without reloading the workspace', async () => {
     vi.mocked(listAiCliTools).mockResolvedValueOnce({ schemaVersion: 1, tools: [] }).mockResolvedValueOnce({ schemaVersion: 1, tools: [{ id: 'claude', name: 'Claude Code CLI', available: true, version: '2.1.323' }] });
     renderPage();
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue(''));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue(''));
     fireEvent.click(screen.getByRole('button', { name: '重新检测本机 AI' }));
-    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 模型选择' })).toHaveValue('claude'));
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('claude'));
     expect(await screen.findByText(/已检测到 Claude Code CLI 2\.1\.323/)).toBeVisible();
     expect(listAiCliTools).toHaveBeenCalledTimes(2);
+  });
+
+  it('persists an explicit model selection separately from the CLI tool', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex'));
+    const model = screen.getByRole('textbox', { name: 'AI 具体模型' });
+    fireEvent.change(model, { target: { value: 'vendor/model-2' } });
+    fireEvent.blur(model);
+    expect(await screen.findByText(/模型已切换为 vendor\/model-2/)).toBeVisible();
+    expect(JSON.parse(localStorage.getItem('embedkit.ai-cli.preferences.v4') || '{}').models).toEqual({ codex: 'vendor/model-2' });
   });
 
   it('opens multiple projects as persistent workspace tabs', async () => {
