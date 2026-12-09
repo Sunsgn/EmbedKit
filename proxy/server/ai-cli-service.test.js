@@ -196,6 +196,8 @@ test('streams large Codex command events without treating raw activity as retain
   await service.detectTools(); const session = await service.createSession({ toolId: 'codex', directorySelectionId: 'selection-1' });
   const result = await service.sendMessage(session.id, 'inspect');
   assert.equal(result.message.content, 'analysis complete');
+  assert.deepEqual(result.session.lastMessage, { role: 'assistant', content: 'analysis complete' });
+  assert.deepEqual(service.publicSession(service.getSession(session.id)).lastMessage, result.message);
   assert.equal(service.getSession(session.id).vendorSessionId, 'thread-1');
 });
 

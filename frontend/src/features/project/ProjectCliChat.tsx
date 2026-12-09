@@ -10,6 +10,11 @@ import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutM
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string };
+type StoredCliSession = { schemaVersion: 1; sessionId: string; toolId: string; seenTurnCount: number };
+const storedSessionKey = (projectId: string) => `embedkit.project-cli-session.v1:${projectId}`;
+const loadStoredSession = (projectId: string): StoredCliSession | null => { try { const value = JSON.parse(sessionStorage.getItem(storedSessionKey(projectId)) || 'null') as Partial<StoredCliSession> | null; return value?.schemaVersion === 1 && typeof value.sessionId === 'string' && typeof value.toolId === 'string' && Number.isInteger(value.seenTurnCount) && Number(value.seenTurnCount) >= 0 ? value as StoredCliSession : null; } catch { return null; } };
+const saveStoredSession = (projectId: string, value: AiCliSession, seenTurnCount = value.turnCount) => { try { sessionStorage.setItem(storedSessionKey(projectId), JSON.stringify({ schemaVersion: 1, sessionId: value.id, toolId: value.toolId, seenTurnCount } satisfies StoredCliSession)); } catch { /* session recovery is best effort */ } };
+const clearStoredSession = (projectId: string) => { try { sessionStorage.removeItem(storedSessionKey(projectId)); } catch { /* unavailable storage */ } };
 const normalizeLocalPath = (input: string) => {
   const replaced = input.trim().replace(/\//g, '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/i, '');
   const unc = replaced.startsWith('\\\\'), collapsed = replaced.replace(/\\+/g, '\\'), parts = (unc ? collapsed.replace(/^\\/, '') : collapsed).split('\\'), resolved: string[] = [];
@@ -25,15 +30,14 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary(summaryScopeId));
   const [idleTimeoutMinutes, setIdleTimeoutMinutes] = useState(loadAiCliIdleTimeoutMinutes);
   const [accessMode, setAccessMode] = useState<AiCliAccessMode>(loadAiCliAccessMode);
+  const [restoreChecked, setRestoreChecked] = useState(false);
   const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
   const activeSessionId = session?.id ?? '';
-  const sessionRef = useRef<AiCliSession | null>(null);
   const summaryMessagesRef = useRef<ChatMessage[]>([]);
   const summaryIdRef = useRef(createChatSessionSummaryId(`project-${project.id}`));
   const summaryStartedAtRef = useRef(new Date().toISOString());
   const summaryToolNameRef = useRef('本机 AI 命令行');
-  const unloadingRef = useRef(false);
-  const deferredCloseRef = useRef<number | null>(null);
+  const detachedRequestRef = useRef(false);
   const cancelRequestedRef = useRef(false);
   const autoConnectAttemptRef = useRef('');
   const switchAttemptRef = useRef('');
@@ -60,7 +64,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const connect = useCallback(async (selectedToolId: string, selection?: LocalPathSelection) => {
     if (bindingId && !selection) {
       setConnecting(true); setError('');
-      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); setAuthorizing(false); }
+      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); setAuthorizing(false); }
       catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
       finally { setConnecting(false); }
       return;
@@ -69,17 +73,32 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     if (!authorization?.selectionId) { setAuthorizing(true); return; }
     if (bindingPath && !samePath(bindingPath, authorization.path)) { if (selection?.selectionId) await revokeLocalPath(selection.selectionId).catch(() => undefined); setAuthorizing(false); setError(`选择的目录不是当前工程目录。工程绑定：${bindingPath}；本次选择：${authorization.path}。如工程已移动，请先使用“定位并扫描”更新绑定。`); return; }
     setConnecting(true); setError('');
-    try { const created = await createAiCliSession(selectedToolId, authorization.selectionId); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
+    try { const created = await createAiCliSession(selectedToolId, authorization.selectionId); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName} 已自动连接当前工程，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
     catch (reason) { clearProjectCliAuthorization(project.id); setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setConnecting(false); }
   }, [project.id, bindingId, bindingPath, updateMessages]);
+  useEffect(() => {
+    let stopped = false; const stored = loadStoredSession(project.id);
+    if (!stored) {
+      // oxlint-disable-next-line react/set-state-in-effect -- restoration gates automatic connection until tab state has been checked.
+      setRestoreChecked(true); return () => { stopped = true; };
+    }
+    void getAiCliSession(stored.sessionId).then(current => {
+      if (stopped) return;
+      const recovered = current.turnCount > stored.seenTurnCount && current.lastMessage ? current.lastMessage : null;
+      summaryToolNameRef.current = current.toolName; setSession(current); setToolId(current.toolId); detachedRequestRef.current = current.state === 'running'; setRunning(current.state === 'running');
+      updateMessages([{ role: 'assistant', content: `${current.toolName} 会话已在刷新后恢复。` }, ...(recovered ? [recovered] : Array<ChatMessage>())]);
+      saveStoredSession(project.id, current, recovered ? current.turnCount : stored.seenTurnCount);
+    }).catch(() => clearStoredSession(project.id)).finally(() => { if (!stopped) setRestoreChecked(true); });
+    return () => { stopped = true; };
+  }, [project.id, updateMessages]);
   useEffect(() => {
     let stopped = false;
     const applyTools = (detected: AiCliTool[]) => {
       if (stopped) return;
       const preferred = detected.find(item => item.available && item.id === preferredToolId) ?? detected.find(item => item.available), authorization = getProjectCliAuthorization(project.id);
       setTools(detected); setToolId(preferred?.id ?? ''); setLoading(false);
-      if (preferred && bindingPath && (bindingId || authorization)) {
+      if (restoreChecked && !session && preferred && bindingPath && (bindingId || authorization)) {
         const authorizationKey = bindingId || authorization?.selectionId || '', attemptKey = `${project.id}:${preferred.id}:${authorizationKey}`;
         if (autoConnectAttemptRef.current !== attemptKey) { autoConnectAttemptRef.current = attemptKey; void connect(preferred.id); }
       }
@@ -88,33 +107,34 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     if (availableTools !== undefined) { applyTools(availableTools); return () => { stopped = true; }; }
     void listAiCliTools().then(result => applyTools(result.tools)).catch(reason => { if (!stopped) { setError(reason instanceof Error ? reason.message : String(reason)); setLoading(false); } });
     return () => { stopped = true; };
-  }, [project.id, bindingId, bindingPath, preferredToolId, availableTools, connect]);
-  useEffect(() => { sessionRef.current = session; }, [session]);
+  }, [project.id, bindingId, bindingPath, preferredToolId, availableTools, connect, restoreChecked, session]);
   useEffect(() => {
     if (!running || !activeSessionId) return;
     let stopped = false, timer = 0;
     const poll = async () => {
       try {
         const current = await getAiCliSession(activeSessionId);
-        if (!stopped) setSession(value => value?.id === current.id ? { ...value, ...current } : value);
+        if (!stopped) {
+          setSession(value => value?.id === current.id ? { ...value, ...current } : value);
+          if (detachedRequestRef.current && current.state === 'ready') {
+            const stored = loadStoredSession(project.id);
+            if (current.lastMessage && current.turnCount > (stored?.seenTurnCount ?? -1)) { appendSummaryMessage(current.lastMessage); updateMessages(value => [...value, current.lastMessage as ChatMessage]); }
+            else setError('刷新期间 AI CLI 任务已结束，但 Agent 未保留新的完成消息；会话仍可继续，请检查 Local Agent 日志后重试该任务。');
+            saveStoredSession(project.id, current); detachedRequestRef.current = false; setRunning(false);
+          }
+        }
       } catch { /* the pending message request owns final error reporting */ }
       if (!stopped) timer = window.setTimeout(() => void poll(), 1_000);
     };
     void poll();
     return () => { stopped = true; window.clearTimeout(timer); };
-  }, [activeSessionId, running]);
+  }, [activeSessionId, appendSummaryMessage, project.id, running, updateMessages]);
   useEffect(() => {
-    if (deferredCloseRef.current !== null) { window.clearTimeout(deferredCloseRef.current); deferredCloseRef.current = null; }
-    const handleBeforeUnload = () => { unloadingRef.current = true; finalizeSummaryRef.current('refresh'); };
+    const handleBeforeUnload = () => { finalizeSummaryRef.current('refresh'); };
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
-      const closingSession = sessionRef.current;
-      deferredCloseRef.current = window.setTimeout(() => {
-        finalizeSummaryRef.current(unloadingRef.current ? 'refresh' : 'disconnect');
-        if (closingSession) void closeAiCliSession(closingSession.id).catch(() => undefined);
-        deferredCloseRef.current = null;
-      }, 0);
+      finalizeSummaryRef.current('disconnect');
     };
   }, );
 
@@ -122,27 +142,27 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const send = async () => {
     if (!session || !input.trim() || running) return;
     const prompt = input.trim(), userMessage: ChatMessage = { role: 'user', content: prompt };
-    cancelRequestedRef.current = false; setInput(''); appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true); setError('');
-    try { const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); }
+    cancelRequestedRef.current = false; detachedRequestRef.current = false; setInput(''); appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true); setError('');
+    try { const result = await sendAiCliMessage(session.id, prompt, idleTimeoutMinutes * 60_000, accessMode); saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); }
     catch (reason) {
       let failure = reason;
       if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
         const recreated = await createAiCliSession(session.toolId, '', '', bindingId), result = await sendAiCliMessage(recreated.id, prompt, idleTimeoutMinutes * 60_000, accessMode);
-        summaryToolNameRef.current = recreated.toolName; setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); return;
+        summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value, result.message]); finalizeSummary('active'); return;
       } catch (retryReason) { failure = retryReason; }
       finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure));
     }
     finally { setRunning(false); }
   };
   const cancel = async () => { if (!session) return; cancelRequestedRef.current = true; await cancelAiCliMessage(session.id).catch(() => undefined); setRunning(false); };
-  const close = async () => { finalizeSummary('manual', true); startSummarySession(); if (session) await closeAiCliSession(session.id).catch(() => undefined); setSession(null); updateMessages([]); };
+  const close = async () => { finalizeSummary('manual', true); startSummarySession(); clearStoredSession(project.id); if (session) await closeAiCliSession(session.id).catch(() => undefined); setSession(null); updateMessages([]); };
   useEffect(() => {
     if (!session || !preferredToolId || session.toolId === preferredToolId || running) return;
     const attemptKey = `${session.id}:${preferredToolId}`; if (switchAttemptRef.current === attemptKey) return; switchAttemptRef.current = attemptKey;
     let stopped = false; const previous = session; setConnecting(true); setError('');
-    void createAiCliSession(preferredToolId, '', previous.id).then(async created => { if (stopped) { await closeAiCliSession(created.id).catch(() => undefined); return; } finalizeSummary('model-switch', true); startSummarySession(); summaryToolNameRef.current = created.toolName; await closeAiCliSession(previous.id).catch(() => undefined); setSession(created); updateMessages(value => [...value, { role: 'assistant', content: `已切换到 ${created.toolName}，继续使用当前项目目录；新模型不会继承上一模型的内部上下文。` }]); }).catch(reason => { if (!stopped) setError(reason instanceof Error ? reason.message : String(reason)); }).finally(() => { if (!stopped) setConnecting(false); });
+    void createAiCliSession(preferredToolId, '', previous.id).then(async created => { if (stopped) { await closeAiCliSession(created.id).catch(() => undefined); return; } finalizeSummary('model-switch', true); startSummarySession(); summaryToolNameRef.current = created.toolName; await closeAiCliSession(previous.id).catch(() => undefined); saveStoredSession(project.id, created); setSession(created); updateMessages(value => [...value, { role: 'assistant', content: `已切换到 ${created.toolName}，继续使用当前项目目录；新模型不会继承上一模型的内部上下文。` }]); }).catch(reason => { if (!stopped) setError(reason instanceof Error ? reason.message : String(reason)); }).finally(() => { if (!stopped) setConnecting(false); });
     return () => { stopped = true; };
-  }, [finalizeSummary, preferredToolId, running, session, startSummarySession, updateMessages]);
+  }, [finalizeSummary, preferredToolId, project.id, running, session, startSummarySession, updateMessages]);
 
   return <section aria-label="工程 AI 命令行对话" className="flex h-full min-h-0 flex-col rounded-xl border border-purple-500/25 bg-[#111820]">
     <header className="flex flex-wrap items-center gap-3 border-b border-[#30363d] p-4"><span className="rounded-lg bg-purple-500/10 p-2 text-purple-300"><Bot size={18} /></span><div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">本机 AI 命令行对话</h3><p className="text-[10px] text-gray-500">默认使用完整本机权限（含 .git 和工程外路径）；可随时降为当前工程可写或只读。</p></div>{session && <><label className="flex items-center gap-1 text-[10px] text-gray-400">权限<select aria-label="AI CLI 工程权限" value={accessMode} disabled={running} onChange={event => { const value = event.target.value as AiCliAccessMode; setAccessMode(value); saveAiCliAccessMode(value); }} className="rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-gray-200 disabled:opacity-50"><option value="elevated">完整本机权限（含 .git）</option><option value="workspace-write">仅当前工程可写</option><option value="read-only">只读分析</option></select></label><label className="flex items-center gap-1 text-[10px] text-gray-400" title="CLI 有 stdout 或 stderr 输出时会自动重新计时">无输出超时<input aria-label="AI CLI 无输出超时（分钟）" type="number" min={AI_CLI_IDLE_TIMEOUT_MINUTES.min} max={AI_CLI_IDLE_TIMEOUT_MINUTES.max} step={1} value={idleTimeoutMinutes} disabled={running} onChange={event => { const value = Number(event.target.value); if (!Number.isInteger(value) || value < AI_CLI_IDLE_TIMEOUT_MINUTES.min || value > AI_CLI_IDLE_TIMEOUT_MINUTES.max) return; setIdleTimeoutMinutes(value); saveAiCliIdleTimeoutMinutes(value); }} className="w-14 rounded border border-[#30363d] bg-[#0d1117] px-2 py-1 text-gray-200 disabled:opacity-50" />分钟</label><span className="text-[10px] text-green-300">{session.toolName} · {session.turnCount} 轮{session.constraintsPath ? ` · 规则 ${session.constraintsPath}` : ''}</span><button onClick={() => void close()} title="关闭 CLI 会话" className="rounded border border-red-500/20 p-2 text-red-300"><Trash2 size={13} /></button></>}</header>
