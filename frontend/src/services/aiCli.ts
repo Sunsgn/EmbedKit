@@ -4,9 +4,11 @@ import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
 
 export interface AiCliTool { id: string; name: string; available: boolean; version: string }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';
-export interface AiCliSession { id: string; toolId: string; toolName: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string }
+export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number }
+export interface AiCliSession { id: string; toolId: string; toolName: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; activity?: AiCliActivity }
 export const listAiCliTools = () => agentRequest<{ schemaVersion: 1; tools: AiCliTool[] }>(agentPaths.aiCliTools);
 export const createAiCliSession = (toolId: string, directorySelectionId = '', sourceSessionId = '', projectBindingId = '') => agentRequest<AiCliSession>(agentPaths.aiCliSessions, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ toolId, directorySelectionId, sourceSessionId, projectBindingId }) }, 20_000);
+export const getAiCliSession = (sessionId: string) => agentRequest<AiCliSession>(agentPaths.aiCliSession(sessionId));
 export const sendAiCliMessage = (sessionId: string, prompt: string, idleTimeoutMs?: number, accessMode?: AiCliAccessMode) => requestAgentRoute<{ schemaVersion: 1; session: AiCliSession; message: { role: 'assistant'; content: string } }>({ ...AGENT_ROUTES.aiCliMessage, path: agentPaths.aiCliMessage(sessionId) }, { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }), ...(accessMode === undefined ? {} : { accessMode }) }) });
 export const cancelAiCliMessage = (sessionId: string) => agentRequest<{ cancelled: boolean }>(agentPaths.aiCliMessage(sessionId), { method: 'DELETE' });
 export const closeAiCliSession = (sessionId: string) => agentRequest<{ closed: boolean }>(agentPaths.aiCliSession(sessionId), { method: 'DELETE' });

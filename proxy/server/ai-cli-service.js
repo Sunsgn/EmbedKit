@@ -38,6 +38,26 @@ const structuredCliDiagnostic = output => {
   return messages.slice(-3).join(' | ').slice(0, 1000);
 };
 
+const codexActivityPhase = event => {
+  if (event?.type === 'thread.started') return 'AI 会话已启动';
+  if (event?.type === 'turn.started') return 'AI 正在分析任务';
+  if (event?.type === 'turn.completed') return 'AI 已完成分析，正在返回结果';
+  const itemType = event?.item?.type || '';
+  if (event?.type === 'item.started') {
+    if (itemType === 'command_execution') return 'AI 正在检查工程';
+    if (itemType === 'mcp_tool_call') return 'AI 正在调用本地工具';
+    if (itemType === 'file_change') return 'AI 正在修改工程文件';
+    return 'AI 正在整理上下文';
+  }
+  if (event?.type === 'item.completed') {
+    if (itemType === 'agent_message') return 'AI 已生成答复，正在收尾';
+    if (itemType === 'command_execution') return '工程检查已完成，AI 继续分析';
+    if (itemType === 'file_change') return '文件修改已完成，AI 正在验证';
+    return 'AI 正在整理结论';
+  }
+  return '';
+};
+
 export class AiCliRequestError extends Error {
   constructor(message, { code, statusCode, recoverable = true } = {}) {
     super(message); this.name = 'AiCliRequestError'; this.code = code; this.statusCode = statusCode; this.recoverable = recoverable;
@@ -94,7 +114,10 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || idleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
   const sessions = new Map(), running = new Map();
   let detectedTools = null;
-  const publicSession = session => ({ id: session.id, toolId: session.toolId, toolName: session.toolName, state: running.has(session.id) ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined });
+  const publicSession = session => {
+    const execution = running.get(session.id);
+    return { id: session.id, toolId: session.toolId, toolName: session.toolName, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes } } : {}) };
+  };
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
   const reserveSessionSlot = () => {
     while (sessions.size >= MAX_SESSIONS) {
@@ -143,11 +166,18 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       let child;
       try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
       catch (error) { reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
-      const execution = { child, stopReason: '' }; running.set(id, execution); let stdout = '', stderr = '', outputBytes = 0, settled = false;
+      const startedAt = new Date(now()).toISOString();
+      const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0 };
+      running.set(id, execution); let stdout = '', stderr = '', outputBytes = 0, settled = false, activityBuffer = '';
       let idleTimer;
       const finish = (error, code, signal) => { if (settled) return; settled = true; cancelTimeout(idleTimer); running.delete(id); if (error) { reject(error instanceof AiCliRequestError ? error : new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; } const diagnostic = structuredCliDiagnostic(stdout) || stderr.trim().slice(0, 1000); if (code === null) { if (execution.stopReason) { reject(new AiCliRequestError(execution.stopReason === 'cancelled' ? 'AI CLI request was cancelled' : 'AI CLI session was closed', { code: execution.stopReason === 'cancelled' ? 'AI_CLI_CANCELLED' : 'AI_CLI_SESSION_CLOSED', statusCode: 409 })); return; } reject(new AiCliRequestError(`AI CLI process was terminated${signal ? ` by ${signal}` : ' before returning an exit code'}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_TERMINATED', statusCode: 502 })); return; } if (code !== 0) { reject(new AiCliRequestError(`AI CLI exited with code ${code}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_EXITED', statusCode: 502 })); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); session.vendorSessionId = result.vendorSessionId || session.vendorSessionId; session.turnCount += 1; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message: { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) } }); } catch (parseError) { reject(new AiCliRequestError(`AI CLI output could not be parsed: ${parseError.message}`, { code: 'AI_CLI_INVALID_OUTPUT', statusCode: 502 })); } };
       const armIdleTimer = () => { cancelTimeout(idleTimer); idleTimer = scheduleTimeout(() => { finish(new AiCliRequestError(`AI CLI produced no output for ${Math.ceil(effectiveIdleTimeoutMs / 60_000)} minute(s); the session remains available and the idle timeout can be adjusted`, { code: 'AI_CLI_TIMEOUT', statusCode: 504 })); child.kill(); }, effectiveIdleTimeoutMs); };
-      const append = target => chunk => { const byteLength = Buffer.byteLength(chunk); if (outputBytes + byteLength > MAX_OUTPUT_BYTES) { finish(new AiCliRequestError(`AI CLI output exceeded ${MAX_OUTPUT_BYTES} bytes`, { code: 'AI_CLI_OUTPUT_LIMIT', statusCode: 502 })); child.kill(); return; } outputBytes += byteLength; if (target === 'stdout') stdout += chunk.toString(); else stderr += chunk.toString(); armIdleTimer(); };
+      const updateActivity = text => {
+        activityBuffer += text;
+        const lines = activityBuffer.split(/\r?\n/); activityBuffer = lines.pop() || '';
+        for (const line of lines) try { execution.phase = codexActivityPhase(JSON.parse(line)) || execution.phase; } catch { /* non-JSON CLI output */ }
+      };
+      const append = target => chunk => { const byteLength = Buffer.byteLength(chunk); if (outputBytes + byteLength > MAX_OUTPUT_BYTES) { finish(new AiCliRequestError(`AI CLI output exceeded ${MAX_OUTPUT_BYTES} bytes`, { code: 'AI_CLI_OUTPUT_LIMIT', statusCode: 502 })); child.kill(); return; } outputBytes += byteLength; execution.outputBytes = outputBytes; execution.lastOutputAt = new Date(now()).toISOString(); const text = chunk.toString(); if (target === 'stdout') { stdout += text; updateActivity(text); } else { stderr += text; if (execution.phase === 'AI CLI 已启动，等待首个输出') execution.phase = 'AI CLI 正在准备运行环境'; } armIdleTimer(); };
       child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', (code, signal) => finish(null, code, signal)); armIdleTimer(); child.stdin.end(effectivePrompt, 'utf8');
     });
   };

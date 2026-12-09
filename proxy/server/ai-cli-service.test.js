@@ -220,6 +220,26 @@ test('restarts the adjustable idle deadline whenever stdout or stderr is active'
   assert.equal((await pending).message.content, 'done');
 });
 
+test('exposes bounded activity while a CLI answer is still running', async () => {
+  let call = 0, messageChild;
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: () => ({ content: 'done' }) };
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
+    if (call++ === 0) queueMicrotask(() => child.emit('close', 0)); else messageChild = child;
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+  const pending = service.sendMessage(session.id, 'inspect'); await new Promise(resolve => setImmediate(resolve));
+  assert.equal(service.publicSession(service.getSession(session.id)).activity.phase, 'AI CLI 已启动，等待首个输出');
+  messageChild.stdout.write(`${JSON.stringify({ type: 'turn.started' })}\n${JSON.stringify({ type: 'item.started', item: { type: 'command_execution' } })}\n`);
+  await new Promise(resolve => setImmediate(resolve));
+  const running = service.publicSession(service.getSession(session.id));
+  assert.equal(running.state, 'running'); assert.equal(running.activity.phase, 'AI 正在检查工程'); assert.ok(running.activity.outputBytes > 0); assert.ok(running.activity.lastOutputAt);
+  messageChild.emit('close', 0); await pending;
+  assert.equal(service.publicSession(service.getSession(session.id)).activity, undefined);
+});
+
 test('reports signal termination with structured CLI diagnostics instead of a null exit code', async () => {
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: Array(), resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
   let call = 0;
