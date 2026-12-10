@@ -20,6 +20,7 @@ import { createProjectConstraintInstaller } from './server/project-constraint-in
 import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
 import { createProjectBindingService } from './server/project-binding-service.js';
+import { createProjectInspectionService } from './server/project-inspection-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
 import { createSerialSessionService, receiveSerialData, validateSerialOptions } from './server/serial-session-service.js';
 import { createNetworkSessionService, decodeNetworkPayload, validateHostAndPort } from './server/network-session-service.js';
@@ -43,6 +44,7 @@ import { registerSerialSystemRoutes } from './routes/serial-system.js';
 import { registerConstraintHubRoutes } from './routes/constraint-hub.js';
 import { createAiCliService } from './server/ai-cli-service.js';
 import { registerAiCliRoutes } from './routes/ai-cli.js';
+import { registerProjectInspectionRoutes } from './routes/project-inspections.js';
 
 const PORT = process.env.EMBEDKIT_PROXY_PORT || 9999;
 const HOST = process.env.EMBEDKIT_PROXY_HOST || '127.0.0.1';
@@ -77,6 +79,7 @@ const PART_DOCUMENT_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const PART_DOCUMENT_MAX_RESULTS = 24;
 const PART_DOCUMENT_CACHE_TTL_MS = 10 * 60 * 1000;
 const AGENT_DATA_ROOT = resolveAgentDataRoot();
+const PROJECT_INSPECTION_STATE_FILE = process.env.EMBEDKIT_PROJECT_INSPECTION_STATE_FILE || join(AGENT_DATA_ROOT, 'project-inspections', 'state.v1.json');
 const bundledConstraintRoot = join(import.meta.dirname, '..', 'constraints', 'project-template');
 const sourceConstraintRoot = join(import.meta.dirname, '..', 'project_files', 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD');
 const PROJECT_CONSTRAINT_SOURCE = existsSync(bundledConstraintRoot) ? bundledConstraintRoot : sourceConstraintRoot;
@@ -213,6 +216,7 @@ const fileSelectionService = createFileSelectionService({
   ttlMs: FILE_SELECTION_TTL_MS,
 });
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE });
+const projectInspectionService = createProjectInspectionService({ stateFile: PROJECT_INSPECTION_STATE_FILE, resolveProjectBinding: projectBindingService.resolve, scanProject: scanProjectDirectory });
 const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
 const projectConstraintAuditor = createProjectConstraintAuditor({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, toolVersion: AGENT_VERSION });
 const projectConstraintAdapterRegistry = createProjectConstraintAdapterRegistry();
@@ -299,6 +303,7 @@ const agentRouter = new AgentRouter().register({
 registerAiServiceRoutes(agentRouter, { jsonResponse: jsonRes, detectServers, proxyRequest });
 registerConstraintHubRoutes(agentRouter, { jsonResponse: jsonRes, readJsonBody: readJSONBody, service: constraintHubService });
 registerAiCliRoutes(agentRouter, { jsonResponse: jsonRes, readBody: readJSONBody, service: aiCliService });
+registerProjectInspectionRoutes(agentRouter, { jsonResponse: jsonRes, readBody: readJSONBody, service: projectInspectionService });
 registerPartRoutes(agentRouter, { jsonResponse: jsonRes, discoverDocuments: partDocumentService.discover, readDocument: partDocumentService.read, readPartDetails: partDetailService.lookup, maxDocumentResults: PART_DOCUMENT_MAX_RESULTS });
 registerFileAnalysisRoutes(agentRouter, {
   jsonResponse: jsonRes,
@@ -432,7 +437,7 @@ const server = http.createServer(async (req, res) => {
   jsonRes(res, 404, { error: 'Unknown path. Use /api/network/*, /api/chip-details, /api/servers, /api/models, or /proxy/<url>' });
 });
 
-export function startServer({ detectAi = true, restoreSerial = true, restoreNetwork = restoreSerial, host = HOST, port = PORT } = {}) {
+export function startServer({ detectAi = true, restoreSerial = true, restoreNetwork = restoreSerial, restoreInspections = restoreSerial, host = HOST, port = PORT } = {}) {
   validateAgentContract();
   agentLogger.install();
   return server.listen(port, host, async () => {
@@ -442,6 +447,7 @@ export function startServer({ detectAi = true, restoreSerial = true, restoreNetw
     console.log(`\n✅ EmbedKit local proxy running on http://${listeningHost}:${listeningPort}`);
     if (restoreSerial) await serialSessionService.restore();
     if (restoreNetwork) await networkSessionService.restore();
+    if (restoreInspections) await projectInspectionService.start();
     if (!detectAi) return;
     const servers = await detectServers();
     if (servers.length > 0) {

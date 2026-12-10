@@ -1,9 +1,9 @@
-import { Bot, Boxes, ChevronDown, Cpu, Download, FilePenLine, FileUp, FolderOpen, FolderSearch, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
+import { Bot, Boxes, ChevronDown, Clock3, Cpu, Download, FilePenLine, FileUp, FolderOpen, FolderSearch, Plus, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { useMemo, useState, type ChangeEvent } from 'react';
 import type { EngineeringProject } from '../../types/product';
 import type { AiCliTool } from '../../services/aiCli';
 
-export type EngineeringWorkspaceView = 'overview' | 'structure' | 'assistant' | 'details';
+export type EngineeringWorkspaceView = 'overview' | 'structure' | 'assistant' | 'automation' | 'details';
 
 interface Props {
   projects: EngineeringProject[];
@@ -38,6 +38,7 @@ interface Props {
 
 const views: Array<{ id: EngineeringWorkspaceView; label: string; icon: typeof Bot }> = [
   { id: 'assistant', label: 'AI 对话', icon: Bot },
+  { id: 'automation', label: '自动巡检', icon: Clock3 },
   { id: 'overview', label: '项目概览', icon: Cpu },
   { id: 'structure', label: '架构与产物', icon: Boxes },
   { id: 'details', label: '说明与备注', icon: FilePenLine },

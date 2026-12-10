@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { readdir, realpath, stat } from 'fs/promises';
 import { join, resolve } from 'path';
 
@@ -28,6 +29,7 @@ export async function scanProjectDirectory(rootPath, options = {}) {
   const inventory = { scannedAt: '', scanMode, fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, artifactCount: 0, maxFiles, maxDepth, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, excludedDirectories: [], entries: [], warnings: [] };
   const limitReasons = new Set(), depthSamples = [];
   const artifacts = [], queue = [{ path: root, relativePath: '', depth: 0 }];
+  const fingerprint = createHash('sha256');
   while (queue.length && inventory.fileCount < maxFiles) {
     if (Date.now() - startedAt > profile.timeoutMs) { limitReasons.add('timeout'); break; }
     const current = queue.shift(); let children;
@@ -51,6 +53,7 @@ export async function scanProjectDirectory(rootPath, options = {}) {
       if (!child.isFile()) continue;
       let info; try { info = await stat(childPath); } catch { inventory.warnings.push(`文件在扫描期间发生变化：${childRelative}`); continue; }
       inventory.fileCount += 1;
+      fingerprint.update(`${childRelative}\0${info.size}\0${Math.trunc(info.mtimeMs)}\n`);
       const lower = child.name.toLowerCase(), extension = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : '';
       const category = artifactExtensions.has(extension) ? 'artifact' : configNames.has(lower) || configExtensions.has(extension) || lower.endsWith('.mk') ? 'config' : sourceExtensions.has(extension) ? 'source' : 'other';
       if (category === 'source') inventory.sourceFileCount += 1;
@@ -65,5 +68,5 @@ export async function scanProjectDirectory(rootPath, options = {}) {
   if (limitReasons.has('depth')) inventory.warnings.push(`已达到目录深度上限 ${maxDepth}；示例：${depthSamples.join('、')}`);
   if (limitReasons.has('timeout')) inventory.warnings.push(`扫描超过 ${profile.timeoutMs} ms，已停止并保留当前结果`);
   inventory.scannedAt = new Date().toISOString();
-  return { schemaVersion: PROJECT_SCANNER_API_VERSION, scanPurpose: 'project-access-inventory', rootName: root.split(/[\\/]/).filter(Boolean).pop() || root, durationMs: Date.now() - startedAt, inventory, artifacts: artifacts.slice(0, PROJECT_SCAN_LIMITS.maxArtifacts) };
+  return { schemaVersion: PROJECT_SCANNER_API_VERSION, scanPurpose: 'project-access-inventory', sourceFingerprint: fingerprint.digest('hex'), fingerprintBasis: 'relative-path-size-mtime', rootName: root.split(/[\\/]/).filter(Boolean).pop() || root, durationMs: Date.now() - startedAt, inventory, artifacts: artifacts.slice(0, PROJECT_SCAN_LIMITS.maxArtifacts) };
 }

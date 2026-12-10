@@ -26,11 +26,27 @@ test('returns a bounded access inventory without professional recognition', asyn
     assert.equal(result.inventory.fileCount, 4);
     assert.equal(result.inventory.sourceFileCount, 1);
     assert.equal(result.inventory.configFileCount, 1);
+    assert.match(result.sourceFingerprint, /^[a-f0-9]{64}$/);
     assert.equal(result.inventory.entries.find(item => item.path === 'board.kicad_pcb').category, 'other');
     assert.equal(result.inventory.entries.find(item => item.path === 'controller_BOM.csv').category, 'other');
     assert.equal(Object.hasOwn(result, 'recognition'), false);
     assert.equal(Object.hasOwn(result, 'analyses'), false);
   });
+});
+
+test('keeps the source fingerprint stable until an inventoried file changes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-fingerprint-'));
+  try {
+    const source = join(root, 'main.c');
+    await writeFile(source, 'int main(void){return 0;}');
+    const first = await scanProjectDirectory(root);
+    const second = await scanProjectDirectory(root);
+    assert.equal(second.sourceFingerprint, first.sourceFingerprint);
+    await new Promise(resolve => setTimeout(resolve, 10));
+    await writeFile(source, 'int main(void){return 1;}');
+    const changed = await scanProjectDirectory(root);
+    assert.notEqual(changed.sourceFingerprint, first.sourceFingerprint);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('uses fixed standard and extended profiles instead of accepting unbounded traversal', async () => {

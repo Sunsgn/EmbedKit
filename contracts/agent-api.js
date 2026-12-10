@@ -34,6 +34,7 @@ export const AGENT_CAPABILITIES = Object.freeze({
   CONSTRAINT_HUB_READONLY_DIAGNOSTICS: 'constraint-hub-readonly-diagnostics',
   CONSTRAINT_HUB_PACKAGE_IMPORT: 'constraint-hub-package-import',
   AI_CLI: 'ai-cli',
+  PROJECT_INSPECTIONS: 'project-inspections-v1',
 });
 
 const route = (id, method, path, capability, options = {}) => Object.freeze({
@@ -91,6 +92,12 @@ export const AGENT_ROUTES = Object.freeze({
   aiCliSessionClose: route('ai-cli.session-close', 'DELETE', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
   aiCliMessage: route('ai-cli.message', 'POST', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 0 }),
   aiCliMessageCancel: route('ai-cli.message-cancel', 'DELETE', '/api/ai-cli/sessions/:sessionId/messages', AGENT_CAPABILITIES.AI_CLI),
+  projectInspectionTasks: route('project-inspections.tasks', 'GET', '/api/project-inspections/tasks', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
+  projectInspectionTaskCreate: route('project-inspections.task-create', 'POST', '/api/project-inspections/tasks', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
+  projectInspectionTaskUpdate: route('project-inspections.task-update', 'POST', '/api/project-inspections/tasks/:taskId', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
+  projectInspectionTaskDelete: route('project-inspections.task-delete', 'DELETE', '/api/project-inspections/tasks/:taskId', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
+  projectInspectionRunCreate: route('project-inspections.run-create', 'POST', '/api/project-inspections/tasks/:taskId/runs', AGENT_CAPABILITIES.PROJECT_INSPECTIONS, { timeoutMs: 45_000 }),
+  projectInspectionRuns: route('project-inspections.runs', 'GET', '/api/project-inspections/runs', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
   elfAnalyze: route('elf.analyze', 'GET', '/api/elf/analyze/:selectionId', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfLookup: route('elf.lookup', 'GET', '/api/elf/analyses/:analysisId/lookup', AGENT_CAPABILITIES.ELF_ANALYSIS),
   elfSymbolComparison: route('elf.symbol-comparison', 'GET', '/api/elf/analyses/:analysisId/symbol-comparison', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),

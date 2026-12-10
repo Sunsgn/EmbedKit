@@ -10,6 +10,8 @@ export interface ProjectScanResult {
   recognitionRuleVersion?: number;
   adapterVersions?: Record<string, string>;
   scanFingerprint?: string;
+  sourceFingerprint?: string;
+  fingerprintBasis?: 'relative-path-size-mtime';
   rootName: string;
   durationMs: number;
   recognition?: ProjectRecognition;

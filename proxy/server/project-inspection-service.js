@@ -1,0 +1,128 @@
+import { randomUUID } from 'crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'fs/promises';
+import { dirname } from 'path';
+
+export const PROJECT_INSPECTION_SCHEMA_VERSION = 1;
+const MAX_TASKS = 500;
+const MAX_RUNS = 5000;
+const MIN_INTERVAL_MINUTES = 60;
+const MAX_INTERVAL_MINUTES = 7 * 24 * 60;
+const MAX_TIMER_MS = 2_147_000_000;
+
+const requestError = (code, message, statusCode = 400) => Object.assign(new Error(message), { code, statusCode });
+const boundedText = (value, name, max = 200) => {
+  const text = typeof value === 'string' ? value.trim() : '';
+  if (!text || text.length > max || /[\0\r\n]/.test(text)) throw requestError('PROJECT_INSPECTION_INVALID_INPUT', `${name}必须为 1-${max} 个有效字符`);
+  return text;
+};
+const normalizeSchedule = value => {
+  if (!value || value.kind === 'manual') return { kind: 'manual' };
+  const intervalMinutes = Number(value.intervalMinutes);
+  if (value.kind !== 'interval' || !Number.isInteger(intervalMinutes) || intervalMinutes < MIN_INTERVAL_MINUTES || intervalMinutes > MAX_INTERVAL_MINUTES) throw requestError('PROJECT_INSPECTION_INVALID_SCHEDULE', `巡检间隔必须为 ${MIN_INTERVAL_MINUTES}-${MAX_INTERVAL_MINUTES} 分钟`);
+  return { kind: 'interval', intervalMinutes };
+};
+const nextRunAt = (schedule, from) => schedule.kind === 'interval' ? new Date(from + schedule.intervalMinutes * 60_000).toISOString() : undefined;
+const publicTask = task => ({ ...task });
+const publicRun = run => ({ ...run });
+
+export function createProjectInspectionService({ stateFile, resolveProjectBinding, scanProject, now = Date.now, scheduleTimeout = setTimeout, cancelTimeout = clearTimeout } = {}) {
+  if (!stateFile || typeof resolveProjectBinding !== 'function' || typeof scanProject !== 'function') throw new Error('Project inspection service dependencies are incomplete');
+  let loaded = false, loadPromise = null, saveQueue = Promise.resolve(), timer = null;
+  let tasks = [], runs = [], active = new Map();
+
+  const load = async () => {
+    if (loaded) return;
+    if (!loadPromise) loadPromise = (async () => {
+      try {
+        const value = JSON.parse(await readFile(stateFile, 'utf8'));
+        if (value?.schemaVersion === PROJECT_INSPECTION_SCHEMA_VERSION) {
+          tasks = Array.isArray(value.tasks) ? value.tasks.slice(0, MAX_TASKS) : [];
+          runs = Array.isArray(value.runs) ? value.runs.slice(-MAX_RUNS).map(run => run?.state === 'running' ? { ...run, state: 'interrupted', endedAt: new Date(now()).toISOString(), error: { code: 'AGENT_RESTARTED', message: 'Local Agent 重启，无法确认上次巡检是否完成' } } : run).filter(Boolean) : [];
+        }
+      } catch (error) { if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
+      loaded = true;
+    })().finally(() => { loadPromise = null; });
+    await loadPromise;
+  };
+  const save = () => {
+    const serialized = JSON.stringify({ schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, tasks, runs }, null, 2);
+    const persist = async () => {
+      await mkdir(dirname(stateFile), { recursive: true });
+      const temporary = `${stateFile}.${process.pid}.${randomUUID()}.tmp`;
+      try { await writeFile(temporary, serialized, { encoding: 'utf8', mode: 0o600, flag: 'wx' }); await rename(temporary, stateFile); }
+      finally { await rm(temporary, { force: true }).catch(() => undefined); }
+    };
+    const pending = saveQueue.then(persist, persist); saveQueue = pending.catch(() => undefined); return pending;
+  };
+  const planTimer = () => {
+    if (timer) cancelTimeout(timer); timer = null;
+    const due = tasks.filter(task => task.enabled && task.nextRunAt).map(task => Date.parse(task.nextRunAt)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+    if (due === undefined) return;
+    timer = scheduleTimeout(() => { timer = null; void runDue(); }, Math.max(0, Math.min(MAX_TIMER_MS, due - now())));
+    timer?.unref?.();
+  };
+  const finishSchedule = task => {
+    task.lastRunAt = new Date(now()).toISOString();
+    task.nextRunAt = nextRunAt(task.schedule, now());
+    task.updatedAt = task.lastRunAt;
+  };
+  const runTask = async (taskId, trigger = 'manual') => {
+    await load();
+    const task = tasks.find(item => item.id === taskId);
+    if (!task) throw requestError('PROJECT_INSPECTION_TASK_MISSING', '工程巡检任务不存在', 404);
+    if (active.has(taskId)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '该工程巡检正在运行', 409);
+    const startedAt = new Date(now()).toISOString();
+    const run = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), taskId, projectId: task.projectId, taskName: task.name, trigger, state: 'running', startedAt };
+    active.set(taskId, Promise.resolve(publicRun(run)));
+    runs = [...runs, run].slice(-MAX_RUNS);
+    try { await save(); } catch (error) { active.delete(taskId); throw error; }
+    const execution = (async () => {
+      try {
+        const binding = await resolveProjectBinding(task.bindingId);
+        const result = await scanProject(binding.path, { scanMode: task.scanMode });
+        const changed = !task.lastFingerprint || task.lastFingerprint !== result.sourceFingerprint;
+        run.state = changed ? 'passed' : 'unchanged';
+        run.sourceFingerprint = result.sourceFingerprint;
+        run.previousFingerprint = task.lastFingerprint;
+        run.report = { changed, rootName: result.rootName, durationMs: result.durationMs, scanMode: result.inventory.scanMode, fileCount: result.inventory.fileCount, directoryCount: result.inventory.directoryCount, sourceFileCount: result.inventory.sourceFileCount, configFileCount: result.inventory.configFileCount, artifactCount: result.inventory.artifactCount, truncated: result.inventory.truncated, limitReasons: result.inventory.limitReasons ?? [], unscannedDirectoryCount: result.inventory.unscannedDirectoryCount ?? 0, warnings: result.inventory.warnings.slice(0, 100) };
+        task.lastFingerprint = result.sourceFingerprint;
+      } catch (error) {
+        run.state = 'failed'; run.error = { code: error?.code || 'PROJECT_INSPECTION_FAILED', message: String(error?.message || error).slice(0, 1000) };
+      } finally {
+        run.endedAt = new Date(now()).toISOString(); finishSchedule(task); active.delete(taskId); await save(); planTimer();
+      }
+      return publicRun(run);
+    })();
+    active.set(taskId, execution); planTimer(); return execution;
+  };
+  async function runDue() {
+    await load();
+    const timestamp = now(), due = tasks.filter(task => task.enabled && task.nextRunAt && Date.parse(task.nextRunAt) <= timestamp && !active.has(task.id));
+    await Promise.allSettled(due.map(task => runTask(task.id, 'schedule'))); planTimer();
+  }
+
+  return {
+    async start() { await load(); await save(); planTimer(); },
+    stop() { if (timer) cancelTimeout(timer); timer = null; },
+    async listTasks(projectId = '') { await load(); return tasks.filter(task => !projectId || task.projectId === projectId).map(publicTask); },
+    async listRuns(taskId = '') { await load(); return runs.filter(run => !taskId || run.taskId === taskId).slice().reverse().map(publicRun); },
+    async create(input) {
+      await load(); if (tasks.length >= MAX_TASKS) throw requestError('PROJECT_INSPECTION_CAPACITY', `工程巡检任务已达到 ${MAX_TASKS} 个上限`, 409);
+      const timestamp = now(), schedule = normalizeSchedule(input?.schedule);
+      const task = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), projectId: boundedText(input?.projectId, '工程标识', 160), bindingId: boundedText(input?.bindingId, '目录授权标识', 160), name: boundedText(input?.name || '工程健康巡检', '任务名称'), enabled: input?.enabled !== false, scanMode: input?.scanMode === 'extended' ? 'extended' : 'standard', schedule, createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), nextRunAt: nextRunAt(schedule, timestamp) };
+      tasks = [task, ...tasks]; await save(); planTimer(); return publicTask(task);
+    },
+    async update(id, input) {
+      await load(); const task = tasks.find(item => item.id === id); if (!task) throw requestError('PROJECT_INSPECTION_TASK_MISSING', '工程巡检任务不存在', 404);
+      if (active.has(id)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '运行期间不能修改巡检配置', 409);
+      if (input?.name !== undefined) task.name = boundedText(input.name, '任务名称');
+      if (input?.enabled !== undefined) task.enabled = input.enabled === true;
+      if (input?.scanMode !== undefined) task.scanMode = input.scanMode === 'extended' ? 'extended' : 'standard';
+      if (input?.schedule !== undefined) task.schedule = normalizeSchedule(input.schedule);
+      task.updatedAt = new Date(now()).toISOString(); task.nextRunAt = task.enabled ? nextRunAt(task.schedule, now()) : undefined;
+      await save(); planTimer(); return publicTask(task);
+    },
+    async remove(id) { await load(); if (active.has(id)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '请先等待巡检结束', 409); const before = tasks.length; tasks = tasks.filter(task => task.id !== id); if (tasks.length === before) return false; await save(); planTimer(); return true; },
+    run: runTask,
+  };
+}

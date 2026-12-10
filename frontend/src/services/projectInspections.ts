@@ -1,0 +1,44 @@
+import { agentRequest } from './agentClient';
+import { agentPaths } from '../application/agent/routes';
+
+export type ProjectInspectionSchedule = { kind: 'manual' } | { kind: 'interval'; intervalMinutes: number };
+export type ProjectInspectionState = 'running' | 'passed' | 'unchanged' | 'failed' | 'interrupted';
+
+export interface ProjectInspectionTask {
+  schemaVersion: 1;
+  id: string;
+  projectId: string;
+  bindingId: string;
+  name: string;
+  enabled: boolean;
+  scanMode: 'standard' | 'extended';
+  schedule: ProjectInspectionSchedule;
+  createdAt: string;
+  updatedAt: string;
+  nextRunAt?: string;
+  lastRunAt?: string;
+  lastFingerprint?: string;
+}
+
+export interface ProjectInspectionRun {
+  schemaVersion: 1;
+  id: string;
+  taskId: string;
+  projectId: string;
+  taskName: string;
+  trigger: 'manual' | 'schedule';
+  state: ProjectInspectionState;
+  startedAt: string;
+  endedAt?: string;
+  sourceFingerprint?: string;
+  previousFingerprint?: string;
+  report?: { changed: boolean; fingerprintBasis?: 'relative-path-size-mtime'; rootName: string; durationMs: number; scanMode: 'standard' | 'extended'; fileCount: number; directoryCount: number; sourceFileCount: number; configFileCount: number; artifactCount: number; truncated: boolean; limitReasons: Array<string>; unscannedDirectoryCount: number; warnings: Array<string> };
+  error?: { code: string; message: string };
+}
+
+export const listProjectInspectionTasks = async (projectId: string) => (await agentRequest<{ schemaVersion: 1; tasks: Array<ProjectInspectionTask> }>(agentPaths.projectInspectionTasks(projectId))).tasks;
+export const listProjectInspectionRuns = async (taskId: string) => (await agentRequest<{ schemaVersion: 1; runs: Array<ProjectInspectionRun> }>(agentPaths.projectInspectionRuns(taskId))).runs;
+export const createProjectInspectionTask = (value: { projectId: string; bindingId: string; name: string; enabled: boolean; scanMode: 'standard' | 'extended'; schedule: ProjectInspectionSchedule }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTasks(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+export const updateProjectInspectionTask = (id: string, value: Partial<Pick<ProjectInspectionTask, 'name' | 'enabled' | 'scanMode' | 'schedule'>>) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTask(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+export const deleteProjectInspectionTask = (id: string) => agentRequest<{ deleted: boolean }>(agentPaths.projectInspectionTask(id), { method: 'DELETE' });
+export const runProjectInspectionTask = (id: string) => agentRequest<ProjectInspectionRun>(agentPaths.projectInspectionTaskRuns(id), { method: 'POST' }, 45_000);
