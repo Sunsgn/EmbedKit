@@ -11,7 +11,8 @@ describe('storage registry', () => {
     expect(PORTABLE_LOCAL_STORAGE_KEYS).toContain('embedkit.automation.suites');
     expect(PORTABLE_LOCAL_STORAGE_KEYS).not.toContain('embedkit-ai-config');
     expect(PORTABLE_LOCAL_STORAGE_KEYS).toContain('embedkit.extension-registry.v1');
-    expect(STORAGE_HEALTH_RULES).toHaveLength(12);
+    expect(PORTABLE_LOCAL_STORAGE_KEYS).toContain('embedkit.project-ai-related-projects');
+    expect(STORAGE_HEALTH_RULES).toHaveLength(13);
     expect(PORTABLE_LOCAL_STORAGE_KEYS).not.toContain('embedkit.debug-routing.history.v1');
   });
 });

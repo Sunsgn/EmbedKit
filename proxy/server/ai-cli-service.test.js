@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
-import { mkdir, mkdtemp, rm, unlink, writeFile } from 'fs/promises';
+import { mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { createAiCliService, defaultAiCliAdapters, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, resolveAiCliArgs } from './ai-cli-service.js';
+import { createAiCliService, defaultAiCliAdapters, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, MAX_AI_CLI_ADDITIONAL_DIRECTORIES, resolveAiCliArgs } from './ai-cli-service.js';
 
 test('defaults AI CLI inactivity monitoring to thirty minutes', () => {
   assert.equal(DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, 30 * 60 * 1000);
@@ -35,6 +35,15 @@ test('passes an explicit structured model ID to each supported CLI', () => {
   assert.deepEqual(codex.args(session).slice(0, 3), ['exec', '--model', 'vendor/model-1.2']);
   assert.deepEqual(claude.args(session).slice(3, 5), ['--model', 'vendor/model-1.2']);
   assert.deepEqual(codex.args({ ...session, vendorSessionId: 'thread-1' }).slice(0, 4), ['exec', 'resume', '--model', 'vendor/model-1.2']);
+});
+
+test('passes bounded additional project directories to Codex and Claude without changing the primary cwd', () => {
+  const session = { cwd: 'D:\\primary', additionalCwds: ['D:\\shared-a', 'E:\\shared-b'], vendorSessionId: '', accessMode: 'workspace-write', model: '' };
+  const codexArgs = resolveAiCliArgs(defaultAiCliAdapters.find(item => item.id === 'codex'), session);
+  const claudeArgs = resolveAiCliArgs(defaultAiCliAdapters.find(item => item.id === 'claude'), session);
+  assert.deepEqual(codexArgs.filter((value, index) => value === '--add-dir' || codexArgs[index - 1] === '--add-dir'), ['--add-dir', 'D:\\shared-a', '--add-dir', 'E:\\shared-b']);
+  assert.deepEqual(claudeArgs.slice(claudeArgs.indexOf('--add-dir'), claudeArgs.indexOf('--permission-mode')), ['--add-dir', 'D:\\shared-a', 'E:\\shared-b']);
+  assert.deepEqual(codexArgs.slice(codexArgs.indexOf('-C'), codexArgs.indexOf('-C') + 2), ['-C', 'D:\\primary']);
 });
 
 test('runs a registered AI CLI with stdin, shell disabled and the authorized directory', async () => {
@@ -120,6 +129,26 @@ test('uses a persistent project binding without requiring another directory sele
     const session = await service.createSession({ toolId: 'test-cli', projectBindingId: 'binding-1' });
     assert.equal(session.toolId, 'test-cli');
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('resolves, deduplicates and exposes bounded additional project bindings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-related-'));
+  const primary = join(root, 'primary'), related = join(root, 'related');
+  await mkdir(primary); await mkdir(related);
+  const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: ['--version'], resolve: async () => 'test-cli', args: () => Array(), parse: output => ({ content: output }) };
+  const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1); queueMicrotask(() => child.emit('close', 0)); return child; };
+  const bindings = new Map([['primary', primary], ['same-primary', primary], ['related', related]]);
+  const service = createAiCliService({ getDirectorySelection: () => { throw new Error('selection not expected'); }, resolveProjectBinding: async id => ({ path: bindings.get(id) }), adapters: [adapter], processSpawner, platform: 'test' });
+  try {
+    await service.detectTools();
+    const session = await service.createSession({ toolId: 'test-cli', projectBindingId: 'primary', additionalProjectBindingIds: ['same-primary', 'related'] });
+    assert.equal(session.additionalDirectoryCount, 1);
+    assert.deepEqual(service.getSession(session.id).additionalCwds, [await realpath(related)]);
+    await assert.rejects(service.createSession({ toolId: 'test-cli', projectBindingId: 'primary', additionalProjectBindingIds: Array(MAX_AI_CLI_ADDITIONAL_DIRECTORIES + 1).fill(0).map((_, index) => `related-${index}`) }), /at most 4 entries/);
+    await assert.rejects(service.createSession({ toolId: 'test-cli', projectBindingId: 'primary', additionalProjectBindingIds: ['related', 'related'] }), /unique non-empty strings/);
+    await rm(related, { recursive: true, force: true });
+    await assert.rejects(service.sendMessage(session.id, 'inspect both projects'), /additional authorized project directory is unavailable; reconnect/);
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('evicts the oldest ready session when the retention limit is reached', async () => {

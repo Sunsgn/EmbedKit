@@ -24,7 +24,7 @@ describe('ProjectCliChat', () => {
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '分析启动流程' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('只读分析完成')).toBeVisible();
-    expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1', '', '', '');
+    expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1', '', '', '', Array());
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'elevated');
   });
 
@@ -78,6 +78,38 @@ describe('ProjectCliChat', () => {
     expect(screen.getByRole('dialog', { name: '会话摘要历史' })).toBeVisible();
   });
 
+  it('reconnects with selected paths from other persistently authorized projects', async () => {
+    const relatedProjects = [{ id: 'project-2', name: '共享驱动库', path: 'D:\\projects\\drivers', bindingId: 'binding-2' }];
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, id: 'session-2', additionalDirectoryCount: 1 });
+    render(<ProjectCliChat project={project} binding={persistentBinding} relatedProjects={relatedProjects} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
+    const settings = screen.getByRole('dialog', { name: 'AI CLI 会话设置' });
+    fireEvent.click(within(settings).getByRole('checkbox', { name: /共享驱动库/ }));
+    fireEvent.click(within(settings).getByRole('button', { name: '应用并新建会话（1）' }));
+
+    expect(await screen.findByText(/已用 1 个其他项目路径新建会话/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1', '', ['binding-2']);
+    expect(closeAiCliSession).toHaveBeenCalledWith('session-1');
+    expect(localStorage.getItem('embedkit.project-ai-related-projects')).toContain('project-2');
+    expect(screen.getByTitle('当前会话已连接 1 个其他项目路径')).toBeVisible();
+  });
+
+  it('rejects silent fallback when an older Agent does not confirm additional paths', async () => {
+    const relatedProjects = [{ id: 'project-2', name: '共享驱动库', path: 'D:\\projects\\drivers', bindingId: 'binding-2' }];
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, id: 'session-legacy' });
+    render(<ProjectCliChat project={project} binding={persistentBinding} relatedProjects={relatedProjects} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
+    const settings = screen.getByRole('dialog', { name: 'AI CLI 会话设置' });
+    fireEvent.click(within(settings).getByRole('checkbox', { name: /共享驱动库/ }));
+    fireEvent.click(within(settings).getByRole('button', { name: '应用并新建会话（1）' }));
+
+    expect(await screen.findByText(/请更新 Local Agent 后重新连接/)).toBeVisible();
+    expect(closeAiCliSession).toHaveBeenCalledWith('session-legacy');
+    expect(screen.queryByText(/已用 1 个其他项目路径新建会话/)).not.toBeInTheDocument();
+  });
+
   it('uses elevated access by default without a second confirmation', async () => {
     const confirm = vi.spyOn(window, 'confirm');
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
@@ -95,7 +127,7 @@ describe('ProjectCliChat', () => {
   it('connects directly through the persistent project binding without selecting the directory again', async () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     expect(await screen.findByText(/已自动连接当前工程/)).toBeVisible();
-    expect(createAiCliSession).toHaveBeenCalledWith('codex', '', '', 'binding-1', '');
+    expect(createAiCliSession).toHaveBeenCalledWith('codex', '', '', 'binding-1', '', Array());
     expect(screen.queryByText('目录重新授权')).not.toBeInTheDocument();
   });
 
@@ -108,7 +140,7 @@ describe('ProjectCliChat', () => {
     fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '继续分析' } });
     fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
     expect(await screen.findByText('重连后已回复')).toBeVisible();
-    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1', '');
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1', '', Array());
     expect(sendAiCliMessage).toHaveBeenNthCalledWith(2, 'session-after-restart', '继续分析', 1_800_000, 'elevated');
   });
 

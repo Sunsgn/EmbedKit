@@ -9,6 +9,7 @@ const MAX_PROMPT_CHARS = 16_000;
 const MAX_OUTPUT_BYTES = 1024 * 1024;
 const MAX_LIVE_PREVIEW_CHARS = 64 * 1024;
 const MAX_SESSIONS = 8;
+export const MAX_AI_CLI_ADDITIONAL_DIRECTORIES = 4;
 const SESSION_TTL_MS = 30 * 60 * 1000;
 const TOOL_PROBE_TIMEOUT_MS = 10_000;
 export const DEFAULT_AI_CLI_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -25,6 +26,18 @@ const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
 4. 结论保持可执行，并尽量附源码、日志、命令或原始数据位置。`;
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
+const normalizeAdditionalBindingIds = value => {
+  if (value === undefined) return Array();
+  if (!Array.isArray(value) || value.length > MAX_AI_CLI_ADDITIONAL_DIRECTORIES) throw new Error(`AI CLI additional project bindings must be an array with at most ${MAX_AI_CLI_ADDITIONAL_DIRECTORIES} entries`);
+  const ids = value.map(item => typeof item === 'string' ? item.trim() : '');
+  if (ids.some(id => !id || id.length > 200) || new Set(ids).size !== ids.length) throw new Error('AI CLI additional project binding IDs must be unique non-empty strings');
+  return ids;
+};
+const assertAdditionalDirectory = async path => {
+  try { const info = await stat(path); if (info.isDirectory()) return; }
+  catch { /* normalized below */ }
+  throw new Error('An additional authorized project directory is unavailable; reconnect the AI session after updating project paths');
+};
 async function resolveMergedConstraintPath(cwd, required = false) {
   const directory = join(cwd, '.ai'), target = join(cwd, ...MERGED_CONSTRAINT_PATH.split('/'));
   let directoryInfo;
@@ -116,6 +129,16 @@ export const defaultAiCliAdapters = [
 
 export const resolveAiCliArgs = (adapter, session) => {
   const args = [...adapter.args(session)];
+  if (session.additionalCwds?.length) {
+    if (adapter.id === 'codex') {
+      const insertionIndex = session.vendorSessionId ? Math.max(1, args.length - 2) : Math.max(1, args.length - 1);
+      args.splice(insertionIndex, 0, ...session.additionalCwds.flatMap(path => ['--add-dir', path]));
+    }
+    if (adapter.id === 'claude') {
+      const permissionIndex = args.indexOf('--permission-mode');
+      args.splice(permissionIndex >= 0 ? permissionIndex : args.length, 0, '--add-dir', ...session.additionalCwds);
+    }
+  }
   if (session.accessMode !== 'elevated') return args;
   if (adapter.id === 'codex') {
     const sandboxIndex = args.indexOf('--sandbox'); if (sandboxIndex >= 0) args[sandboxIndex + 1] = 'danger-full-access';
@@ -131,7 +154,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   let detectedTools = null;
   const publicSession = session => {
     const execution = running.get(session.id);
-    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
+    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, additionalDirectoryCount: session.additionalCwds.length, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
   };
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
   const reserveSessionSlot = () => {
@@ -155,7 +178,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };
-  const createSession = async ({ toolId, directorySelectionId, projectBindingId, sourceSessionId, model: requestedModel }) => {
+  const createSession = async ({ toolId, directorySelectionId, projectBindingId, additionalProjectBindingIds, sourceSessionId, model: requestedModel }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
     if (!detectedTools) await detectTools();
     const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
@@ -164,8 +187,22 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     if (source && running.has(source.id)) throw new Error('Source AI CLI session is busy');
     const authorizedPath = source ? source.cwd : projectBindingId && resolveProjectBinding ? (await resolveProjectBinding(projectBindingId)).path : getDirectorySelection(directorySelectionId, 'directory').path;
     const cwd = source ? source.cwd : await realpath(authorizedPath), info = await stat(cwd); if (!info.isDirectory()) throw new Error('Authorized project directory is unavailable');
+    let additionalCwds = source ? [...source.additionalCwds] : Array();
+    if (!source) {
+      const additionalIds = normalizeAdditionalBindingIds(additionalProjectBindingIds);
+      if (additionalIds.length && !resolveProjectBinding) throw new Error('Persistent project bindings are unavailable for additional AI CLI directories');
+      const resolved = await Promise.all(additionalIds.map(async id => realpath((await resolveProjectBinding(id)).path)));
+      const primaryKey = platform === 'win32' ? cwd.toLocaleLowerCase() : cwd, seen = new Set([primaryKey]);
+      additionalCwds = Array();
+      for (const path of resolved) {
+        await assertAdditionalDirectory(path);
+        const key = platform === 'win32' ? path.toLocaleLowerCase() : path;
+        if (seen.has(key)) continue;
+        seen.add(key); additionalCwds.push(path);
+      }
+    }
     const constraintsPath = await resolveMergedConstraintPath(cwd, Boolean(source?.constraintsPath));
-    const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, model: normalizeModel(requestedModel), executable: tool.executable, adapter, cwd, constraintsPath, vendorSessionId: '', accessMode: 'workspace-write', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
+    const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, model: normalizeModel(requestedModel), executable: tool.executable, adapter, cwd, additionalCwds, constraintsPath, vendorSessionId: '', accessMode: 'workspace-write', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
     reserveSessionSlot();
     sessions.set(session.id, session); return publicSession(session);
   };
@@ -173,6 +210,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     prune(); const session = sessions.get(id); if (!session) throw new AiCliRequestError('AI CLI session is missing or expired', { code: 'AI_CLI_SESSION_MISSING', statusCode: 404 }); if (running.has(id)) throw new Error('AI CLI session already has a running request');
     const prompt = typeof promptValue === 'string' ? promptValue.trim() : ''; if (!prompt || prompt.length > MAX_PROMPT_CHARS || /\0/.test(prompt)) throw new Error(`Prompt must contain 1-${MAX_PROMPT_CHARS} characters`);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
+    for (const path of session.additionalCwds) await assertAdditionalDirectory(path);
     const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);

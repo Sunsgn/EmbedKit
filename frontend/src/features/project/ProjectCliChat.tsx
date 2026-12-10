@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Bot, History, Loader2, Send, Settings, Square, Terminal, Trash2, X } from 'lucide-react';
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
@@ -7,11 +7,13 @@ import { clearProjectCliAuthorization, getProjectCliAuthorization, saveProjectCl
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
 import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
+import { loadProjectAiRelatedProjectIds, MAX_AI_RELATED_PROJECTS, saveProjectAiRelatedProjectIds } from '../../services/projectAiRelatedProjects';
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
 import StructuredMarkdown from '../../components/StructuredMarkdown';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string; queueId?: string; queueState?: 'queued' | 'sending' | 'cancelled' };
 type QueuedCorrection = { id: string; prompt: string };
+export interface RelatedAiProjectPath { id: string; name: string; path: string; bindingId: string }
 type StoredCliSession = { schemaVersion: 1; sessionId: string; toolId: string; seenTurnCount: number };
 const storedSessionKey = (projectId: string) => `embedkit.project-cli-session.v1:${projectId}`;
 const loadStoredSession = (projectId: string): StoredCliSession | null => { try { const value = JSON.parse(sessionStorage.getItem(storedSessionKey(projectId)) || 'null') as Partial<StoredCliSession> | null; return value?.schemaVersion === 1 && typeof value.sessionId === 'string' && typeof value.toolId === 'string' && Number.isInteger(value.seenTurnCount) && Number(value.seenTurnCount) >= 0 ? value as StoredCliSession : null; } catch { return null; } };
@@ -25,8 +27,13 @@ const normalizeLocalPath = (input: string) => {
 };
 const samePath = (left: string, right: string) => Boolean(left && right) && normalizeLocalPath(left) === normalizeLocalPath(right);
 const summaryReasonLabels: Record<ChatSummaryReason, string> = { active: '自动保存', disconnect: '连接中断', refresh: '页面刷新', manual: '主动关闭', 'new-session': '新建会话', 'model-switch': '切换模型' };
+const requireAdditionalDirectories = async (created: AiCliSession, expectedCount: number) => {
+  if (!expectedCount || created.additionalDirectoryCount === expectedCount) return;
+  await closeAiCliSession(created.id).catch(() => undefined);
+  throw new Error('当前 Local Agent 未确认其他项目路径，请更新 Local Agent 后重新连接。');
+};
 
-export default function ProjectCliChat({ project, binding, preferredToolId = '', preferredModel = '', availableTools }: { project: EngineeringProject; binding: ProjectLocalBinding | null; preferredToolId?: string; preferredModel?: string; availableTools?: AiCliTool[] | null }) {
+export default function ProjectCliChat({ project, binding, relatedProjects = Array(), preferredToolId = '', preferredModel = '', availableTools }: { project: EngineeringProject; binding: ProjectLocalBinding | null; relatedProjects?: Array<RelatedAiProjectPath>; preferredToolId?: string; preferredModel?: string; availableTools?: AiCliTool[] | null }) {
   const summaryScopeId = `project:${project.id}`;
   const [tools, setTools] = useState<AiCliTool[]>([]), [toolId, setToolId] = useState(''), [session, setSession] = useState<AiCliSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]), [input, setInput] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true), [connecting, setConnecting] = useState(false), [running, setRunning] = useState(false), [authorizing, setAuthorizing] = useState(false);
@@ -35,11 +42,14 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const [accessMode, setAccessMode] = useState<AiCliAccessMode>(loadAiCliAccessMode);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [selectedRelatedProjectIds, setSelectedRelatedProjectIds] = useState(() => loadProjectAiRelatedProjectIds(project.id));
   const [restoreChecked, setRestoreChecked] = useState(false);
   const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
   const settingsPanelId = useId();
   const historyPanelId = useId();
   const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
+  const eligibleRelatedProjects = useMemo(() => relatedProjects.filter(item => item.id !== project.id && item.bindingId), [project.id, relatedProjects]);
+  const additionalProjectBindingIds = useMemo(() => eligibleRelatedProjects.filter(item => selectedRelatedProjectIds.includes(item.id)).slice(0, MAX_AI_RELATED_PROJECTS).map(item => item.bindingId), [eligibleRelatedProjects, selectedRelatedProjectIds]);
   const activeSessionId = session?.id ?? '';
   const summaryMessagesRef = useRef<ChatMessage[]>([]);
   const summaryIdRef = useRef(createChatSessionSummaryId(`project-${project.id}`));
@@ -79,7 +89,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   const connect = useCallback(async (selectedToolId: string, selection?: LocalPathSelection) => {
     if (bindingId && !selection) {
       setConnecting(true); setError('');
-      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId, preferredModel); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程，可以直接开始对话。` }]); setAuthorizing(false); }
+      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId, preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(created, additionalProjectBindingIds.length); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程${created.additionalDirectoryCount ? `，并连接 ${created.additionalDirectoryCount} 个其他项目路径` : ''}，可以直接开始对话。` }]); setAuthorizing(false); }
       catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
       finally { setConnecting(false); }
       return;
@@ -88,10 +98,10 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
     if (!authorization?.selectionId) { setAuthorizing(true); return; }
     if (bindingPath && !samePath(bindingPath, authorization.path)) { if (selection?.selectionId) await revokeLocalPath(selection.selectionId).catch(() => undefined); setAuthorizing(false); setError(`选择的目录不是当前工程目录。工程绑定：${bindingPath}；本次选择：${authorization.path}。如工程已移动，请先使用“定位并扫描”更新绑定。`); return; }
     setConnecting(true); setError('');
-    try { const created = await createAiCliSession(selectedToolId, authorization.selectionId, '', '', preferredModel); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
+    try { const created = await createAiCliSession(selectedToolId, authorization.selectionId, '', '', preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(created, additionalProjectBindingIds.length); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程${created.additionalDirectoryCount ? `，并连接 ${created.additionalDirectoryCount} 个其他项目路径` : ''}，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
     catch (reason) { clearProjectCliAuthorization(project.id); setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setConnecting(false); }
-  }, [project.id, bindingId, bindingPath, preferredModel, updateMessages]);
+  }, [project.id, bindingId, bindingPath, preferredModel, additionalProjectBindingIds, updateMessages]);
   useEffect(() => {
     let stopped = false; const stored = loadStoredSession(project.id);
     if (!stored) {
@@ -154,6 +164,23 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
   }, );
 
   const acceptDirectory = (selection: LocalPathSelection) => { if (!selection.selectionId || !selection.path || !selection.expiresAt) return; saveProjectCliAuthorization({ projectId: project.id, selectionId: selection.selectionId, path: selection.path, expiresAt: selection.expiresAt }); void connect(toolId, selection); };
+  const toggleRelatedProject = (relatedProjectId: string, checked: boolean) => {
+    const next = checked ? [...new Set([...selectedRelatedProjectIds, relatedProjectId])] : selectedRelatedProjectIds.filter(id => id !== relatedProjectId);
+    if (next.length > MAX_AI_RELATED_PROJECTS) { setError(`最多连接 ${MAX_AI_RELATED_PROJECTS} 个其他项目路径。`); return; }
+    setError(''); setSelectedRelatedProjectIds(saveProjectAiRelatedProjectIds(project.id, next));
+  };
+  const reconnectWithRelatedProjects = async () => {
+    if (!session || !bindingId || running || connecting) return;
+    const previous = session; setConnecting(true); setError('');
+    try {
+      const created = await createAiCliSession(previous.toolId, '', '', bindingId, previous.model ?? preferredModel, additionalProjectBindingIds);
+      await requireAdditionalDirectories(created, additionalProjectBindingIds.length);
+      finalizeSummary('new-session', true); startSummarySession(); summaryToolNameRef.current = created.toolName; saveStoredSession(project.id, created); setSession(created);
+      updateMessages(value => [...value, { role: 'assistant', content: `已用 ${additionalProjectBindingIds.length} 个其他项目路径新建会话；主工作目录仍是当前工程，新会话不会继承上一会话的内部上下文。` }]);
+      setSettingsOpen(false); await closeAiCliSession(previous.id).catch(() => undefined);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setConnecting(false); }
+  };
   const send = async () => {
     if (!session || !input.trim()) return;
     const prompt = input.trim(); setError('');
@@ -180,7 +207,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
         let failure = reason;
         let recovered = false;
         if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
-          const recreated = await createAiCliSession(activeSession.toolId, '', '', bindingId, activeSession.model ?? preferredModel), result = await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
+          const recreated = await createAiCliSession(activeSession.toolId, '', '', bindingId, activeSession.model ?? preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(recreated, additionalProjectBindingIds.length); const result = await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
           if (!mountedRef.current) return;
           recovered = true; activeSession = result.session; summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active'); setSummaries(listChatSessionSummaries(summaryScopeId));
         } catch (retryReason) { failure = retryReason; }
@@ -213,6 +240,7 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
         <h3 className="shrink-0 text-[11px] font-semibold">AI 对话</h3>
         <span title={session ? `${session.toolName} · ${session.turnCount} 轮${session.constraintsPath ? ` · 规则 ${session.constraintsPath}` : ''}` : '尚未连接本机 AI CLI'} className={`min-w-0 truncate rounded px-1.5 py-0.5 text-[9px] ${session ? 'bg-green-500/10 text-green-300' : 'bg-white/5 text-gray-600'}`}>{session ? `${session.toolName} · ${session.turnCount}轮` : '未连接'}</span>
         {session?.constraintsPath && <span title={`已加载规则：${session.constraintsPath}`} className="shrink-0 rounded bg-purple-500/10 px-1 py-0.5 text-[8px] text-purple-300">规则<span className="sr-only"> {session.constraintsPath}</span></span>}
+        {Boolean(session?.additionalDirectoryCount) && <span title={`当前会话已连接 ${session?.additionalDirectoryCount} 个其他项目路径`} className="shrink-0 rounded bg-blue-500/10 px-1 py-0.5 text-[8px] text-blue-300">+{session?.additionalDirectoryCount} 路径</span>}
         <span className="min-w-0 flex-1" />
         <button type="button" title="会话摘要历史" aria-label="打开会话摘要历史" aria-expanded={historyOpen} aria-controls={historyPanelId} onClick={() => { setHistoryOpen(value => !value); setSettingsOpen(false); }} className="relative rounded border border-[#30363d] p-1 text-gray-300 hover:border-purple-500/40 hover:text-purple-200"><History size={12} /><span className="sr-only">历史 </span>{summaries.length > 0 && <span aria-hidden="true" className="absolute -right-1 -top-1 min-w-3 rounded-full bg-purple-600 px-0.5 text-center text-[7px] leading-3 text-white">{summaries.length}</span>}</button>
         <button type="button" title="AI CLI 设置" aria-label="打开 AI CLI 设置" aria-expanded={settingsOpen} aria-controls={settingsPanelId} onClick={() => { setSettingsOpen(value => !value); setHistoryOpen(false); }} className="rounded border border-[#30363d] p-1 text-gray-300 hover:border-purple-500/40 hover:text-purple-200"><Settings size={12} /></button>
@@ -228,10 +256,19 @@ export default function ProjectCliChat({ project, binding, preferredToolId = '',
           </article>) : <p className="py-10 text-center text-xs text-gray-600">当前工程还没有可恢复的会话摘要。</p>}
         </div>
       </div>}
-      {settingsOpen && <div id={settingsPanelId} role="dialog" aria-label="AI CLI 会话设置" className="absolute right-3 top-[calc(100%+0.5rem)] z-30 w-[min(23rem,calc(100vw-3rem))] rounded-xl border border-purple-500/30 bg-[#161b22] p-4 shadow-2xl">
+      {settingsOpen && <div id={settingsPanelId} role="dialog" aria-label="AI CLI 会话设置" className="absolute right-3 top-[calc(100%+0.5rem)] z-30 max-h-[min(80vh,42rem)] w-[min(23rem,calc(100vw-3rem))] overflow-y-auto rounded-xl border border-purple-500/30 bg-[#161b22] p-4 shadow-2xl scrollbar-thin">
         <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><h4 className="text-sm font-semibold text-purple-100">会话设置</h4><p className="mt-1 text-[10px] leading-5 text-gray-500">配置只影响本机 AI CLI；运行中的任务结束后才能修改。</p></div><button type="button" aria-label="关闭 AI CLI 设置" onClick={() => setSettingsOpen(false)} className="rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200"><X size={14} /></button></div>
         <div className="mt-3 space-y-3">
           <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2"><span className="block text-[9px] text-gray-600">当前模型</span><b aria-label="当前 AI 模型" className="mt-1 block truncate text-xs text-gray-200" title={session?.model || preferredModel || 'CLI 系统默认（具体版本由账户或本机配置决定）'}>{session?.model || preferredModel || 'CLI 系统默认'}</b></div>
+          <section aria-label="其他项目路径" className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3">
+            <div className="flex items-start justify-between gap-2"><div><b className="block text-[10px] text-gray-300">其他项目路径</b><p className="mt-1 text-[9px] leading-4 text-gray-600">最多 {MAX_AI_RELATED_PROJECTS} 个；主工作目录保持为当前工程。</p></div><span className="shrink-0 text-[9px] text-blue-300">当前会话 {session?.additionalDirectoryCount ?? 0} 个</span></div>
+            <div className="mt-2 max-h-36 space-y-1 overflow-y-auto scrollbar-thin">
+              {eligibleRelatedProjects.map(item => <label key={item.id} className="flex items-start gap-2 rounded border border-[#30363d]/70 px-2 py-1.5 text-[10px] hover:bg-white/[0.03]"><input type="checkbox" checked={selectedRelatedProjectIds.includes(item.id)} disabled={running || connecting} onChange={event => toggleRelatedProject(item.id, event.target.checked)} className="mt-0.5" /><span className="min-w-0 flex-1"><b className="block truncate text-gray-300">{item.name}</b><small title={item.path} className="block truncate text-[8px] text-gray-600">{item.path}</small></span></label>)}
+              {!eligibleRelatedProjects.length && <p className="py-2 text-center text-[9px] leading-4 text-gray-600">没有其他已导入且仍具目录授权的工程。</p>}
+            </div>
+            <button type="button" onClick={() => void reconnectWithRelatedProjects()} disabled={!session || !bindingId || running || connecting} className="mt-2 w-full rounded border border-blue-500/30 px-2 py-1.5 text-[10px] text-blue-300 disabled:opacity-40">{connecting ? '正在重连…' : `应用并新建会话（${additionalProjectBindingIds.length}）`}</button>
+            <p className="mt-2 text-[8px] leading-4 text-yellow-300/70">只读和工程可写模式受这些目录边界约束；完整本机权限模式本身不限制到所选路径。</p>
+          </section>
           <label className="block text-[10px] text-gray-400">执行权限<select aria-label="AI CLI 工程权限" value={accessMode} disabled={running} onChange={event => { const value = event.target.value as AiCliAccessMode; setAccessMode(value); saveAiCliAccessMode(value); }} className="field mt-1 text-xs disabled:opacity-50"><option value="elevated">完整本机权限（含 .git）</option><option value="workspace-write">仅当前工程可写</option><option value="read-only">只读分析</option></select></label>
           <p className="text-[10px] leading-5 text-yellow-300/80">默认使用完整本机权限（含 .git 和工程外路径）；可随时降为当前工程可写或只读。</p>
           <label className="block text-[10px] text-gray-400" title="CLI 有 stdout 或 stderr 输出时会自动重新计时">无输出超时<span className="mt-1 flex items-center gap-2"><input aria-label="AI CLI 无输出超时（分钟）" type="number" min={AI_CLI_IDLE_TIMEOUT_MINUTES.min} max={AI_CLI_IDLE_TIMEOUT_MINUTES.max} step={1} value={idleTimeoutMinutes} disabled={running} onChange={event => { const value = Number(event.target.value); if (!Number.isInteger(value) || value < AI_CLI_IDLE_TIMEOUT_MINUTES.min || value > AI_CLI_IDLE_TIMEOUT_MINUTES.max) return; setIdleTimeoutMinutes(value); saveAiCliIdleTimeoutMinutes(value); }} className="field w-24 text-xs disabled:opacity-50" /><span className="text-xs text-gray-500">分钟</span></span></label>

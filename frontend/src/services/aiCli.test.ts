@@ -18,7 +18,12 @@ describe('AI CLI agent service', () => {
   it('sends an explicit model when creating a CLI session', async () => {
     vi.mocked(agentRequest).mockResolvedValue({ id: 'session-1' });
     await createAiCliSession('codex', '', '', 'binding-1', 'vendor/model-1');
-    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/sessions', expect.objectContaining({ body: JSON.stringify({ toolId: 'codex', directorySelectionId: '', sourceSessionId: '', projectBindingId: 'binding-1', model: 'vendor/model-1' }) }), 20_000);
+    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/sessions', expect.objectContaining({ body: JSON.stringify({ toolId: 'codex', directorySelectionId: '', sourceSessionId: '', projectBindingId: 'binding-1', model: 'vendor/model-1', additionalProjectBindingIds: Array() }) }), 20_000);
+  });
+
+  it('sends bounded additional project binding IDs when creating a session', async () => {
+    await createAiCliSession('codex', '', '', 'binding-main', '', ['binding-a', 'binding-b']);
+    expect(JSON.parse(String(vi.mocked(agentRequest).mock.calls[0][1]?.body))).toMatchObject({ projectBindingId: 'binding-main', additionalProjectBindingIds: ['binding-a', 'binding-b'] });
   });
 
   it('reads the bounded running activity through the existing session route', async () => {
