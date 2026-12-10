@@ -21,6 +21,7 @@ import {
   ImagePlus,
 } from 'lucide-react';
 import CodeEditor from '../components/CodeEditor';
+import StructuredMarkdown from '../components/StructuredMarkdown';
 import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
 import { clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
@@ -472,8 +473,9 @@ export default function AiPage() {
                     : 'bg-[#161b22] text-gray-200 border border-[#30363d]'
                 }`}
               >
-                {msg.content && (
-                  <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
+                {msg.content && (msg.role === 'assistant'
+                  ? <StructuredMarkdown content={msg.content} live={isTyping && i === messages.length - 1} />
+                  : <p className="text-sm whitespace-pre-wrap">{msg.content}</p>
                 )}
                 {msg.images?.length ? (
                   <div className="mt-2 grid max-w-md grid-cols-2 gap-2">

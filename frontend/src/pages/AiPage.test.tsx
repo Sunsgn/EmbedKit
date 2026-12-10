@@ -149,4 +149,20 @@ describe('AiPage local Ollama availability', () => {
     fireEvent.click(screen.getByRole('button', { name: '带摘要继续' }));
     expect((screen.getByPlaceholderText('问我关于嵌入式开发的问题...') as HTMLInputElement).value).toContain('建议先检查时钟和中断配置');
   });
+
+  it('classifies assistant analysis separately from its conclusion', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
+    vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, onChunk, onDone) => {
+      onChunk('## 分析\n日志显示 UART 超时。\n\n## 风险\n尚未采集示波器波形。\n\n## 结论\n先核验外设时钟。');
+      onDone();
+    });
+    render(<AiPage />);
+
+    fireEvent.change(screen.getByPlaceholderText('问我关于嵌入式开发的问题...'), { target: { value: '分析 UART 超时' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+
+    expect(await screen.findByRole('heading', { name: '风险' })).toBeVisible();
+    expect(screen.getAllByText('分析', { selector: 'span' })).toHaveLength(2);
+    expect(screen.getByText('结论', { selector: 'span' })).toBeVisible();
+  });
 });

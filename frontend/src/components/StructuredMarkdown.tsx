@@ -1,18 +1,30 @@
 import { Fragment, useMemo, type ReactNode } from 'react';
 import { parseMarkdownBlocks, type MarkdownBlock } from '../features/resources/markdownDocument';
 
-const conclusionHeading = /(结论|总结|最终结果|关键发现|建议|风险|验证结果)/;
+type SectionCategory = 'analysis' | 'conclusion' | null;
+
+// Keep conclusions deliberately narrow. Risks, evidence, suggestions and unknowns
+// support a conclusion, but are not conclusions by themselves.
+const conclusionHeading = /^(结论(?:摘要)?|最终结论|总结|最终结果)$/;
+const analysisHeading = /(分析|依据|证据|发现|建议|风险|未知|限制|验证|方法|过程|推断|排查|原因|影响|对比)/;
+
+function sectionCategory(text: string): SectionCategory {
+  const normalized = text.replace(/^[\d一二三四五六七八九十]+[.、：:\s-]*/, '').trim();
+  if (conclusionHeading.test(normalized)) return 'conclusion';
+  if (analysisHeading.test(normalized)) return 'analysis';
+  return null;
+}
 
 function decorateBlocks(blocks: Array<MarkdownBlock>) {
-  let highlightedLevel = 0;
+  let activeSection: { level: number; category: Exclude<SectionCategory, null> } | null = null;
   return blocks.map(block => {
     if (block.type === 'heading') {
-      if (highlightedLevel && block.level <= highlightedLevel) highlightedLevel = 0;
-      const conclusion = conclusionHeading.test(block.text);
-      if (conclusion) highlightedLevel = block.level;
-      return { block, conclusion, highlighted: conclusion };
+      if (activeSection && block.level <= activeSection.level) activeSection = null;
+      const category = sectionCategory(block.text);
+      if (category) activeSection = { level: block.level, category };
+      return { block, category, sectionCategory: category };
     }
-    return { block, conclusion: false, highlighted: highlightedLevel > 0 };
+    return { block, category: null, sectionCategory: activeSection?.category ?? null };
   });
 }
 
@@ -30,11 +42,20 @@ function inlineContent(text: string): ReactNode {
 export default function StructuredMarkdown({ content, live = false }: { content: string; live?: boolean }) {
   const decorated = useMemo(() => decorateBlocks(parseMarkdownBlocks(content)), [content]);
   return <div className={`space-y-2 break-words text-xs leading-5 ${live ? 'ai-live-output text-black' : 'text-gray-300'}`}>
-    {decorated.map(({ block, conclusion, highlighted }, index) => {
+    {decorated.map(({ block, category, sectionCategory: activeCategory }, index) => {
       if (block.type === 'heading') {
-        return <h4 key={index} className={conclusion ? 'rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 font-semibold text-amber-200' : 'pt-1 font-semibold text-gray-100'}>{conclusion && <span className="mr-2 rounded bg-amber-300/15 px-1.5 py-0.5 text-[9px] uppercase tracking-wide">结论</span>}{inlineContent(block.text)}</h4>;
+        const headingClass = category === 'conclusion'
+          ? 'rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 font-semibold text-amber-200'
+          : category === 'analysis'
+            ? 'rounded-md border border-blue-400/25 bg-blue-400/[0.07] px-3 py-2 font-semibold text-blue-100'
+            : 'pt-1 font-semibold text-gray-100';
+        return <h4 key={index} className={headingClass}>{category && <span aria-hidden="true" className={`mr-2 rounded px-1.5 py-0.5 text-[9px] uppercase tracking-wide ${category === 'conclusion' ? 'bg-amber-300/15 text-amber-200' : 'bg-blue-300/15 text-blue-200'}`}>{category === 'conclusion' ? '结论' : '分析'}</span>}{inlineContent(block.text)}</h4>;
       }
-      const sectionClass = highlighted ? 'border-l-2 border-amber-400/40 bg-amber-400/[0.04] px-3 py-1' : '';
+      const sectionClass = activeCategory === 'conclusion'
+        ? 'border-l-2 border-amber-400/40 bg-amber-400/[0.04] px-3 py-1'
+        : activeCategory === 'analysis'
+          ? 'border-l-2 border-blue-400/35 bg-blue-400/[0.025] px-3 py-1'
+          : '';
       if (block.type === 'paragraph') return <p key={index} className={sectionClass}>{inlineContent(block.text)}</p>;
       if (block.type === 'quote') return <blockquote key={index} className="border-l-2 border-blue-400/50 bg-blue-500/5 px-3 py-2 text-gray-400">{inlineContent(block.text)}</blockquote>;
       if (block.type === 'rule') return <hr key={index} className="border-[#30363d]" />;
