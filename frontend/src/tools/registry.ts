@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import { Activity, BatteryCharging, Binary, Braces, Bug, Bus, Cable, CircuitBoard, FileCode2, FileDigit, FileSearch, FileWarning, Files, Gauge, Hash, KeyRound, Map as MapIcon, Microchip, Network, Replace, ScrollText, Timer } from 'lucide-react';
+import { Activity, BatteryCharging, Binary, Braces, Bug, Bus, Cable, CircuitBoard, FileCode2, FileDigit, FileSearch, FileWarning, Files, Gauge, Hash, KeyRound, Map as MapIcon, Microchip, Network, Replace, Route, ScrollText, Timer } from 'lucide-react';
 import type { ToolDefinition } from './types';
 
 const loadBasic = <K extends 'FloatConverter' | 'UartCalculator'>(name: K) => lazy(() => import('../features/toolbox/BasicTools').then(module => ({ default: module[name] })));
@@ -29,6 +29,7 @@ export const toolRegistry: ToolDefinition[] = [
   { apiVersion: 1, id: 'dbc', version: '1.0.0', title: 'CAN DBC 解码', description: '消息、信号、位序与物理值', detail: '本地导入 DBC，检索消息和信号，按 Intel/Motorola 位序解码帧并导出结果。', category: 'protocol', keywords: ['CAN', 'DBC', '信号', 'Motorola'], requiresAgent: false, icon: Bus, component: lazy(() => import('./dbc/DbcTool')) },
   { apiVersion: 1, id: 'elf', version: '1.0.0', title: 'ELF / AXF 分析', description: '架构、段、节区、符号与 DWARF 能力', detail: '分析已有 ELF、AXF 或 OUT 构建产物，不重新编译；输出入口、内存布局、符号与源码定位能力证据。', category: 'analysis', keywords: ['ELF', 'AXF', 'DWARF', '符号', '地址'], requiresAgent: true, icon: FileSearch, component: lazy(() => import('./elf/ElfTool')) },
   { apiVersion: 1, id: 'communication-log', version: '1.0.0', title: '通信日志分析', description: '导入、清洗与核对 RX/TX 原始证据', detail: '本地导入 TXT 或 CSV 通信日志，隔离损坏行，保留方向、时间、字节与原始行证据；不依赖项目、设备或 Local Agent。', category: 'analysis', keywords: ['通信日志', '串口日志', 'RX', 'TX', 'CSV', 'HEX'], requiresAgent: false, icon: ScrollText, component: lazy(() => import('./communication-log/CommunicationLogTool')) },
+  { apiVersion: 1, id: 'debug-routing', version: '1.0.0', title: 'AI 调试路由', description: '日志优先、探针升级与外部 AI 结果回收', detail: '生成有权限边界的版本化调试任务和 AI 指令，导入外部执行结果并区分已验证事实、推断与未知项；不安装或调用本机工具。', category: 'analysis', keywords: ['AI调试', '日志', '仿真器', 'McuBuddy', 'HardFault', '路由', '证据'], requiresAgent: false, icon: Route, component: lazy(() => import('./debug-routing/DebugRoutingTool')) },
 ];
 
 export function findTool(id: string | undefined) { return id ? toolRegistry.find(tool => tool.id === id) ?? null : null; }

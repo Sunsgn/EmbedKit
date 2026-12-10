@@ -16,7 +16,7 @@ function LocationProbe() {
 describe('ToolboxPage independent tool workspace', () => {
   it('shows the catalog without mounting every tool', () => {
     renderToolbox();
-    expect(screen.getAllByRole('button', { name: /^打开/ })).toHaveLength(25);
+    expect(screen.getAllByRole('button', { name: /^打开/ })).toHaveLength(26);
     expect(screen.getByText('常用转换、校验与密码工具')).toBeVisible();
     expect(screen.getByRole('navigation', { name: '工程预算与时序分析目录' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: '打开DMA 与环形缓冲区预算' })).toHaveLength(1);
@@ -80,6 +80,6 @@ describe('ToolboxPage independent tool workspace', () => {
   it('degrades invalid catalog categories to all', () => {
     renderToolbox('/toolbox?category=not-real');
     expect(screen.getByRole('button', { name: '全部' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getAllByRole('button', { name: /^打开/ })).toHaveLength(25);
+    expect(screen.getAllByRole('button', { name: /^打开/ })).toHaveLength(26);
   });
 });

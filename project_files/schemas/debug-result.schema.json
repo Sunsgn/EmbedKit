@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EmbedKit external AI debug result",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "version", "taskId", "routeId", "status", "execution", "identity", "verifiedFacts", "inferences", "unknowns", "evidence", "operations", "cleanup", "nextActions"],
+  "properties": {
+    "schema": { "const": "embedkit.ai-debug-result" },
+    "version": { "const": 1 },
+    "taskId": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "routeId": { "enum": ["build.failure", "runtime.log-first", "fault.probe", "peripheral.timing"] },
+    "status": { "enum": ["verified", "partial", "blocked", "not_executed"] },
+    "execution": {
+      "type": "object", "additionalProperties": false, "required": ["executor", "tools"],
+      "properties": {
+        "executor": { "enum": ["external-ai", "human"] },
+        "aiClient": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "tools": { "type": "array", "maxItems": 50, "items": { "type": "object", "additionalProperties": false, "required": ["name"], "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 200 }, "version": { "type": "string", "minLength": 1, "maxLength": 100 } } } }
+      }
+    },
+    "identity": {
+      "type": "object", "additionalProperties": false, "required": ["deviceConfirmed", "firmwareConfirmed", "elfMatched"],
+      "properties": { "deviceConfirmed": { "type": "boolean" }, "firmwareConfirmed": { "type": "boolean" }, "elfMatched": { "oneOf": [{ "type": "boolean" }, { "const": "unknown" }] } }
+    },
+    "verifiedFacts": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/fact" } },
+    "inferences": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/inference" } },
+    "unknowns": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/unknown" } },
+    "evidence": { "type": "array", "maxItems": 200, "items": { "$ref": "#/$defs/evidence" } },
+    "operations": {
+      "type": "array", "maxItems": 200,
+      "items": { "type": "object", "additionalProperties": false, "required": ["name", "risk", "confirmed"], "properties": { "name": { "type": "string", "minLength": 1, "maxLength": 300 }, "risk": { "enum": ["read-only", "state-changing", "persistent"] }, "confirmed": { "type": "boolean" } } }
+    },
+    "cleanup": {
+      "type": "object", "additionalProperties": false, "required": ["attempted", "probeReleased", "targetFinalState"],
+      "properties": { "attempted": { "type": "boolean" }, "probeReleased": { "oneOf": [{ "type": "boolean" }, { "enum": ["unknown", "not-applicable"] }] }, "targetFinalState": { "type": "string", "minLength": 1, "maxLength": 300 } }
+    },
+    "nextActions": { "type": "array", "maxItems": 200, "items": { "type": "string", "minLength": 1, "maxLength": 2000 } }
+  },
+  "$defs": {
+    "evidenceIds": { "type": "array", "maxItems": 50, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+    "fact": { "type": "object", "additionalProperties": false, "required": ["statement", "evidenceIds", "evidenceLevel"], "properties": { "statement": { "type": "string", "minLength": 1, "maxLength": 4000 }, "evidenceIds": { "$ref": "#/$defs/evidenceIds" }, "evidenceLevel": { "$ref": "#/$defs/level" }, "verification": { "type": "string", "minLength": 1, "maxLength": 4000 } } },
+    "inference": { "type": "object", "additionalProperties": false, "required": ["statement", "evidenceIds", "evidenceLevel", "confidence", "verification"], "properties": { "statement": { "type": "string", "minLength": 1, "maxLength": 4000 }, "evidenceIds": { "$ref": "#/$defs/evidenceIds" }, "evidenceLevel": { "$ref": "#/$defs/level" }, "confidence": { "$ref": "#/$defs/confidence" }, "verification": { "type": "string", "minLength": 1, "maxLength": 4000 } } },
+    "unknown": { "type": "object", "additionalProperties": false, "required": ["statement", "evidenceIds"], "properties": { "statement": { "type": "string", "minLength": 1, "maxLength": 4000 }, "evidenceIds": { "$ref": "#/$defs/evidenceIds" }, "evidenceLevel": { "$ref": "#/$defs/level" }, "confidence": { "$ref": "#/$defs/confidence" }, "verification": { "type": "string", "minLength": 1, "maxLength": 4000 } } },
+    "evidence": { "type": "object", "additionalProperties": false, "required": ["id", "type", "location", "level"], "properties": { "id": { "type": "string", "minLength": 1, "maxLength": 100 }, "type": { "type": "string", "minLength": 1, "maxLength": 100 }, "location": { "type": "string", "minLength": 1, "maxLength": 2000 }, "sha256": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" }, "capturedAt": { "type": "string", "minLength": 1, "maxLength": 100 }, "level": { "$ref": "#/$defs/level" } } },
+    "level": { "enum": ["E0", "E1", "E2", "E3", "E4"] },
+    "confidence": { "enum": ["high", "medium", "low", "none"] }
+  }
+}

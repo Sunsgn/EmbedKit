@@ -3,7 +3,7 @@ import { toolRegistry, validateToolRegistry } from './registry';
 
 describe('tool registry', () => {
   it('uses stable unique ids and the supported contract version', () => {
-    expect(toolRegistry).toHaveLength(25);
+    expect(toolRegistry).toHaveLength(26);
     expect(validateToolRegistry()).toEqual([]);
     expect(toolRegistry.find(tool => tool.id === 'battery-budget')).toMatchObject({
       version: '1.0.0',
@@ -27,6 +27,11 @@ describe('tool registry', () => {
       version: '1.0.0',
       category: 'calculation',
       featuredGroup: 'engineering-budget',
+      requiresAgent: false,
+    });
+    expect(toolRegistry.find(tool => tool.id === 'debug-routing')).toMatchObject({
+      version: '1.0.0',
+      category: 'analysis',
       requiresAgent: false,
     });
   });

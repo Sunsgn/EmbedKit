@@ -38,6 +38,7 @@ export const STORAGE_REGISTRY = [
   { id: 'part-selection-records', engine: 'localStorage', location: 'embedkit.part-selection-records', schemaVersion: 1, owner: 'resource-center', backup: 'portable', maxBytes: 4 * MIB, shape: 'array' },
   { id: 'knowledge-experiences', engine: 'localStorage', location: 'embedkit.knowledge-experiences', schemaVersion: 1, owner: 'resource-center', backup: 'portable', maxBytes: 4 * MIB, shape: 'object', healthCheck: true },
   { id: 'extension-registry', engine: 'localStorage', location: 'embedkit.extension-registry.v1', schemaVersion: 1, owner: 'extension-center', backup: 'portable', maxBytes: 512 * 1024, maxRecords: 64, shape: 'array', healthCheck: true },
+  { id: 'debug-routing-history', engine: 'localStorage', location: 'embedkit.debug-routing.history.v1', schemaVersion: 1, owner: 'ai-debug-routing', backup: 'excluded', maxBytes: 2 * MIB, maxRecords: 50, shape: 'object', healthCheck: true, exclusionReason: '可能包含本机绝对路径和外部调试证据位置，仅通过调试任务/结果执行显式导出' },
 
   { id: 'ai-config', engine: 'localStorage', location: 'embedkit-ai-config', schemaVersion: 1, owner: 'ai-assistant', backup: 'excluded', exclusionReason: 'AI 端点配置可能包含敏感信息' },
   { id: 'project-local-bindings', engine: 'localStorage', location: 'embedkit.project-local-bindings', schemaVersion: 1, owner: 'project-analysis', backup: 'excluded', exclusionReason: '包含本机绝对路径' },
