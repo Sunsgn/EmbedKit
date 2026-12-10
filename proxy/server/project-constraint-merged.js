@@ -1,12 +1,30 @@
 import { lstat, readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, posix, win32 } from 'node:path'
 import { TextDecoder } from 'node:util'
 import { PROJECT_CONSTRAINT_BEGIN, PROJECT_CONSTRAINT_END, PROJECT_CONSTRAINT_LEGACY_ROUTE, PROJECT_CONSTRAINT_ROUTE } from './project-constraint-entry.js'
 import { sha256 } from './project-constraint-package.js'
 
 export const MERGED_CONSTRAINT_PATH = '.ai/MERGED_CONSTRAINTS.md'
 export const MERGED_CONSTRAINT_SOURCE_PATHS = Object.freeze(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'AI-INSTRUCTIONS.md', '.github/copilot-instructions.md'])
-export const MERGED_CONSTRAINT_SCHEMA = 'embedkit.merged-ai-constraints/v2'
+export const MERGED_CONSTRAINT_SCHEMA = 'embedkit.merged-ai-constraints/v3'
+
+const REFERENCE_LIMITS = Object.freeze({ maxFiles: 64, maxDepth: 8, maxFileBytes: 256 * 1024, maxTotalBytes: 1024 * 1024 })
+const credentialDetectors = Object.freeze([
+  { type: 'plaintext-bearer-credential', pattern: /\b(?:authorization\s*:\s*)?bearer\s+[a-z0-9._~+/=-]{12,}/i },
+  { type: 'plaintext-api-credential', pattern: /\b(?:api[_-]?key|access[_-]?token|client[_-]?secret|secret[_-]?key)\b\s*[:=]\s*["']?[a-z0-9._~+/=-]{12,}/i },
+])
+const opposingSecurityDirectives = Object.freeze([
+  {
+    topic: 'authentication-required',
+    required: /(?:必须|需要|要求)(?:使用|提供|配置)?[^。；\n]{0,16}(?:认证|授权|令牌|凭据)|\brequires?\s+(?:authentication|authorization|credentials?)\b/i,
+    relaxed: /(?:无需任何?|允许匿名)[^。；\n]{0,8}(?:认证|授权|令牌|凭据|访问)?|\b(?:without authentication|anonymous access is allowed)\b/i,
+  },
+  {
+    topic: 'plaintext-credential-storage',
+    required: /(?:禁止|不得)[^。；\n]{0,12}(?:明文|源码|日志)[^。；\n]{0,12}(?:密钥|令牌|凭据)|\b(?:must not|never)\b[^.\n]{0,20}\b(?:plaintext|source|logs?)\b[^.\n]{0,20}\bcredentials?\b/i,
+    relaxed: /(?:允许|可以)[^。；\n]{0,12}(?:明文|源码|日志)[^。；\n]{0,12}(?:密钥|令牌|凭据)|\b(?:may|can)\b[^.\n]{0,20}\b(?:store|log)\b[^.\n]{0,20}\bcredentials?\b/i,
+  },
+])
 
 const generalRules = `### EmbedKit 通用约束（EMBEDKIT-GENERAL）
 
@@ -25,7 +43,8 @@ const mergeRules = `### 合并与冲突规则（MERGE）
 2. 每项关键决定标明来源：\`PROJECT:<相对路径>\`、\`EMBEDKIT-GENERAL\`、\`MERGED\` 或 \`CONFLICT\`。
 3. 来源之间或项目规则与通用约束无法同时满足时，停止依赖该结论的写入或危险操作，列出双方内容、影响和建议，由用户裁决。
 4. 用户临时裁决只绑定当前任务；除非用户明确要求，不得自动改写项目源规则。
-5. 本文件是生成产物，不得直接编辑；永久项目规则应修改对应来源文件后重新生成。`
+5. 本文件是生成产物，不得直接编辑；永久项目规则应修改对应来源文件后重新生成。
+6. \`SECURITY-FINDINGS\` 中的 \`BLOCKING\` 项和 \`CONFLICTS\` 中的 \`CONFLICT\` 项未关闭前，不得执行依赖相关规则的写入、外部访问或危险操作；\`REVIEW\` 只表示需要复核，不得冒充已确认冲突。`
 
 async function pathInfo(path) { try { return await lstat(path) } catch (error) { if (error?.code === 'ENOENT') return null; throw error } }
 
@@ -46,9 +65,107 @@ function removeKnownEmbedKitBlock(text, relativePath) {
   return `${text.slice(0, begin)}${text.slice(end + PROJECT_CONSTRAINT_END.length)}`.replace(/\s+$/, '')
 }
 
-export async function collectMergedConstraintSources(root, { maxFileBytes = 256 * 1024, maxTotalBytes = 1024 * 1024, managedSourceFiles = new Map() } = {}) {
+function scanCredentials(text, path) {
+  const findings = []
+  for (const [index, line] of text.split(/\r?\n/u).entries()) {
+    for (const detector of credentialDetectors) {
+      if (detector.pattern.test(line)) findings.push({ code: detector.type, severity: 'blocking', path, line: index + 1 })
+    }
+  }
+  return findings
+}
+
+function markdownReferences(text) {
+  const paths = new Set()
+  const pattern = /\[[^\]]*\]\(([^)\s]+\.md(?:#[^)\s]*)?)\)|`([^`\r\n]+\.md(?:#[^`\r\n]*)?)`/giu
+  for (const match of text.matchAll(pattern)) {
+    const path = (match[1] || match[2]).replace(/[?#].*$/u, '')
+    if (!/[?*\[\]]/u.test(path)) paths.add(path)
+  }
+  return [...paths]
+}
+
+function resolveProjectReference(fromPath, reference) {
+  const value = reference.replaceAll('\\', '/')
+  if (!value || value.startsWith('/') || win32.isAbsolute(reference) || /^[a-z][a-z0-9+.-]*:/iu.test(value)) return null
+  const projectRooted = /^(?:\.ai(?:-engineering)?|\.github)\//u.test(value)
+  const resolved = posix.normalize(projectRooted ? value : posix.join(posix.dirname(fromPath), value))
+  return resolved === '..' || resolved.startsWith('../') ? null : resolved.replace(/^\.\//u, '')
+}
+
+async function readReferencedMarkdown(root, relativePath, maxFileBytes) {
+  const segments = relativePath.split('/').filter(Boolean)
+  if (!segments.length) return { error: 'invalid-reference' }
+  let current = root
+  for (let index = 0; index < segments.length; index += 1) {
+    current = join(current, segments[index])
+    const info = await pathInfo(current)
+    if (!info) return { error: 'missing-reference' }
+    if (info.isSymbolicLink()) return { error: 'indirect-reference' }
+    if (index < segments.length - 1 && !info.isDirectory()) return { error: 'invalid-reference' }
+    if (index === segments.length - 1) {
+      if (!info.isFile()) return { error: 'invalid-reference' }
+      if (info.size > maxFileBytes) return { error: 'reference-file-size-limit' }
+    }
+  }
+  const content = await readFile(current)
+  try { return { content, text: new TextDecoder('utf-8', { fatal: true }).decode(content) } }
+  catch { return { error: 'reference-invalid-utf8' } }
+}
+
+function findDirectiveConflicts(documents) {
+  const conflicts = []
+  for (const directive of opposingSecurityDirectives) {
+    const required = documents.filter(item => directive.required.test(item.text)).map(item => item.path)
+    const relaxed = documents.filter(item => directive.relaxed.test(item.text)).map(item => item.path)
+    if (required.length && relaxed.length) conflicts.push({ code: 'security-directive-conflict', severity: 'blocking', topic: directive.topic, paths: [...new Set([...required, ...relaxed])].sort() })
+  }
+  return conflicts
+}
+
+async function auditReferencedRules(root, roots, options) {
+  const limits = { ...REFERENCE_LIMITS, ...options }
+  const documents = roots.map(item => ({ path: item.path, text: item.text }))
+  const references = new Array(), findings = roots.flatMap(item => scanCredentials(item.text, item.path))
+  const visited = new Set(roots.map(item => item.path))
+  const queue = roots.flatMap(item => markdownReferences(item.text).map(reference => ({ from: item.path, reference, depth: 1 })))
+  let totalBytes = 0
+  while (queue.length) {
+    const current = queue.shift()
+    const path = resolveProjectReference(current.from, current.reference)
+    if (!path) { findings.push({ code: 'reference-outside-project', severity: 'blocking', path: current.from }); continue }
+    if (path === MERGED_CONSTRAINT_PATH) continue
+    if (visited.has(path)) continue
+    visited.add(path)
+    if (current.depth > limits.maxDepth) { findings.push({ code: 'reference-depth-limit', severity: 'review', path }); continue }
+    if (references.length >= limits.maxFiles) { findings.push({ code: 'reference-count-limit', severity: 'review', path }); break }
+    const loaded = await readReferencedMarkdown(root, path, limits.maxFileBytes)
+    if (loaded.error) {
+      findings.push({ code: loaded.error, severity: loaded.error === 'missing-reference' ? 'review' : 'blocking', path })
+      continue
+    }
+    totalBytes += loaded.content.length
+    if (totalBytes > limits.maxTotalBytes) { findings.push({ code: 'reference-total-size-limit', severity: 'review', path }); break }
+    const record = { path, sha256: sha256(loaded.content), referencedBy: current.from }
+    references.push(record); documents.push({ path, text: loaded.text })
+    findings.push(...scanCredentials(loaded.text, path))
+    for (const reference of markdownReferences(loaded.text)) queue.push({ from: path, reference, depth: current.depth + 1 })
+  }
+  const platformGroups = new Map()
+  for (const item of references.filter(item => /(?:^|\/)[^/]+\.platform\.md$/iu.test(item.path))) {
+    const directory = posix.dirname(item.path), group = platformGroups.get(directory) || []
+    group.push(item); platformGroups.set(directory, group)
+  }
+  for (const group of platformGroups.values()) {
+    if (group.length > 1 && new Set(group.map(item => item.sha256)).size > 1) findings.push({ code: 'platform-adapter-drift', severity: 'review', paths: group.map(item => item.path).sort() })
+  }
+  findings.push(...findDirectiveConflicts(documents))
+  return { references: references.sort((a, b) => a.path.localeCompare(b.path)), findings }
+}
+
+export async function collectMergedConstraintSources(root, { maxFileBytes = 256 * 1024, maxTotalBytes = 1024 * 1024, managedSourceFiles = new Map(), ...referenceOptions } = {}) {
   if (!(managedSourceFiles instanceof Map)) throw new Error('Managed AI constraint sources must be provided as a Map')
-  const sources = new Array()
+  const sources = new Array(), rootDocuments = new Array()
   let totalBytes = 0
   for (const relativePath of MERGED_CONSTRAINT_SOURCE_PATHS) {
     const segments = relativePath.split('/'), target = join(root, ...segments)
@@ -70,26 +187,48 @@ export async function collectMergedConstraintSources(root, { maxFileBytes = 256 
     catch { throw new Error(`AI constraint source is not valid UTF-8: ${relativePath}`) }
     const hadManagedBlock = text.includes(PROJECT_CONSTRAINT_BEGIN) || text.includes(PROJECT_CONSTRAINT_END)
     const projectText = removeKnownEmbedKitBlock(text, relativePath).trim()
+    rootDocuments.push({ path: relativePath, text: projectText })
     const managedSource = managedSourceFiles.get(relativePath)
     const classification = equivalentManagedText(content, managedSource) || (hadManagedBlock && !projectText)
       ? 'embedkit-adapter'
       : 'project-owned'
     sources.push({ path: relativePath, sha256: sha256(content), classification, content: classification === 'project-owned' ? projectText : '' })
   }
+  const audit = await auditReferencedRules(root, rootDocuments, referenceOptions)
+  for (const source of sources) {
+    const sensitive = audit.findings.some(item => item.severity === 'blocking' && item.path === source.path && item.code.includes('credential'))
+    if (sensitive) { source.classification = 'project-owned-sensitive'; source.content = '' }
+  }
+  Object.defineProperty(sources, 'audit', { value: audit, enumerable: false })
   return sources
 }
 
 export function buildMergedConstraintDocument(sources) {
+  const audit = sources.audit || { references: new Array(), findings: new Array() }
   const normalizedSources = sources.map(source => ({ ...source, classification: source.classification || 'project-owned' }))
-  const sourceDigest = sha256(JSON.stringify(normalizedSources.map(source => ({ path: source.path, sha256: source.sha256, classification: source.classification }))))
+  const sourceDigest = sha256(JSON.stringify({ sources: normalizedSources.map(source => ({ path: source.path, sha256: source.sha256, classification: source.classification })), references: audit.references, findings: audit.findings }))
   const projectSources = normalizedSources.filter(source => source.classification === 'project-owned' && source.content)
   const adapterSources = normalizedSources.filter(source => source.classification === 'embedkit-adapter')
+  const sensitiveSources = normalizedSources.filter(source => source.classification === 'project-owned-sensitive')
   const projectRules = projectSources.length
     ? projectSources.map(source => `### 项目专属约束来源：${source.path}\n\n<!-- EMBEDKIT-PROJECT-SOURCE:BEGIN path=${source.path} sha256=${source.sha256} -->\n${source.content}\n<!-- EMBEDKIT-PROJECT-SOURCE:END -->`).join('\n\n')
-    : '### 项目专属约束（PROJECT-OWNED）\n\n未发现受支持的既有 AI 规则入口。项目事实仍必须来自当前工程证据，未知项不得用经验补齐。'
+    : sensitiveSources.length
+      ? `### 已隔离的项目规则来源\n\n${sensitiveSources.map(source => `- \`${source.path}\` · 检测到高置信敏感信息，正文未复制；请先轮换凭据并清理源文件。`).join('\n')}`
+      : '### 项目专属约束（PROJECT-OWNED）\n\n未发现受支持的既有 AI 规则入口。项目事实仍必须来自当前工程证据，未知项不得用经验补齐。'
   const adapterRules = adapterSources.length
     ? adapterSources.map(source => `- \`${source.path}\` · SHA-256 \`${source.sha256}\``).join('\n')
     : '- 未发现与当前 EmbedKit 包一致的工具适配入口。'
+  const referenceRules = audit.references.length
+    ? audit.references.map(item => `- \`${item.path}\` · SHA-256 \`${item.sha256}\` · 引用自 \`${item.referencedBy}\``).join('\n')
+    : '- 未发现受支持入口引用的项目内 Markdown 规则。'
+  const securityFindings = audit.findings.filter(item => item.code.includes('credential'))
+  const securityRules = securityFindings.length
+    ? securityFindings.map(item => `- **BLOCKING** · \`${item.code}\` · \`${item.path}:${item.line}\` · 值已脱敏且未复制。`).join('\n')
+    : '- 未检测到高置信明文凭据模式。该结果不替代人工安全审查。'
+  const conflictFindings = audit.findings.filter(item => !item.code.includes('credential'))
+  const conflictRules = conflictFindings.length
+    ? conflictFindings.map(item => `- **${item.severity === 'blocking' ? 'CONFLICT' : 'REVIEW'}** · \`${item.code}\` · ${(item.paths || [item.path]).filter(Boolean).map(path => `\`${path}\``).join('、')}${item.topic ? ` · 主题 \`${item.topic}\`` : ''}`).join('\n')
+    : '- 未发现确定性冲突或平台适配漂移。'
   return `<!-- EMBEDKIT-MERGED-AI-CONSTRAINTS schema=${MERGED_CONSTRAINT_SCHEMA} sourceDigest=${sourceDigest} -->
 # AI 合并约束
 
@@ -104,6 +243,20 @@ ${projectRules}
 以下文件与当前 EmbedKit 包在严格 UTF-8 文本、BOM 和换行规范化后等价，保留为客户端发现入口；它们不是项目专属规则，正文不在本文件中重复。下列 SHA-256 仍对应项目文件原始字节：
 
 ${adapterRules}
+
+## 引用规则审计（REFERENCED-RULES）
+
+以下文件由受支持入口递归引用，仅做只读审计，不自动把正文并入项目规则：
+
+${referenceRules}
+
+## 安全发现（SECURITY-FINDINGS）
+
+${securityRules}
+
+## 冲突与漂移（CONFLICTS）
+
+${conflictRules}
 
 ## EmbedKit 通用约束
 
