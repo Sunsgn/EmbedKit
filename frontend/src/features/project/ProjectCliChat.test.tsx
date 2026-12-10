@@ -3,10 +3,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProjectCliChat from './ProjectCliChat';
 import { closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
 import { saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
+import { createProjectBinding, revokeProjectBinding } from '../../services/projectScan';
 
 vi.mock('../../services/aiCli', () => ({ listAiCliTools: vi.fn(), createAiCliSession: vi.fn(), getAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
 vi.mock('../../services/localFiles', () => ({ revokeLocalPath: vi.fn(() => Promise.resolve({ revoked: true })) }));
-vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: () => <span>目录重新授权</span> }));
+vi.mock('../../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(() => Promise.resolve({ revoked: true })) }));
+vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <><span>目录重新授权</span><button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\external\\shared-hal', name: 'shared-hal', selectionId: 'selection-external', expiresAt: '2026-12-10T01:00:00.000Z' })}>选择未建档目录</button></> }));
 
 const project = { schemaVersion: 5 as const, id: 'project-1', name: '控制器工程', productModel: '', chipModel: '', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'local-directory' as const, displayName: 'controller' }, createdAt: '', updatedAt: '' };
 const binding = { projectId: 'project-1', path: 'D:\\projects\\controller', verifiedAt: '2026-12-03T00:00:00.000Z' };
@@ -14,7 +16,7 @@ const persistentBinding = { ...binding, bindingId: 'binding-1' };
 const session = { id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', state: 'ready' as const, createdAt: '', updatedAt: '', expiresAt: '2026-12-03T01:00:00.000Z', turnCount: 0, constraintsPath: '.ai/MERGED_CONSTRAINTS.md' };
 
 describe('ProjectCliChat', () => {
-  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.mocked(sendAiCliMessage).mockReset(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(getAiCliSession).mockResolvedValue(session); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
+  beforeEach(() => { vi.clearAllMocks(); localStorage.clear(); sessionStorage.clear(); vi.mocked(sendAiCliMessage).mockReset(); vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' }] }); vi.mocked(createAiCliSession).mockResolvedValue(session); vi.mocked(getAiCliSession).mockResolvedValue(session); vi.mocked(createProjectBinding).mockResolvedValue({ schemaVersion: 1, bindingId: 'binding-external', displayName: 'shared-hal', verifiedAt: '2026-12-10T00:00:00.000Z' }); vi.mocked(sendAiCliMessage).mockResolvedValue({ schemaVersion: 1, session: { ...session, turnCount: 1 }, message: { role: 'assistant', content: '只读分析完成' } }); });
 
   it('uses the short-lived project authorization and sends a CLI message', async () => {
     saveProjectCliAuthorization({ projectId: project.id, selectionId: 'selection-1', path: '\\\\?\\D:\\projects\\controller\\', expiresAt: new Date(Date.now() + 60_000).toISOString() });
@@ -93,6 +95,40 @@ describe('ProjectCliChat', () => {
     expect(closeAiCliSession).toHaveBeenCalledWith('session-1');
     expect(localStorage.getItem('embedkit.project-ai-related-projects')).toContain('project-2');
     expect(screen.getByTitle('当前会话已连接 1 个其他项目路径')).toBeVisible();
+  });
+
+  it('links and uses a local project path without creating a system project', async () => {
+    vi.mocked(createAiCliSession).mockResolvedValueOnce(session).mockResolvedValueOnce({ ...session, id: 'session-2', additionalDirectoryCount: 1 });
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
+    const settings = screen.getByRole('dialog', { name: 'AI CLI 会话设置' });
+    fireEvent.click(within(settings).getByRole('button', { name: '链接未建档的本地项目' }));
+    fireEvent.click(within(settings).getByRole('button', { name: '选择未建档目录' }));
+
+    const linked = await within(settings).findByRole('checkbox', { name: /shared-hal 本地路径/ });
+    expect(linked).toBeChecked();
+    expect(createProjectBinding).toHaveBeenCalledWith('selection-external');
+    expect(localStorage.getItem('embedkit.project-ai-related-projects')).toContain('D:\\\\external\\\\shared-hal');
+    fireEvent.click(within(settings).getByRole('button', { name: '应用并新建会话（1）' }));
+    expect(await screen.findByText(/已用 1 个其他项目路径新建会话/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenNthCalledWith(2, 'codex', '', '', 'binding-1', '', ['binding-external']);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '移除本地路径 shared-hal' }));
+    await waitFor(() => expect(revokeProjectBinding).toHaveBeenCalledWith('binding-external'));
+  });
+
+  it('reports directory binding failures without saving an unusable local path', async () => {
+    vi.mocked(createProjectBinding).mockRejectedValueOnce(new Error('目录授权失败'));
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.click(screen.getByRole('button', { name: '打开 AI CLI 设置' }));
+    const settings = screen.getByRole('dialog', { name: 'AI CLI 会话设置' });
+    fireEvent.click(within(settings).getByRole('button', { name: '链接未建档的本地项目' }));
+    fireEvent.click(within(settings).getByRole('button', { name: '选择未建档目录' }));
+    expect(await screen.findByText('目录授权失败')).toBeVisible();
+    expect(localStorage.getItem('embedkit.project-ai-related-projects')).toBeNull();
   });
 
   it('rejects silent fallback when an older Agent does not confirm additional paths', async () => {

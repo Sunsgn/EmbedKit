@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Bot, History, Loader2, Send, Settings, Square, Terminal, Trash2, X } from 'lucide-react';
+import { Bot, FolderPlus, History, Loader2, Send, Settings, Square, Terminal, Trash2, Unlink, X } from 'lucide-react';
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
 import { cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
@@ -7,13 +7,14 @@ import { clearProjectCliAuthorization, getProjectCliAuthorization, saveProjectCl
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
 import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
-import { loadProjectAiRelatedProjectIds, MAX_AI_RELATED_PROJECTS, saveProjectAiRelatedProjectIds } from '../../services/projectAiRelatedProjects';
+import { deleteProjectAiLinkedPath, loadProjectAiLinkedPaths, loadProjectAiRelatedProjectIds, MAX_AI_RELATED_PROJECTS, saveProjectAiLinkedPath, saveProjectAiRelatedProjectIds } from '../../services/projectAiRelatedProjects';
+import { createProjectBinding, revokeProjectBinding } from '../../services/projectScan';
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
 import StructuredMarkdown from '../../components/StructuredMarkdown';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string; queueId?: string; queueState?: 'queued' | 'sending' | 'cancelled' };
 type QueuedCorrection = { id: string; prompt: string };
-export interface RelatedAiProjectPath { id: string; name: string; path: string; bindingId: string }
+export interface RelatedAiProjectPath { id: string; name: string; path: string; bindingId: string; source?: 'system-project' | 'linked-path' }
 type StoredCliSession = { schemaVersion: 1; sessionId: string; toolId: string; seenTurnCount: number };
 const storedSessionKey = (projectId: string) => `embedkit.project-cli-session.v1:${projectId}`;
 const loadStoredSession = (projectId: string): StoredCliSession | null => { try { const value = JSON.parse(sessionStorage.getItem(storedSessionKey(projectId)) || 'null') as Partial<StoredCliSession> | null; return value?.schemaVersion === 1 && typeof value.sessionId === 'string' && typeof value.toolId === 'string' && Number.isInteger(value.seenTurnCount) && Number(value.seenTurnCount) >= 0 ? value as StoredCliSession : null; } catch { return null; } };
@@ -43,12 +44,17 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [selectedRelatedProjectIds, setSelectedRelatedProjectIds] = useState(() => loadProjectAiRelatedProjectIds(project.id));
+  const [linkedPaths, setLinkedPaths] = useState(() => loadProjectAiLinkedPaths(project.id));
+  const [linkingPath, setLinkingPath] = useState(false), [linkBrowserOpen, setLinkBrowserOpen] = useState(false);
   const [restoreChecked, setRestoreChecked] = useState(false);
   const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
   const settingsPanelId = useId();
   const historyPanelId = useId();
   const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
-  const eligibleRelatedProjects = useMemo(() => relatedProjects.filter(item => item.id !== project.id && item.bindingId), [project.id, relatedProjects]);
+  const eligibleRelatedProjects = useMemo(() => [
+    ...relatedProjects.filter(item => item.id !== project.id && item.bindingId).map(item => ({ ...item, source: 'system-project' as const })),
+    ...linkedPaths.map(item => ({ ...item, source: 'linked-path' as const })),
+  ], [project.id, relatedProjects, linkedPaths]);
   const additionalProjectBindingIds = useMemo(() => eligibleRelatedProjects.filter(item => selectedRelatedProjectIds.includes(item.id)).slice(0, MAX_AI_RELATED_PROJECTS).map(item => item.bindingId), [eligibleRelatedProjects, selectedRelatedProjectIds]);
   const activeSessionId = session?.id ?? '';
   const summaryMessagesRef = useRef<ChatMessage[]>([]);
@@ -169,6 +175,35 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
     if (next.length > MAX_AI_RELATED_PROJECTS) { setError(`最多连接 ${MAX_AI_RELATED_PROJECTS} 个其他项目路径。`); return; }
     setError(''); setSelectedRelatedProjectIds(saveProjectAiRelatedProjectIds(project.id, next));
   };
+  const acceptLinkedPath = async (selection: LocalPathSelection) => {
+    if (!selection.selectionId || !selection.path) { setError('目录授权无效，请重新选择。'); return; }
+    const selectionId = selection.selectionId, selectedPath = selection.path;
+    let unpersistedBindingId = '';
+    setLinkBrowserOpen(false); setLinkingPath(true); setError('');
+    try {
+      if (samePath(bindingPath, selectedPath)) throw new Error('不能把当前工程目录再次链接为其他项目路径。');
+      const existing = eligibleRelatedProjects.find(item => samePath(item.path, selectedPath));
+      if (existing) {
+        toggleRelatedProject(existing.id, true);
+        return;
+      }
+      const authorized = await createProjectBinding(selectionId);
+      unpersistedBindingId = authorized.bindingId;
+      const saved = saveProjectAiLinkedPath(project.id, { name: selection.name || authorized.displayName, path: selectedPath, bindingId: authorized.bindingId, verifiedAt: authorized.verifiedAt });
+      unpersistedBindingId = '';
+      setLinkedPaths(loadProjectAiLinkedPaths(project.id));
+      if (selectedRelatedProjectIds.length < MAX_AI_RELATED_PROJECTS) setSelectedRelatedProjectIds(saveProjectAiRelatedProjectIds(project.id, [...selectedRelatedProjectIds, saved.id]));
+      else setError(`路径已链接但未选中；每个会话最多连接 ${MAX_AI_RELATED_PROJECTS} 个其他项目路径。`);
+    } catch (reason) { if (unpersistedBindingId) await revokeProjectBinding(unpersistedBindingId).catch(() => undefined); setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { await revokeLocalPath(selectionId).catch(() => undefined); setLinkingPath(false); }
+  };
+  const removeLinkedPath = async (item: RelatedAiProjectPath) => {
+    if (item.source !== 'linked-path' || running || connecting || linkingPath) return;
+    setLinkingPath(true); setError('');
+    try { await revokeProjectBinding(item.bindingId); deleteProjectAiLinkedPath(project.id, item.id); setLinkedPaths(loadProjectAiLinkedPaths(project.id)); setSelectedRelatedProjectIds(loadProjectAiRelatedProjectIds(project.id)); }
+    catch (reason) { setError(`路径仍保留，Agent 授权撤销失败，请重试：${reason instanceof Error ? reason.message : String(reason)}`); }
+    finally { setLinkingPath(false); }
+  };
   const reconnectWithRelatedProjects = async () => {
     if (!session || !bindingId || running || connecting) return;
     const previous = session; setConnecting(true); setError('');
@@ -261,13 +296,15 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
         <div className="mt-3 space-y-3">
           <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2"><span className="block text-[9px] text-gray-600">当前模型</span><b aria-label="当前 AI 模型" className="mt-1 block truncate text-xs text-gray-200" title={session?.model || preferredModel || 'CLI 系统默认（具体版本由账户或本机配置决定）'}>{session?.model || preferredModel || 'CLI 系统默认'}</b></div>
           <section aria-label="其他项目路径" className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3">
-            <div className="flex items-start justify-between gap-2"><div><b className="block text-[10px] text-gray-300">其他项目路径</b><p className="mt-1 text-[9px] leading-4 text-gray-600">最多 {MAX_AI_RELATED_PROJECTS} 个；主工作目录保持为当前工程。</p></div><span className="shrink-0 text-[9px] text-blue-300">当前会话 {session?.additionalDirectoryCount ?? 0} 个</span></div>
+            <div className="flex items-start justify-between gap-2"><div><b className="block text-[10px] text-gray-300">其他项目路径</b><p className="mt-1 text-[9px] leading-4 text-gray-600">可选系统项目或直接链接本地目录；最多 {MAX_AI_RELATED_PROJECTS} 个，主工作目录不变。</p></div><span className="shrink-0 text-[9px] text-blue-300">当前会话 {session?.additionalDirectoryCount ?? 0} 个</span></div>
             <div className="mt-2 max-h-36 space-y-1 overflow-y-auto scrollbar-thin">
-              {eligibleRelatedProjects.map(item => <label key={item.id} className="flex items-start gap-2 rounded border border-[#30363d]/70 px-2 py-1.5 text-[10px] hover:bg-white/[0.03]"><input type="checkbox" checked={selectedRelatedProjectIds.includes(item.id)} disabled={running || connecting} onChange={event => toggleRelatedProject(item.id, event.target.checked)} className="mt-0.5" /><span className="min-w-0 flex-1"><b className="block truncate text-gray-300">{item.name}</b><small title={item.path} className="block truncate text-[8px] text-gray-600">{item.path}</small></span></label>)}
-              {!eligibleRelatedProjects.length && <p className="py-2 text-center text-[9px] leading-4 text-gray-600">没有其他已导入且仍具目录授权的工程。</p>}
+              {eligibleRelatedProjects.map(item => <label key={item.id} className="flex items-start gap-2 rounded border border-[#30363d]/70 px-2 py-1.5 text-[10px] hover:bg-white/[0.03]"><input type="checkbox" aria-label={`${item.name} ${item.source === 'linked-path' ? '本地路径' : '系统项目'}`} checked={selectedRelatedProjectIds.includes(item.id)} disabled={running || connecting || linkingPath} onChange={event => toggleRelatedProject(item.id, event.target.checked)} className="mt-0.5" /><span className="min-w-0 flex-1"><b className="block truncate text-gray-300">{item.name}<small className="ml-1 font-normal text-gray-600">{item.source === 'linked-path' ? '本地路径' : '系统项目'}</small></b><small title={item.path} className="block truncate text-[8px] text-gray-600">{item.path}</small></span>{item.source === 'linked-path' && <button type="button" title={`移除本地路径 ${item.name}`} aria-label={`移除本地路径 ${item.name}`} disabled={running || connecting || linkingPath} onClick={event => { event.preventDefault(); void removeLinkedPath(item); }} className="mt-0.5 shrink-0 text-gray-600 hover:text-red-300 disabled:opacity-40"><Unlink size={11} /></button>}</label>)}
+              {!eligibleRelatedProjects.length && <p className="py-2 text-center text-[9px] leading-4 text-gray-600">暂无路径；可直接选择任意本地项目目录，无需先在系统中建档。</p>}
             </div>
+            <button type="button" onClick={() => setLinkBrowserOpen(value => !value)} disabled={running || connecting || linkingPath} className="mt-2 flex w-full items-center justify-center gap-1 rounded border border-[#30363d] px-2 py-1.5 text-[10px] text-gray-300 disabled:opacity-40"><FolderPlus size={11} />{linkingPath ? '正在建立目录授权…' : linkBrowserOpen ? '收起目录选择' : '链接未建档的本地项目'}</button>
+            {linkBrowserOpen && <LocalDirectoryBrowser onSelect={selection => void acceptLinkedPath(selection)} onCancel={() => setLinkBrowserOpen(false)} />}
             <button type="button" onClick={() => void reconnectWithRelatedProjects()} disabled={!session || !bindingId || running || connecting} className="mt-2 w-full rounded border border-blue-500/30 px-2 py-1.5 text-[10px] text-blue-300 disabled:opacity-40">{connecting ? '正在重连…' : `应用并新建会话（${additionalProjectBindingIds.length}）`}</button>
-            <p className="mt-2 text-[8px] leading-4 text-yellow-300/70">只读和工程可写模式受这些目录边界约束；完整本机权限模式本身不限制到所选路径。</p>
+            <p className="mt-2 text-[8px] leading-4 text-yellow-300/70">本地路径授权仅保存在本机，目录不可访问或被替换时会明确报错并要求重新链接；只读和工程可写模式受这些目录边界约束。</p>
           </section>
           <label className="block text-[10px] text-gray-400">执行权限<select aria-label="AI CLI 工程权限" value={accessMode} disabled={running} onChange={event => { const value = event.target.value as AiCliAccessMode; setAccessMode(value); saveAiCliAccessMode(value); }} className="field mt-1 text-xs disabled:opacity-50"><option value="elevated">完整本机权限（含 .git）</option><option value="workspace-write">仅当前工程可写</option><option value="read-only">只读分析</option></select></label>
           <p className="text-[10px] leading-5 text-yellow-300/80">默认使用完整本机权限（含 .git 和工程外路径）；可随时降为当前工程可写或只读。</p>
