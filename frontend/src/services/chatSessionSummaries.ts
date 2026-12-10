@@ -36,12 +36,18 @@ const redact = (value: string) => value
   .replace(/\bBearer\s+[a-z0-9._~+/-]{8,}/gi, 'Bearer [已脱敏]')
   .replace(/\b(api[_-]?key|token|password)\s*[:=]\s*\S+/gi, '$1=[已脱敏]');
 const clean = (value: string, limit: number) => clip(redact(value).replace(/```[\s\S]*?```/g, '[代码片段]').replace(/\s+/g, ' ').trim(), limit);
+const compareSummaries = (left: ChatSessionSummary, right: ChatSessionSummary) => {
+  const updatedOrder = right.updatedAt.localeCompare(left.updatedAt);
+  if (updatedOrder) return updatedOrder;
+  const startedOrder = right.startedAt.localeCompare(left.startedAt);
+  return startedOrder || left.id.localeCompare(right.id);
+};
 
 const readStore = (storage: Pick<Storage, 'getItem'>): ChatSummaryStore => {
   try {
     const parsed = JSON.parse(storage.getItem(STORAGE_KEY) || 'null') as Partial<ChatSummaryStore> | null;
     if (!parsed || parsed.schemaVersion !== 1 || !Array.isArray(parsed.records)) return { schemaVersion: 1, records: [] };
-    return { schemaVersion: 1, records: parsed.records.filter((item): item is ChatSessionSummary => Boolean(item && item.schemaVersion === 1 && typeof item.id === 'string' && typeof item.scopeId === 'string' && typeof item.summary === 'string')).slice(0, MAX_RECORDS) };
+    return { schemaVersion: 1, records: parsed.records.filter((item): item is ChatSessionSummary => Boolean(item && item.schemaVersion === 1 && typeof item.id === 'string' && typeof item.scopeId === 'string' && typeof item.summary === 'string')).sort(compareSummaries).slice(0, MAX_RECORDS) };
   } catch {
     return { schemaVersion: 1, records: [] };
   }
@@ -79,13 +85,13 @@ export function buildChatSessionSummary(input: {
 }
 
 export function saveChatSessionSummary(summary: ChatSessionSummary, storage: Pick<Storage, 'getItem' | 'setItem'> = localStorage) {
-  const current = readStore(storage), records = [summary, ...current.records.filter(item => item.id !== summary.id)].sort((left, right) => right.updatedAt.localeCompare(left.updatedAt)).slice(0, MAX_RECORDS);
+  const current = readStore(storage), records = [summary, ...current.records.filter(item => item.id !== summary.id)].sort(compareSummaries).slice(0, MAX_RECORDS);
   try { storage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 1, records } satisfies ChatSummaryStore)); } catch { /* storage full or unavailable: keep chat usable */ }
   return summary;
 }
 
 export function listChatSessionSummaries(scopeId: string, storage: Pick<Storage, 'getItem'> = localStorage): ChatSessionSummary[] {
-  return readStore(storage).records.filter(item => item.scopeId === scopeId).sort((left, right) => right.updatedAt.localeCompare(left.updatedAt));
+  return readStore(storage).records.filter(item => item.scopeId === scopeId).sort(compareSummaries);
 }
 
 export function latestChatSessionSummary(scopeId: string, storage: Pick<Storage, 'getItem'> = localStorage): ChatSessionSummary | null {

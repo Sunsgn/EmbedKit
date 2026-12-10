@@ -35,4 +35,15 @@ describe('chat session summaries', () => {
   it('does not create an empty recap before the user asks a question', () => {
     expect(buildChatSessionSummary({ id: 'empty', scopeId: 'assistant', title: '', toolName: '', startedAt: '', reason: 'disconnect', messages: [{ role: 'assistant', content: '欢迎' }] })).toBeNull();
   });
+
+  it('orders legacy history newest first with deterministic ties', () => {
+    const storage = memoryStorage();
+    const base = buildChatSessionSummary({ id: 'session-b', scopeId: 'assistant', title: 'AI 助手', toolName: 'local', startedAt: '2026-12-04T00:00:00.000Z', reason: 'active', messages: [{ role: 'user', content: '问题' }] })!;
+    storage.setItem('embedkit.chat-session-summaries.v1', JSON.stringify({ schemaVersion: 1, records: [
+      { ...base, id: 'session-b', updatedAt: '2026-12-04T01:00:00.000Z' },
+      { ...base, id: 'session-newest', updatedAt: '2026-12-04T03:00:00.000Z' },
+      { ...base, id: 'session-a', updatedAt: '2026-12-04T01:00:00.000Z' },
+    ] }));
+    expect(listChatSessionSummaries('assistant', storage).map(item => item.id)).toEqual(['session-newest', 'session-a', 'session-b']);
+  });
 });

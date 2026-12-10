@@ -30,9 +30,8 @@ export async function registerPwa() {
       if (worker.state === 'installed' && navigator.serviceWorker.controller) notify(true);
     });
   });
+  // Check once on startup; long-running workspaces must never be refreshed by a background timer.
   await checkBuildVersion().catch(() => undefined);
-  window.setInterval(() => void checkBuildVersion().catch(() => undefined), 5 * 60 * 1000);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') void checkBuildVersion().catch(() => undefined); });
 }
 
 export function activatePwaUpdate() {
