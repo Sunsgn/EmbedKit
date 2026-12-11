@@ -94,6 +94,69 @@ test('rejects concurrent runs for the same project task', async () => {
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('runs AI automation tasks one at a time and blocks downstream work after a failure', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-ai-inspection-'));
+  try {
+    const calls = Array(); let activeExecutions = 0, maximumActiveExecutions = 0;
+    const service = createProjectInspectionService({
+      stateFile: join(root, 'state.json'),
+      resolveProjectBinding: async () => ({ path: root }),
+      scanProject: async () => scanResult('a'.repeat(64)),
+      executeAiTask: async task => {
+        calls.push(task.name); activeExecutions += 1; maximumActiveExecutions = Math.max(maximumActiveExecutions, activeExecutions);
+        await new Promise(resolve => setTimeout(resolve, 5)); activeExecutions -= 1;
+        if (task.name === '第二步') throw Object.assign(new Error('AI command failed'), { code: 'AI_CLI_EXITED' });
+        return { sessionId: `session-${task.workflowOrder}`, content: `completed:${task.prompt}` };
+      },
+    });
+    const input = (name, prompt) => ({ projectId: 'p', bindingId: 'b', name, executor: 'ai', toolId: 'codex', prompt, accessMode: 'workspace-write', idleTimeoutMs: 60_000, schedule: { kind: 'manual' } });
+    const third = await service.create(input('第三步', 'verify report'));
+    const second = await service.create(input('第二步', 'run tests'));
+    const first = await service.create(input('第一步', 'inspect source\nretain evidence'));
+
+    const result = await service.runWorkflow('p');
+
+    assert.equal(result.state, 'failed');
+    assert.deepEqual(calls, ['第一步', '第二步']);
+    assert.equal(maximumActiveExecutions, 1);
+    assert.equal(result.runs[0].aiResult.content, 'completed:inspect source\nretain evidence');
+    assert.equal(result.runs[1].error.code, 'AI_CLI_EXITED');
+    assert.equal(result.runs[2].taskId, third.id);
+    assert.equal(result.runs[2].error.code, 'PROJECT_INSPECTION_PREVIOUS_TASK_FAILED');
+    assert.equal(result.runs[2].blockedByTaskId, second.id);
+    assert.equal(result.runs[0].taskId, first.id);
+    service.stop();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('cancels the active AI workflow task and preserves blocked downstream evidence', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-ai-inspection-cancel-'));
+  let rejectExecution;
+  try {
+    const service = createProjectInspectionService({
+      stateFile: join(root, 'state.json'),
+      resolveProjectBinding: async () => ({ path: root }),
+      scanProject: async () => scanResult('a'.repeat(64)),
+      executeAiTask: async () => await new Promise((_resolve, reject) => { rejectExecution = reject; }),
+      cancelAiTask: () => { rejectExecution?.(Object.assign(new Error('cancelled'), { code: 'AI_CLI_CANCELLED' })); return true; },
+    });
+    const input = name => ({ projectId: 'p', bindingId: 'b', name, executor: 'ai', toolId: 'codex', prompt: name, schedule: { kind: 'manual' } });
+    const downstream = await service.create(input('downstream'));
+    const active = await service.create(input('active'));
+    const running = service.runWorkflow('p');
+    for (let attempt = 0; attempt < 20 && (await service.listRuns(active.id))[0]?.state !== 'running'; attempt += 1) await new Promise(resolve => setTimeout(resolve, 5));
+
+    assert.equal(await service.cancelWorkflow('p'), true);
+    const result = await running;
+
+    assert.equal(result.state, 'failed');
+    assert.equal(result.runs[0].error.code, 'AI_CLI_CANCELLED');
+    assert.equal(result.runs[1].taskId, downstream.id);
+    assert.equal(result.runs[1].error.code, 'PROJECT_INSPECTION_PREVIOUS_TASK_FAILED');
+    assert.equal(await service.cancelWorkflow('p'), false);
+  } finally { rejectExecution?.(new Error('cleanup')); await rm(root, { recursive: true, force: true }); }
+});
+
 test('runs due tasks sequentially per project and records downstream tasks as blocked after a failure', async () => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-'));
   try {

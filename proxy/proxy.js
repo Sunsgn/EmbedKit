@@ -217,7 +217,22 @@ const fileSelectionService = createFileSelectionService({
   ttlMs: FILE_SELECTION_TTL_MS,
 });
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE, legacyStateFiles: [LEGACY_PROJECT_BINDING_STATE_FILE] });
-const projectInspectionService = createProjectInspectionService({ stateFile: PROJECT_INSPECTION_STATE_FILE, resolveProjectBinding: projectBindingService.resolve, scanProject: scanProjectDirectory });
+const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection, resolveProjectBinding: projectBindingService.resolve });
+const inspectionAiSessions = new Map();
+const projectInspectionService = createProjectInspectionService({
+  stateFile: PROJECT_INSPECTION_STATE_FILE,
+  resolveProjectBinding: projectBindingService.resolve,
+  scanProject: scanProjectDirectory,
+  executeAiTask: async task => {
+    const session = await aiCliService.createSession({ toolId: task.toolId, projectBindingId: task.bindingId, model: task.model || '' });
+    inspectionAiSessions.set(task.id, session.id);
+    try {
+      const result = await aiCliService.sendMessage(session.id, task.prompt, task.idleTimeoutMs, task.accessMode);
+      return { sessionId: session.id, content: result.message.content };
+    } finally { inspectionAiSessions.delete(task.id); aiCliService.close(session.id); }
+  },
+  cancelAiTask: taskId => { const sessionId = inspectionAiSessions.get(taskId); return sessionId ? aiCliService.cancel(sessionId) : false; },
+});
 const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
 const projectConstraintAuditor = createProjectConstraintAuditor({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, toolVersion: AGENT_VERSION });
 const projectConstraintAdapterRegistry = createProjectConstraintAdapterRegistry();
@@ -274,7 +289,6 @@ const buildService = createBuildService({
 });
 const constraintPackageStore = createConstraintPackageStore({ rootDir: join(AGENT_DATA_ROOT, 'constraint-hub'), getSelection: fileSelectionService.getSelection });
 const constraintHubService = createConstraintHubService({ candidateEnabled: process.env.EMBEDKIT_CONSTRAINT_CANDIDATE_PREVIEW === '1', packageStore: constraintPackageStore });
-const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection, resolveProjectBinding: projectBindingService.resolve });
 
 export { createBuildCommand, parseBuildDiagnostic };
 export { scanProjectDirectory };

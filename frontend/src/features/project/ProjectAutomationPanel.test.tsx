@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineeringProject } from '../../types/product';
-import { listProjectInspectionRuns, listProjectInspectionTasks, runProjectInspectionTask, updateProjectInspectionTask } from '../../services/projectInspections';
+import { createProjectInspectionTask, listProjectInspectionRuns, listProjectInspectionTasks, runProjectInspectionWorkflow, updateProjectInspectionTask } from '../../services/projectInspections';
 import ProjectAutomationPanel from './ProjectAutomationPanel';
 
 vi.mock('../../services/projectInspections', async importOriginal => ({
@@ -11,8 +11,10 @@ vi.mock('../../services/projectInspections', async importOriginal => ({
   listProjectInspectionRuns: vi.fn(),
   listProjectInspectionTasks: vi.fn(),
   runProjectInspectionTask: vi.fn(),
+  runProjectInspectionWorkflow: vi.fn(),
   updateProjectInspectionTask: vi.fn(),
 }));
+vi.mock('../../services/aiCli', () => ({ listAiCliTools: vi.fn(() => Promise.resolve({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1.0' }] })) }));
 
 const project = { id: 'project-1', name: '控制器工程' } as EngineeringProject;
 const task = (id: string, name: string, workflowOrder: number) => ({
@@ -40,17 +42,17 @@ describe('ProjectAutomationPanel workflow', () => {
     vi.mocked(listProjectInspectionRuns).mockResolvedValue([]);
   });
 
-  it('runs enabled tasks in display order and stops after the first failure', async () => {
-    vi.mocked(runProjectInspectionTask)
-      .mockResolvedValueOnce({ schemaVersion: 1, id: 'run-1', taskId: 'first', projectId: project.id, taskName: '结构检查', trigger: 'manual', state: 'unchanged', startedAt: '' })
-      .mockResolvedValueOnce({ schemaVersion: 1, id: 'run-2', taskId: 'second', projectId: project.id, taskName: '产物检查', trigger: 'manual', state: 'failed', startedAt: '', error: { code: 'SCAN_FAILED', message: '扫描失败' } });
+  it('delegates the complete ordered workflow to the Local Agent', async () => {
+    vi.mocked(runProjectInspectionWorkflow).mockResolvedValue({ schemaVersion: 1, projectId: project.id, state: 'failed', runs: [
+      { schemaVersion: 1, id: 'run-1', taskId: 'first', projectId: project.id, taskName: '结构检查', trigger: 'manual', state: 'passed', startedAt: '' },
+      { schemaVersion: 1, id: 'run-2', taskId: 'second', projectId: project.id, taskName: '产物检查', trigger: 'manual', state: 'failed', startedAt: '', error: { code: 'AI_CLI_EXITED', message: 'AI 执行失败' } },
+    ] });
 
     render(<ProjectAutomationPanel project={project} binding={{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-1', verifiedAt: '' }} supported />);
-    fireEvent.click(await screen.findByRole('button', { name: '运行流程' }));
+    fireEvent.click(await screen.findByRole('button', { name: '启动 AI 流程' }));
 
-    await waitFor(() => expect(runProjectInspectionTask).toHaveBeenCalledTimes(2));
-    expect(vi.mocked(runProjectInspectionTask).mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
-    expect(await screen.findByRole('alert')).toHaveTextContent('流程已在“产物检查”停止：扫描失败');
+    await waitFor(() => expect(runProjectInspectionWorkflow).toHaveBeenCalledWith(project.id));
+    expect(await screen.findByRole('alert')).toHaveTextContent('AI 流程已在“产物检查”停止：AI 执行失败');
   });
 
   it('persists a changed workflow position through the task update API', async () => {
@@ -62,5 +64,16 @@ describe('ProjectAutomationPanel workflow', () => {
     await waitFor(() => expect(updateProjectInspectionTask).toHaveBeenCalledWith('first', { workflowPosition: 1 }));
     expect(screen.getByRole('button', { name: '上移 结构检查' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '下移 报告检查' })).toBeDisabled();
+  });
+
+  it('creates a real AI task with a prompt and selected CLI', async () => {
+    vi.mocked(createProjectInspectionTask).mockResolvedValue({ ...task('ai-task', '修复测试', 0), executor: 'ai', toolId: 'codex', prompt: '运行测试并修复失败' });
+    render(<ProjectAutomationPanel project={project} binding={{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-1', verifiedAt: '' }} supported />);
+
+    fireEvent.change(await screen.findByRole('textbox', { name: 'AI 巡检任务名称' }), { target: { value: '修复测试' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'AI 巡检任务内容' }), { target: { value: '运行测试并修复失败' } });
+    fireEvent.click(screen.getByRole('button', { name: '添加到流程' }));
+
+    await waitFor(() => expect(createProjectInspectionTask).toHaveBeenCalledWith(expect.objectContaining({ projectId: project.id, bindingId: 'binding-1', executor: 'ai', toolId: 'codex', name: '修复测试', prompt: '运行测试并修复失败', accessMode: 'workspace-write' })));
   });
 });

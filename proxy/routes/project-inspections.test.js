@@ -7,12 +7,16 @@ test('routes project filters and manual runs through the inspection service', as
   const service = {
     listTasks: async projectId => { calls.push(['list', projectId]); return Array(); },
     run: async taskId => { calls.push(['run', taskId]); return { id: 'run-1', state: 'passed' }; },
+    runWorkflow: async projectId => { calls.push(['workflow', projectId]); return { projectId, state: 'passed', runs: Array() }; },
+    cancelWorkflow: async projectId => { calls.push(['cancel', projectId]); return true; },
   };
   registerProjectInspectionRoutes({ register: route => routes.push(route) }, { jsonResponse: (_res, status, body) => responses.push({ status, body }), readBody: async () => ({}), service });
   await routes.find(route => route.id === 'project-inspections.tasks').handler({ res: {}, requestUrl: new URL('http://local/api/project-inspections/tasks?projectId=p1') });
   await routes.find(route => route.id === 'project-inspections.run-create').handler({ res: {}, match: ['', 'task-1'] });
-  assert.deepEqual(calls, [['list', 'p1'], ['run', 'task-1']]);
-  assert.equal(responses[0].status, 200); assert.equal(responses[1].status, 201);
+  await routes.find(route => route.id === 'project-inspections.workflow-run-create').handler({ res: {}, match: ['', 'project%201'] });
+  await routes.find(route => route.id === 'project-inspections.workflow-run-cancel').handler({ res: {}, match: ['', 'project%201'] });
+  assert.deepEqual(calls, [['list', 'p1'], ['run', 'task-1'], ['workflow', 'project 1'], ['cancel', 'project 1']]);
+  assert.equal(responses[0].status, 200); assert.equal(responses[1].status, 201); assert.equal(responses[2].status, 201); assert.deepEqual(responses[3], { status: 200, body: { cancelled: true } });
 });
 
 test('returns structured inspection errors', async () => {
