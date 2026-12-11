@@ -24,6 +24,7 @@ vi.mock('../services/aiCli', () => ({ listAiCliTools: vi.fn(() => Promise.resolv
 vi.mock('../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\projects', displayPath: 'D:\\projects', name: 'projects', selectionId: 'parent-1', modifiedAt: '', expiresAt: '' })}>测试选择目录</button> }));
 
 const renderPage = (entry = '/') => render(<MemoryRouter initialEntries={[entry]}><EngineeringProjectsPage /></MemoryRouter>);
+const confirmConstraintInstall = async () => fireEvent.click(await screen.findByRole('button', { name: '安装并继续' }));
 const project = { schemaVersion: 4 as const, id: 'project-1', name: '控制器工程', productModel: 'EK-1', chipModel: 'Generic MCU', description: '', tags: [], features: [], environmentRequirements: [], resourceLinks: [], source: { kind: 'manual' as const, displayName: '' }, createdAt: '', updatedAt: '2026-10-15T00:00:00.000Z' };
 const secondProject = { ...project, id: 'project-2', name: '传感器工程' };
 const accessScan = (rootName = 'firmware', inventory = {}) => ({
@@ -166,6 +167,7 @@ describe('EngineeringProjectsPage', () => {
     const button = screen.getByRole('button', { name: '导入已有工程目录' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    await confirmConstraintInstall();
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
@@ -180,6 +182,23 @@ describe('EngineeringProjectsPage', () => {
     expect(installProjectConstraints).toHaveBeenCalledWith('parent-1', true);
   });
 
+  it('imports without installing constraints when the popup choice skips installation', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue();
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan('plain-firmware'));
+    renderPage();
+    await screen.findByText('从本地工程开始');
+    const button = screen.getByRole('button', { name: '导入已有工程目录' });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    fireEvent.click(await screen.findByRole('button', { name: '不安装并继续' }));
+    expect(await screen.findByText(/不会安装或修改约束文档/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '测试选择目录' }));
+
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
+    expect(vi.mocked(saveEngineeringProject).mock.calls[0][0]).not.toHaveProperty('constraintIntent');
+    expect(installProjectConstraints).not.toHaveBeenCalled();
+  });
+
   it('keeps the imported project when optional constraint installation conflicts', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     vi.mocked(scanBoundProject).mockResolvedValue(accessScan('existing-firmware'));
@@ -189,6 +208,7 @@ describe('EngineeringProjectsPage', () => {
     const button = screen.getByRole('button', { name: '导入已有工程目录' });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
+    await confirmConstraintInstall();
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ name: 'existing-firmware' })));
     expect(await screen.findByText(/工程目录已接入；约束文档未安装：Existing EmbedKit managed block differs/)).toBeVisible();
@@ -206,6 +226,7 @@ describe('EngineeringProjectsPage', () => {
     const importButton = screen.getByRole('button', { name: '导入已有工程目录' });
     await waitFor(() => expect(importButton).toBeEnabled());
     fireEvent.click(importButton);
+    await confirmConstraintInstall();
     await waitFor(() => expect(selectLocalDirectory).toHaveBeenCalledOnce());
     await waitFor(() => expect(scanSelectedProject).toHaveBeenCalledWith('legacy-selection'));
     expect(createProjectBinding).not.toHaveBeenCalled();
@@ -221,6 +242,7 @@ describe('EngineeringProjectsPage', () => {
     const createButton = screen.getByRole('button', { name: '新建本地工程' });
     await waitFor(() => expect(createButton).toBeEnabled());
     fireEvent.click(createButton);
+    await confirmConstraintInstall();
     expect(await screen.findByText(/版本过旧，不能安全创建本地目录/)).toBeVisible();
     expect(screen.queryByRole('dialog', { name: '新建本地工程' })).not.toBeInTheDocument();
   });
@@ -301,6 +323,7 @@ describe('EngineeringProjectsPage', () => {
     await screen.findByText('从本地工程开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    await confirmConstraintInstall();
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'motor-controller' } });
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     expect(await screen.findByText('D:\\projects')).toBeVisible();
@@ -321,6 +344,7 @@ describe('EngineeringProjectsPage', () => {
     await screen.findByText('从本地工程开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    await confirmConstraintInstall();
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     expect(await screen.findByText('D:\\projects\\demo')).toBeVisible();
@@ -334,6 +358,7 @@ describe('EngineeringProjectsPage', () => {
     await screen.findByText('从本地工程开始');
     await waitFor(() => expect(screen.getByRole('button', { name: '新建本地工程' })).toBeEnabled());
     fireEvent.click(screen.getByRole('button', { name: '新建本地工程' }));
+    await confirmConstraintInstall();
     fireEvent.change(screen.getByLabelText('工程目录名'), { target: { value: 'demo' } });
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
     await screen.findByText('D:\\projects');
