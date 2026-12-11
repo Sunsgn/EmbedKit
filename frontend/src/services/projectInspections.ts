@@ -34,6 +34,8 @@ export interface ProjectInspectionRun {
   previousFingerprint?: string;
   report?: { changed: boolean; fingerprintBasis?: 'relative-path-size-mtime'; rootName: string; durationMs: number; scanMode: 'standard' | 'extended'; fileCount: number; directoryCount: number; sourceFileCount: number; configFileCount: number; artifactCount: number; truncated: boolean; limitReasons: Array<string>; unscannedDirectoryCount: number; warnings: Array<string> };
   error?: { code: string; message: string };
+  blockedByRunId?: string;
+  blockedByTaskId?: string;
 }
 
 export const listProjectInspectionTasks = async (projectId: string) => (await agentRequest<{ schemaVersion: 1; tasks: Array<ProjectInspectionTask> }>(agentPaths.projectInspectionTasks(projectId))).tasks;

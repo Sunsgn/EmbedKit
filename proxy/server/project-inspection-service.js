@@ -66,7 +66,31 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
     task.nextRunAt = nextRunAt(task.schedule, now());
     task.updatedAt = task.lastRunAt;
   };
-  const runTask = async (taskId, trigger = 'manual') => {
+  const recordBlockedRun = async (task, trigger, blockingRun) => {
+    const timestamp = new Date(now()).toISOString();
+    const run = {
+      schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION,
+      id: randomUUID(),
+      taskId: task.id,
+      projectId: task.projectId,
+      taskName: task.name,
+      trigger,
+      state: 'failed',
+      startedAt: timestamp,
+      endedAt: timestamp,
+      error: {
+        code: 'PROJECT_INSPECTION_PREVIOUS_TASK_FAILED',
+        message: `前置任务“${blockingRun.taskName}”失败，当前任务未执行`,
+      },
+      blockedByRunId: blockingRun.id,
+      blockedByTaskId: blockingRun.taskId,
+    };
+    runs = [...runs, run].slice(-MAX_RUNS);
+    finishSchedule(task);
+    await save();
+    return run;
+  };
+  const runTask = async (taskId, trigger = 'manual', planAfterRun = true) => {
     await load();
     const task = tasks.find(item => item.id === taskId);
     if (!task) throw requestError('PROJECT_INSPECTION_TASK_MISSING', '工程巡检任务不存在', 404);
@@ -89,7 +113,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       } catch (error) {
         run.state = 'failed'; run.error = { code: error?.code || 'PROJECT_INSPECTION_FAILED', message: String(error?.message || error).slice(0, 1000) };
       } finally {
-        run.endedAt = new Date(now()).toISOString(); finishSchedule(task); active.delete(taskId); await save(); planTimer();
+        run.endedAt = new Date(now()).toISOString(); finishSchedule(task); active.delete(taskId); await save(); if (planAfterRun) planTimer();
       }
       return publicRun(run);
     })();
@@ -98,7 +122,20 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
   async function runDue() {
     await load();
     const timestamp = now(), due = tasks.filter(task => task.enabled && task.nextRunAt && Date.parse(task.nextRunAt) <= timestamp && !active.has(task.id));
-    await Promise.allSettled(due.map(task => runTask(task.id, 'schedule'))); planTimer();
+    const byProject = new Map();
+    for (const task of due) byProject.set(task.projectId, [...(byProject.get(task.projectId) ?? []), task]);
+    await Promise.allSettled([...byProject.values()].map(async projectTasks => {
+      let blockingRun = null;
+      for (const task of projectTasks) {
+        if (blockingRun) {
+          await recordBlockedRun(task, 'schedule', blockingRun);
+          continue;
+        }
+        const run = await runTask(task.id, 'schedule', false);
+        if (run.state === 'failed' || run.state === 'interrupted') blockingRun = run;
+      }
+    }));
+    planTimer();
   }
 
   return {
