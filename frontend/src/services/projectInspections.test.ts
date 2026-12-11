@@ -15,6 +15,8 @@ describe('project inspection agent service', () => {
     expect(JSON.parse(String(vi.mocked(agentRequest).mock.calls[1][1]?.body))).toMatchObject({ projectId: 'p', bindingId: 'b', schedule: { kind: 'manual' } });
     await updateProjectInspectionTask('task-1', { schedule: { kind: 'interval', intervalMinutes: 1440 } });
     expect(vi.mocked(agentRequest).mock.calls[2][0]).toBe('/api/project-inspections/tasks/task-1');
+    await updateProjectInspectionTask('task-1', { workflowPosition: 2 });
+    expect(JSON.parse(String(vi.mocked(agentRequest).mock.calls[3][1]?.body))).toEqual({ workflowPosition: 2 });
   });
 
   it('uses the long-running run endpoint and reads evidence history', async () => {

@@ -30,6 +30,19 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
   let loaded = false, loadPromise = null, saveQueue = Promise.resolve(), timer = null;
   let tasks = [], runs = [], active = new Map();
 
+  const orderedProjectTasks = (projectId, source = tasks) => source.filter(task => task.projectId === projectId).sort((left, right) => left.workflowOrder - right.workflowOrder || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
+  const normalizeWorkflowOrder = () => {
+    for (const projectId of new Set(tasks.map(task => task.projectId))) {
+      const projectTasks = tasks.filter(task => task.projectId === projectId).map((task, index) => ({ task, index }));
+      projectTasks.sort((left, right) => {
+        const leftOrder = Number.isSafeInteger(left.task.workflowOrder) && left.task.workflowOrder >= 0 ? left.task.workflowOrder : left.index;
+        const rightOrder = Number.isSafeInteger(right.task.workflowOrder) && right.task.workflowOrder >= 0 ? right.task.workflowOrder : right.index;
+        return leftOrder - rightOrder || left.index - right.index;
+      });
+      projectTasks.forEach(({ task }, index) => { task.workflowOrder = index; });
+    }
+  };
+
   const load = async () => {
     if (loaded) return;
     if (!loadPromise) loadPromise = (async () => {
@@ -39,6 +52,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
           tasks = Array.isArray(value.tasks) ? value.tasks.slice(0, MAX_TASKS) : [];
           runs = Array.isArray(value.runs) ? value.runs.slice(-MAX_RUNS).map(run => run?.state === 'running' ? { ...run, state: 'interrupted', endedAt: new Date(now()).toISOString(), error: { code: 'AGENT_RESTARTED', message: 'Local Agent 重启，无法确认上次巡检是否完成' } } : run).filter(Boolean) : [];
         }
+        normalizeWorkflowOrder();
       } catch (error) { if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error; }
       loaded = true;
     })().finally(() => { loadPromise = null; });
@@ -117,7 +131,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       }
       return publicRun(run);
     })();
-    active.set(taskId, execution); planTimer(); return execution;
+    active.set(taskId, execution); if (planAfterRun) planTimer(); return execution;
   };
   async function runDue() {
     await load();
@@ -126,7 +140,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
     for (const task of due) byProject.set(task.projectId, [...(byProject.get(task.projectId) ?? []), task]);
     await Promise.allSettled([...byProject.values()].map(async projectTasks => {
       let blockingRun = null;
-      for (const task of projectTasks) {
+      for (const task of projectTasks.sort((left, right) => left.workflowOrder - right.workflowOrder)) {
         if (blockingRun) {
           await recordBlockedRun(task, 'schedule', blockingRun);
           continue;
@@ -141,12 +155,14 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
   return {
     async start() { await load(); await save(); planTimer(); },
     stop() { if (timer) cancelTimeout(timer); timer = null; },
-    async listTasks(projectId = '') { await load(); return tasks.filter(task => !projectId || task.projectId === projectId).map(publicTask); },
+    async listTasks(projectId = '') { await load(); return (projectId ? orderedProjectTasks(projectId) : tasks.slice().sort((left, right) => left.projectId.localeCompare(right.projectId) || left.workflowOrder - right.workflowOrder)).map(publicTask); },
     async listRuns(taskId = '') { await load(); return runs.filter(run => !taskId || run.taskId === taskId).slice().reverse().map(publicRun); },
     async create(input) {
       await load(); if (tasks.length >= MAX_TASKS) throw requestError('PROJECT_INSPECTION_CAPACITY', `工程巡检任务已达到 ${MAX_TASKS} 个上限`, 409);
       const timestamp = now(), schedule = normalizeSchedule(input?.schedule);
-      const task = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), projectId: boundedText(input?.projectId, '工程标识', 160), bindingId: boundedText(input?.bindingId, '目录授权标识', 160), name: boundedText(input?.name || '工程健康巡检', '任务名称'), enabled: input?.enabled !== false, scanMode: input?.scanMode === 'extended' ? 'extended' : 'standard', schedule, createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), nextRunAt: nextRunAt(schedule, timestamp) };
+      const projectId = boundedText(input?.projectId, '工程标识', 160);
+      for (const existing of tasks) if (existing.projectId === projectId) existing.workflowOrder += 1;
+      const task = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), projectId, bindingId: boundedText(input?.bindingId, '目录授权标识', 160), name: boundedText(input?.name || '工程健康巡检', '任务名称'), enabled: input?.enabled !== false, scanMode: input?.scanMode === 'extended' ? 'extended' : 'standard', schedule, workflowOrder: 0, createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), nextRunAt: nextRunAt(schedule, timestamp) };
       tasks = [task, ...tasks]; await save(); planTimer(); return publicTask(task);
     },
     async update(id, input) {
@@ -156,10 +172,20 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       if (input?.enabled !== undefined) task.enabled = input.enabled === true;
       if (input?.scanMode !== undefined) task.scanMode = input.scanMode === 'extended' ? 'extended' : 'standard';
       if (input?.schedule !== undefined) task.schedule = normalizeSchedule(input.schedule);
-      task.updatedAt = new Date(now()).toISOString(); task.nextRunAt = task.enabled ? nextRunAt(task.schedule, now()) : undefined;
+      if (input?.workflowPosition !== undefined) {
+        const projectTasks = orderedProjectTasks(task.projectId);
+        const position = Number(input.workflowPosition);
+        if (!Number.isSafeInteger(position) || position < 0 || position >= projectTasks.length) throw requestError('PROJECT_INSPECTION_INVALID_POSITION', `流程位置必须为 0-${Math.max(0, projectTasks.length - 1)} 的整数`);
+        if (projectTasks.some(item => active.has(item.id))) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '流程运行期间不能调整巡检顺序', 409);
+        const currentIndex = projectTasks.findIndex(item => item.id === id);
+        projectTasks.splice(position, 0, projectTasks.splice(currentIndex, 1)[0]);
+        projectTasks.forEach((item, index) => { item.workflowOrder = index; item.updatedAt = new Date(now()).toISOString(); });
+      }
+      task.updatedAt = new Date(now()).toISOString();
+      if (input?.enabled !== undefined || input?.schedule !== undefined) task.nextRunAt = task.enabled ? nextRunAt(task.schedule, now()) : undefined;
       await save(); planTimer(); return publicTask(task);
     },
-    async remove(id) { await load(); if (active.has(id)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '请先等待巡检结束', 409); const before = tasks.length; tasks = tasks.filter(task => task.id !== id); if (tasks.length === before) return false; await save(); planTimer(); return true; },
+    async remove(id) { await load(); if (active.has(id)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '请先等待巡检结束', 409); const removed = tasks.find(task => task.id === id), before = tasks.length; tasks = tasks.filter(task => task.id !== id); if (tasks.length === before) return false; if (removed) orderedProjectTasks(removed.projectId).forEach((task, index) => { task.workflowOrder = index; }); await save(); planTimer(); return true; },
     run: runTask,
   };
 }

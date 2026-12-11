@@ -13,6 +13,7 @@ export interface ProjectInspectionTask {
   enabled: boolean;
   scanMode: 'standard' | 'extended';
   schedule: ProjectInspectionSchedule;
+  workflowOrder: number;
   createdAt: string;
   updatedAt: string;
   nextRunAt?: string;
@@ -41,6 +42,6 @@ export interface ProjectInspectionRun {
 export const listProjectInspectionTasks = async (projectId: string) => (await agentRequest<{ schemaVersion: 1; tasks: Array<ProjectInspectionTask> }>(agentPaths.projectInspectionTasks(projectId))).tasks;
 export const listProjectInspectionRuns = async (taskId: string) => (await agentRequest<{ schemaVersion: 1; runs: Array<ProjectInspectionRun> }>(agentPaths.projectInspectionRuns(taskId))).runs;
 export const createProjectInspectionTask = (value: { projectId: string; bindingId: string; name: string; enabled: boolean; scanMode: 'standard' | 'extended'; schedule: ProjectInspectionSchedule }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTasks(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-export const updateProjectInspectionTask = (id: string, value: Partial<Pick<ProjectInspectionTask, 'name' | 'enabled' | 'scanMode' | 'schedule'>>) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTask(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+export const updateProjectInspectionTask = (id: string, value: Partial<Pick<ProjectInspectionTask, 'name' | 'enabled' | 'scanMode' | 'schedule'>> & { workflowPosition?: number }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTask(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
 export const deleteProjectInspectionTask = (id: string) => agentRequest<{ deleted: boolean }>(agentPaths.projectInspectionTask(id), { method: 'DELETE' });
 export const runProjectInspectionTask = (id: string) => agentRequest<ProjectInspectionRun>(agentPaths.projectInspectionTaskRuns(id), { method: 'POST' }, 135_000);

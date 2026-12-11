@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -24,6 +24,49 @@ test('persists tasks and marks an unchanged repeat without losing evidence', asy
     fingerprint = 'b'.repeat(64);
     assert.equal((await restored.run(task.id)).state, 'passed');
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('migrates legacy task order and persists stable workflow positions', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-order-'));
+  try {
+    const stateFile = join(root, 'state.json');
+    const base = { schemaVersion: 1, projectId: 'p', bindingId: 'b', enabled: true, scanMode: 'standard', schedule: { kind: 'manual' }, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+    await writeFile(stateFile, JSON.stringify({ schemaVersion: 1, tasks: [{ ...base, id: 'legacy-a', name: '旧步骤 A' }, { ...base, id: 'legacy-b', name: '旧步骤 B' }], runs: Array() }));
+    const service = createProjectInspectionService({ stateFile, resolveProjectBinding: async () => ({ path: root }), scanProject: async () => scanResult('a'.repeat(64)) });
+
+    await service.start();
+
+    assert.deepEqual((await service.listTasks('p')).map(task => [task.id, task.workflowOrder]), [['legacy-a', 0], ['legacy-b', 1]]);
+    assert.deepEqual(JSON.parse(await readFile(stateFile, 'utf8')).tasks.map(task => task.workflowOrder), [0, 1]);
+    service.stop();
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('rejects invalid workflow positions and reordering while the workflow is active', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-order-guard-'));
+  let releaseScan;
+  const scanGate = new Promise(resolve => { releaseScan = resolve; });
+  try {
+    const service = createProjectInspectionService({
+      stateFile: join(root, 'state.json'),
+      resolveProjectBinding: async bindingId => ({ path: join(root, bindingId) }),
+      scanProject: async () => { await scanGate; return scanResult('d'.repeat(64)); },
+    });
+    await service.start();
+    const second = await service.create({ projectId: 'p', bindingId: 'second', name: '第二项', schedule: { kind: 'manual' } });
+    const first = await service.create({ projectId: 'p', bindingId: 'first', name: '第一项', schedule: { kind: 'manual' } });
+
+    await assert.rejects(service.update(first.id, { workflowPosition: 2 }), error => error.code === 'PROJECT_INSPECTION_INVALID_POSITION' && error.statusCode === 400);
+    const running = service.run(first.id);
+    for (let attempt = 0; attempt < 20 && !(await service.listRuns(first.id)).length; attempt += 1) await new Promise(resolve => setTimeout(resolve, 5));
+    await assert.rejects(service.update(second.id, { workflowPosition: 0 }), error => error.code === 'PROJECT_INSPECTION_ALREADY_RUNNING' && error.statusCode === 409);
+    releaseScan();
+    await running;
+    service.stop();
+  } finally {
+    releaseScan?.();
+    await rm(root, { recursive: true, force: true });
+  }
 });
 
 test('records binding failures and validates bounded schedules', async () => {
@@ -76,7 +119,7 @@ test('runs due tasks sequentially per project and records downstream tasks as bl
     for (let attempt = 0; attempt < 100; attempt += 1) {
       failedRun = (await service.listRuns(failing.id))[0];
       blockedRun = (await service.listRuns(downstream.id))[0];
-      if (failedRun?.state === 'failed' && blockedRun?.error?.code === 'PROJECT_INSPECTION_PREVIOUS_TASK_FAILED') break;
+      if (failedRun?.state === 'failed' && blockedRun?.error?.code === 'PROJECT_INSPECTION_PREVIOUS_TASK_FAILED' && scheduleCount === 3) break;
       await new Promise(resolve => setTimeout(resolve, 5));
     }
     assert.equal(failedRun.state, 'failed');
@@ -108,14 +151,19 @@ test('starts the next due workflow task only after the previous task completes',
     const third = await service.create({ projectId: 'p', bindingId: 'third', name: '第三项', schedule: { kind: 'interval', intervalMinutes: 60 } });
     const second = await service.create({ projectId: 'p', bindingId: 'second', name: '第二项', schedule: { kind: 'interval', intervalMinutes: 60 } });
     const first = await service.create({ projectId: 'p', bindingId: 'first', name: '第一项', schedule: { kind: 'interval', intervalMinutes: 60 } });
+    const scheduledAt = third.nextRunAt;
+    await service.update(third.id, { workflowPosition: 0 });
+    assert.deepEqual((await service.listTasks('p')).map(task => [task.name, task.workflowOrder]), [['第三项', 0], ['第一项', 1], ['第二项', 2]]);
+    assert.equal((await service.listTasks('p'))[0].nextRunAt, scheduledAt, 'reordering must not postpone the scheduled run');
     clock = 60 * 60_000; scheduled();
     for (let attempt = 0; attempt < 100; attempt += 1) {
-      if ((await service.listRuns(third.id))[0]?.state === 'passed') break;
+      if ((await service.listRuns(second.id))[0]?.state === 'passed') break;
       await new Promise(resolve => setTimeout(resolve, 5));
     }
-    assert.deepEqual(calls, ['first', 'second', 'third']);
+    assert.deepEqual(calls, ['third', 'first', 'second']);
     assert.equal(maximumActiveScans, 1);
     assert.equal((await service.listRuns(first.id))[0].state, 'passed');
     assert.equal((await service.listRuns(second.id))[0].state, 'passed');
+    await new Promise(resolve => setTimeout(resolve, 50));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
