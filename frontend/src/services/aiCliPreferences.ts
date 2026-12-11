@@ -2,11 +2,12 @@ import type { AiCliAccessMode } from './aiCli';
 export const AI_CLI_IDLE_TIMEOUT_MINUTES = Object.freeze({ min: 1, max: 60, default: 30 });
 const STORAGE_KEY = 'embedkit.ai-cli.preferences.v4', PREVIOUS_STORAGE_KEY = 'embedkit.ai-cli.preferences.v3', LEGACY_STORAGE_KEY = 'embedkit.ai-cli.preferences.v2', OLDEST_STORAGE_KEY = 'embedkit.ai-cli.preferences.v1';
 const MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const TOOL_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
 
 const validMinutes = (value: unknown) => Number.isInteger(value) && Number(value) >= AI_CLI_IDLE_TIMEOUT_MINUTES.min && Number(value) <= AI_CLI_IDLE_TIMEOUT_MINUTES.max;
 const validAccessMode = (value: unknown): value is AiCliAccessMode => value === 'read-only' || value === 'workspace-write' || value === 'elevated';
 const readCurrent = () => { try { const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return value?.schemaVersion === 4 ? value : null; } catch { return null; } };
-const writeCurrent = (patch: Record<string, unknown>) => { const current = readCurrent(); localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 4, idleTimeoutMinutes: current && validMinutes(current.idleTimeoutMinutes) ? current.idleTimeoutMinutes : loadAiCliIdleTimeoutMinutes(), accessMode: current && validAccessMode(current.accessMode) ? current.accessMode : loadAiCliAccessMode(), models: current?.models && typeof current.models === 'object' ? current.models : {}, ...patch })); };
+const writeCurrent = (patch: Record<string, unknown>) => { const current = readCurrent(); localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 4, idleTimeoutMinutes: current && validMinutes(current.idleTimeoutMinutes) ? current.idleTimeoutMinutes : loadAiCliIdleTimeoutMinutes(), accessMode: current && validAccessMode(current.accessMode) ? current.accessMode : loadAiCliAccessMode(), toolId: typeof current?.toolId === 'string' && TOOL_ID_PATTERN.test(current.toolId) ? current.toolId : '', models: current?.models && typeof current.models === 'object' ? current.models : {}, ...patch })); };
 
 export function loadAiCliIdleTimeoutMinutes() {
   try {
@@ -32,6 +33,17 @@ export function loadAiCliAccessMode(): AiCliAccessMode {
 
 export function saveAiCliAccessMode(accessMode: AiCliAccessMode) {
   writeCurrent({ accessMode });
+}
+
+export function loadAiCliToolId() {
+  const value = readCurrent()?.toolId;
+  return typeof value === 'string' && (!value || TOOL_ID_PATTERN.test(value)) ? value : '';
+}
+
+export function saveAiCliToolId(toolId: string) {
+  if (toolId && !TOOL_ID_PATTERN.test(toolId)) throw new Error('AI CLI 工具 ID 无效');
+  writeCurrent({ toolId });
+  return toolId;
 }
 
 export function loadAiCliModel(toolId: string) {

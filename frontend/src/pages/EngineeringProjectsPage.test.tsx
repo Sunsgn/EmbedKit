@@ -130,6 +130,28 @@ describe('EngineeringProjectsPage', () => {
     expect(listAiCliTools).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the last detected tool and model when a later detection temporarily fails', async () => {
+    renderPage();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex'));
+    const model = screen.getByRole('textbox', { name: 'AI 具体模型' });
+    fireEvent.change(model, { target: { value: 'vendor/model-stable' } }); fireEvent.blur(model);
+    vi.mocked(listAiCliTools).mockRejectedValueOnce(new Error('probe timeout'));
+    fireEvent.click(screen.getByRole('button', { name: '重新检测本机 AI' }));
+
+    expect(await screen.findByText(/检测失败，已保留上次成功结果：probe timeout/)).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex');
+    expect(screen.getByRole('textbox', { name: 'AI 具体模型' })).toHaveValue('vendor/model-stable');
+  });
+
+  it('restores the selected CLI tool and its model after reopening the workspace', async () => {
+    localStorage.setItem('embedkit.ai-cli.preferences.v4', JSON.stringify({ schemaVersion: 4, idleTimeoutMinutes: 30, accessMode: 'elevated', toolId: 'claude', models: { claude: 'vendor/claude-stable' } }));
+    vi.mocked(listAiCliTools).mockResolvedValueOnce({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1' }, { id: 'claude', name: 'Claude Code CLI', available: true, version: '2' }] });
+    renderPage();
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('claude'));
+    expect(screen.getByRole('textbox', { name: 'AI 具体模型' })).toHaveValue('vendor/claude-stable');
+  });
+
   it('persists an explicit model selection separately from the CLI tool', async () => {
     renderPage();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex'));

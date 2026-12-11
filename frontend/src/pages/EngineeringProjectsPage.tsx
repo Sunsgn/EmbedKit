@@ -20,7 +20,7 @@ import { saveProjectCliAuthorization } from '../services/projectCliAuthorization
 import EngineeringWorkspaceChrome, { type EngineeringWorkspaceView } from '../features/project/EngineeringWorkspaceChrome';
 import ProjectAutomationPanel from '../features/project/ProjectAutomationPanel';
 import { listAiCliTools, type AiCliTool } from '../services/aiCli';
-import { loadAiCliModel, saveAiCliModel } from '../services/aiCliPreferences';
+import { loadAiCliModel, loadAiCliToolId, saveAiCliModel, saveAiCliToolId } from '../services/aiCliPreferences';
 import ProjectConstraintInstallPrompt from '../features/project/ProjectConstraintInstallPrompt';
 
 type AgentState = 'checking' | 'ready' | 'offline' | 'incompatible';
@@ -48,6 +48,7 @@ export default function EngineeringProjectsPage() {
   const [projects, setProjects] = useState<EngineeringProject[]>([]), [selectedId, setSelectedId] = useState(''), [openProjectIds, setOpenProjectIds] = useState<string[]>([]), [workspaceReady, setWorkspaceReady] = useState(false), [message, setMessage] = useState('');
   const [tab, setTab] = useState<EngineeringWorkspaceView>('assistant'), [agentState, setAgentState] = useState<AgentState>('checking'), [scanning, setScanning] = useState(false);
   const [aiTools, setAiTools] = useState<AiCliTool[] | null>(null), [aiToolId, setAiToolId] = useState(''), [aiModel, setAiModel] = useState('');
+  const [aiToolsLoading, setAiToolsLoading] = useState(true);
   const [canCreateLocalProject, setCanCreateLocalProject] = useState(false), [showCreate, setShowCreate] = useState(false), [projectName, setProjectName] = useState(''), [creating, setCreating] = useState(false);
   const [canBrowseDirectories, setCanBrowseDirectories] = useState(false), [canUseSystemPicker, setCanUseSystemPicker] = useState(false), [showDirectoryBrowser, setShowDirectoryBrowser] = useState(false), [projectParent, setProjectParent] = useState<LocalPathSelection | null>(null);
   const [showImportBrowser, setShowImportBrowser] = useState(false), [importTarget, setImportTarget] = useState<EngineeringProject | null>(null);
@@ -73,12 +74,12 @@ export default function EngineeringProjectsPage() {
       if (stopped) return;
       setAgentState(hasAgentCapability(status, 'project-scan') ? 'ready' : 'incompatible'); setCanCreateLocalProject(hasAgentCapability(status, 'project-create')); setCanInstallConstraints(hasAgentCapability(status, 'project-constraint-install')); setCanBrowseDirectories(hasAgentCapability(status, 'local-directory-browser')); setCanUseSystemPicker(hasAgentCapability(status, 'local-picker')); setBindingSupported(hasAgentCapability(status, 'project-binding')); setExtendedScanSupported(hasAgentCapability(status, 'project-scan-extended')); setInspectionSupported(hasAgentCapability(status, 'project-inspections-v1'));
       if (hasAgentCapability(status, 'ai-cli')) {
-        try { const result = await listAiCliTools(); if (!stopped) { const nextToolId = result.tools.find(item => item.available)?.id ?? ''; setAiTools(result.tools); setAiToolId(nextToolId); setAiModel(nextToolId ? loadAiCliModel(nextToolId) : ''); } }
-        catch (reason) { if (!stopped) { setAiTools([]); setMessage(`AI 模型检测失败：${reason instanceof Error ? reason.message : String(reason)}`); } }
-      } else setAiTools([]);
+        try { const result = await listAiCliTools(); if (!stopped) { const preferredToolId = loadAiCliToolId(), nextToolId = result.tools.find(item => item.available && item.id === preferredToolId)?.id ?? result.tools.find(item => item.available)?.id ?? ''; setAiTools(result.tools); setAiToolId(saveAiCliToolId(nextToolId)); setAiModel(nextToolId ? loadAiCliModel(nextToolId) : ''); setAiToolsLoading(false); } }
+        catch (reason) { if (!stopped) { setAiTools(current => current ?? []); setAiToolsLoading(false); setMessage(`AI 模型检测失败，已保留上次成功结果：${reason instanceof Error ? reason.message : String(reason)}`); } }
+      } else { setAiTools(current => current ?? []); setAiToolsLoading(false); }
       if (!hasAgentCapability(status, 'constraint-hub-readonly-diagnostics')) { setConstraintStatusState('unavailable'); return; }
       try { const value = await getConstraintHubStatus(); if (!stopped) { setConstraintStatus(value); setConstraintStatusState('ready'); } } catch { if (!stopped) setConstraintStatusState('unavailable'); }
-    }).catch(() => { if (!stopped) { setAgentState('offline'); setCanCreateLocalProject(false); setCanInstallConstraints(false); setCanBrowseDirectories(false); setCanUseSystemPicker(false); setBindingSupported(false); setExtendedScanSupported(false); setAiTools([]); setConstraintStatusState('unavailable'); } });
+    }).catch(() => { if (!stopped) { setAgentState('offline'); setCanCreateLocalProject(false); setCanInstallConstraints(false); setCanBrowseDirectories(false); setCanUseSystemPicker(false); setBindingSupported(false); setExtendedScanSupported(false); setAiTools(current => current ?? []); setAiToolsLoading(false); setConstraintStatusState('unavailable'); setMessage('Local Agent 暂时不可用；已保留上次成功检测到的 AI 工具和模型选择'); } });
     return () => { stopped = true; };
   }, [requestedProjectId]);
   useEffect(() => { if (workspaceReady) localStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify({ version: 1, openProjectIds: openProjectIds.slice(0, 8), activeProjectId: selectedId, view: tab })); }, [workspaceReady, openProjectIds, selectedId, tab]);
@@ -87,17 +88,18 @@ export default function EngineeringProjectsPage() {
     catch (reason) { setMessage(`保存失败：${reason instanceof Error ? reason.message : String(reason)}`); return false; }
   };
   const refreshAiTools = async () => {
-    setAiTools(null); setMessage('正在重新检测本机 AI 命令行工具…');
+    setAiToolsLoading(true); setMessage('正在重新检测本机 AI 命令行工具…');
     try {
       const status = await getAgentStatus();
-      if (!hasAgentCapability(status, 'ai-cli')) { setAiTools([]); setAiToolId(''); setMessage('当前 Local Agent 不支持 AI 命令行检测，请更新便携包'); return; }
+      if (!hasAgentCapability(status, 'ai-cli')) { setMessage('当前 Local Agent 不支持 AI 命令行检测；已保留上次成功结果，请更新便携包'); return; }
       const result = await listAiCliTools(), available = result.tools.filter(item => item.available);
-      const nextToolId = available.some(item => item.id === aiToolId) ? aiToolId : available[0]?.id ?? '';
-      setAiTools(result.tools); setAiToolId(nextToolId); setAiModel(nextToolId ? loadAiCliModel(nextToolId) : '');
+      const preferredToolId = aiToolId || loadAiCliToolId(), nextToolId = available.some(item => item.id === preferredToolId) ? preferredToolId : available[0]?.id ?? '';
+      setAiTools(result.tools); setAiToolId(saveAiCliToolId(nextToolId)); setAiModel(nextToolId ? loadAiCliModel(nextToolId) : '');
       setMessage(available.length ? `已检测到 ${available.map(item => `${item.name} ${item.version}`.trim()).join('、')}` : 'Local Agent 已连接，但未检测到可用的 Codex CLI 或 Claude Code CLI');
-    } catch (reason) { setAiTools([]); setAiToolId(''); setMessage(`本机 AI 检测失败：${reason instanceof Error ? reason.message : String(reason)}`); }
+    } catch (reason) { setMessage(`本机 AI 检测失败，已保留上次成功结果：${reason instanceof Error ? reason.message : String(reason)}`); }
+    finally { setAiToolsLoading(false); }
   };
-  const selectAiTool = (toolId: string) => { setAiToolId(toolId); setAiModel(toolId ? loadAiCliModel(toolId) : ''); };
+  const selectAiTool = (toolId: string) => { setAiToolId(saveAiCliToolId(toolId)); setAiModel(toolId ? loadAiCliModel(toolId) : ''); };
   const selectAiModel = (value: string) => {
     if (!aiToolId) return;
     try { const model = saveAiCliModel(aiToolId, value); setAiModel(model); setMessage(model ? `模型已切换为 ${model}；当前任务结束后启动独立会话` : '已恢复 CLI 系统默认模型；当前任务结束后启动独立会话'); }
@@ -230,7 +232,7 @@ export default function EngineeringProjectsPage() {
   const updateRequirement = (id: string, patch: Partial<ProjectEnvironmentRequirement>) => { if (project) updateProject({ environmentRequirements: (project.environmentRequirements ?? []).map(item => item.id === id ? { ...item, ...patch } : item) }); };
 
   return <div className="h-full overflow-hidden p-3"><div className="mx-auto flex h-full max-w-[1920px] flex-col gap-2">
-    <EngineeringWorkspaceChrome projects={projects} openProjectIds={openProjectIds} activeProjectId={project?.id ?? ''} activeView={tab} aiTools={aiTools ?? []} aiToolId={aiToolId} aiModel={aiModel} aiToolsLoading={aiTools === null} message={message} busy={scanning || creating} canCreate={agentState !== 'checking'} canImport={agentState === 'ready' && (canBrowseDirectories || canUseSystemPicker)} onOpenProject={openProject} onCloseProject={closeProjectTab} onSelectView={setTab} onSelectAiTool={selectAiTool} onSelectAiModel={selectAiModel} onRefreshAiTools={() => void refreshAiTools()} onNewLocalProject={() => setPendingProjectAction('create')} onImportDirectory={() => setPendingProjectAction('import')} onCreateBlank={addManualProject} onImportArchive={file => void importProject(file)} onRescan={() => { if (project) void rescanProject(project); }} onRelocate={() => { if (project) openImportBrowser(project); }} onExport={downloadProject} onDelete={() => void removeProject()} />
+    <EngineeringWorkspaceChrome projects={projects} openProjectIds={openProjectIds} activeProjectId={project?.id ?? ''} activeView={tab} aiTools={aiTools ?? []} aiToolId={aiToolId} aiModel={aiModel} aiToolsLoading={aiToolsLoading} message={message} busy={scanning || creating} canCreate={agentState !== 'checking'} canImport={agentState === 'ready' && (canBrowseDirectories || canUseSystemPicker)} onOpenProject={openProject} onCloseProject={closeProjectTab} onSelectView={setTab} onSelectAiTool={selectAiTool} onSelectAiModel={selectAiModel} onRefreshAiTools={() => void refreshAiTools()} onNewLocalProject={() => setPendingProjectAction('create')} onImportDirectory={() => setPendingProjectAction('import')} onCreateBlank={addManualProject} onImportArchive={file => void importProject(file)} onRescan={() => { if (project) void rescanProject(project); }} onRelocate={() => { if (project) openImportBrowser(project); }} onExport={downloadProject} onDelete={() => void removeProject()} />
     <main className="min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117]">
       {!project ? <div className="flex h-full min-h-[520px] flex-col items-center justify-center p-8 text-center"><span className="mb-4 rounded-2xl bg-blue-500/10 p-4 text-blue-400"><FolderSearch size={34} /></span><h2 className="text-xl font-semibold">从本地工程开始</h2><p className="mt-2 max-w-2xl text-xs leading-6 text-gray-500">在 EmbedKit 内浏览电脑目录，新建工程或导入已有源码。Local Agent 只处理你确认的目录，不上传源码。</p><div className="mt-6 grid w-full max-w-2xl gap-3 sm:grid-cols-2"><button aria-label="新建本地工程" onClick={() => setPendingProjectAction('create')} disabled={agentState === 'checking' || creating} className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-5 text-left disabled:opacity-40"><FolderOpen size={22} className="text-blue-400" /><b className="mt-3 block text-sm text-blue-200">新建本地工程</b><span className="mt-1 block text-[10px] leading-5 text-gray-500">选择父目录、预览完整路径并确认是否安装约束文档</span></button><button aria-label="导入已有工程目录" onClick={() => setPendingProjectAction('import')} disabled={scanning || agentState !== 'ready' || (!canBrowseDirectories && !canUseSystemPicker)} className="rounded-xl border border-green-500/30 bg-green-500/10 p-5 text-left disabled:opacity-40"><FolderSearch size={22} className="text-green-400" /><b className="mt-3 block text-sm text-green-200">导入已有工程目录</b><span className="mt-1 block text-[10px] leading-5 text-gray-500">扫描目录前确认是否生成 .ai/MERGED_CONSTRAINTS.md</span></button></div><p className="mt-4 text-[10px] text-gray-600">{agentState === 'checking' ? '正在检查 Local Agent…' : agentState === 'ready' && canCreateLocalProject && canBrowseDirectories ? 'Local Agent 已就绪' : agentState === 'ready' ? 'Local Agent 已连接，但部分项目能力需要升级；已有工程仍可兼容导入' : agentState === 'incompatible' ? '请更新 Local Agent 以支持工程扫描' : 'Local Agent 离线；仍可导入已有工程档案或创建空白档案'}</p></div> : <>
         <div className={`h-full ${tab === 'assistant' ? 'p-3' : 'space-y-4 overflow-y-auto p-4 scrollbar-thin'}`}>
