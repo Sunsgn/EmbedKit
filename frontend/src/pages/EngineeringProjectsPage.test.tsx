@@ -11,7 +11,7 @@ import { createEngineeringProjectArchive } from '../features/project/engineering
 import { createEngineeringProject } from '../types/product';
 import { createProjectDirectory, rollbackProjectDirectory } from '../services/projectDirectory';
 import { installProjectConstraints, rollbackProjectConstraints } from '../services/projectConstraints';
-import { listAiCliTools } from '../services/aiCli';
+import { createAiCliSession, listAiCliTools } from '../services/aiCli';
 
 vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
@@ -279,7 +279,10 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByRole('dialog', { name: '导入已有工程目录' })).not.toBeInTheDocument();
   });
 
-  it('relocates an existing project without invoking or replacing generated constraints', async () => {
+  it.each([
+    { choice: '仅更换目录', autoConnectAi: false },
+    { choice: '启用 AI 并更换目录', autoConnectAi: true },
+  ])('relocates an existing project with $choice', async ({ choice, autoConnectAi }) => {
     const constraintInstallation = { packageDigest: 'b'.repeat(64), installedAt: '2026-12-01T00:00:00.000Z', createdFiles: 67, updatedEntries: 1 };
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\old-firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z', constraintInstallation }]));
     vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
@@ -287,14 +290,33 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
     fireEvent.click(screen.getByRole('button', { name: '更换项目目录' }));
     fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    const prompt = await screen.findByRole('dialog', { name: '允许本机 AI 连接新目录？' });
+    expect(prompt).toHaveTextContent(String.raw`D:\projects`);
+    expect(createProjectBinding).not.toHaveBeenCalled();
+    fireEvent.click(within(prompt).getByRole('button', { name: choice }));
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     expect(installProjectConstraints).not.toHaveBeenCalled();
     expect(rollbackProjectConstraints).not.toHaveBeenCalled();
     expect(revokeProjectBinding).toHaveBeenCalledWith('binding-existing');
     expect(JSON.parse(localStorage.getItem('embedkit.project-local-bindings') || '')).toEqual([
-      expect.objectContaining({ projectId: project.id, path: 'D:\\projects', bindingId: 'binding-1', constraintInstallation }),
+      expect.objectContaining({ projectId: project.id, path: 'D:\\projects', bindingId: 'binding-1', autoConnectAi, constraintInstallation }),
     ]);
     expect(await screen.findByText(/工程目录已重新定位；原有约束文档未被调用或修改/)).toBeVisible();
+    const newDirectoryCalls = () => vi.mocked(createAiCliSession).mock.calls.filter(call => call[3] === 'binding-1');
+    if (autoConnectAi) await waitFor(() => expect(newDirectoryCalls()).toHaveLength(1));
+    else expect(newDirectoryCalls()).toHaveLength(0);
+  });
+
+  it('discards a directory selection when relocation is cancelled', async () => {
+    renderPage(); await screen.findAllByText('控制器工程');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '更换项目目录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    const prompt = await screen.findByRole('dialog', { name: '允许本机 AI 连接新目录？' });
+    fireEvent.click(within(prompt).getByRole('button', { name: '取消' }));
+    expect(revokeLocalPath).toHaveBeenCalledWith('parent-1');
+    expect(createProjectBinding).not.toHaveBeenCalled();
+    expect(saveEngineeringProject).not.toHaveBeenCalled();
   });
 
   it('uses the same binding for an extended rescan after a truncated scan', async () => {

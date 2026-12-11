@@ -5,6 +5,7 @@ export interface ProjectLocalBinding {
   projectId: string
   path: string
   bindingId?: string
+  autoConnectAi?: boolean
   verifiedAt: string
   constraintInstallation?: { packageDigest: string; installedAt: string; createdFiles: number; updatedEntries: number }
 }

@@ -3,7 +3,7 @@ import { Bot, FolderPlus, History, Loader2, Send, Settings, Square, Terminal, Tr
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
 import { AI_CLI_PROMPT_MAX_CHARS, cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
-import { clearProjectCliAuthorization, getProjectCliAuthorization, saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
+import { clearProjectCliAuthorization, clearStoredSession, getProjectCliAuthorization, loadStoredSession, saveProjectCliAuthorization, saveStoredSession } from '../../services/projectCliAuthorization';
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
 import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
@@ -17,11 +17,6 @@ type QueuedCorrection = { id: string; prompt: string };
 const CORRECTION_PROMPT_PREFIX = '请在不丢失已有工程证据的前提下，按以下修正方向调整后续方案：\n\n';
 const buildCorrectionPrompt = (prompt: string) => `${CORRECTION_PROMPT_PREFIX}${prompt}`;
 export interface RelatedAiProjectPath { id: string; name: string; path: string; bindingId: string; source?: 'system-project' | 'linked-path' }
-type StoredCliSession = { schemaVersion: 1; sessionId: string; toolId: string; seenTurnCount: number };
-const storedSessionKey = (projectId: string) => `embedkit.project-cli-session.v1:${projectId}`;
-const loadStoredSession = (projectId: string): StoredCliSession | null => { try { const value = JSON.parse(sessionStorage.getItem(storedSessionKey(projectId)) || 'null') as Partial<StoredCliSession> | null; return value?.schemaVersion === 1 && typeof value.sessionId === 'string' && typeof value.toolId === 'string' && Number.isInteger(value.seenTurnCount) && Number(value.seenTurnCount) >= 0 ? value as StoredCliSession : null; } catch { return null; } };
-const saveStoredSession = (projectId: string, value: AiCliSession, seenTurnCount = value.turnCount) => { try { sessionStorage.setItem(storedSessionKey(projectId), JSON.stringify({ schemaVersion: 1, sessionId: value.id, toolId: value.toolId, seenTurnCount } satisfies StoredCliSession)); } catch { /* session recovery is best effort */ } };
-const clearStoredSession = (projectId: string) => { try { sessionStorage.removeItem(storedSessionKey(projectId)); } catch { /* unavailable storage */ } };
 const normalizeLocalPath = (input: string) => {
   const replaced = input.trim().replace(/\//g, '\\').replace(/^\\\\\?\\UNC\\/i, '\\\\').replace(/^\\\\\?\\/i, '');
   const unc = replaced.startsWith('\\\\'), collapsed = replaced.replace(/\\+/g, '\\'), parts = (unc ? collapsed.replace(/^\\/, '') : collapsed).split('\\'), resolved: string[] = [];
@@ -52,6 +47,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
   const settingsPanelId = useId();
   const historyPanelId = useId();
+  const autoConnectAi = binding?.autoConnectAi !== false;
   const bindingId = binding?.bindingId ?? '', bindingPath = binding?.path ?? '';
   const eligibleRelatedProjects = useMemo(() => [
     ...relatedProjects.filter(item => item.id !== project.id && item.bindingId).map(item => ({ ...item, source: 'system-project' as const })),
@@ -97,7 +93,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const connect = useCallback(async (selectedToolId: string, selection?: LocalPathSelection) => {
     if (bindingId && !selection) {
       setConnecting(true); setError('');
-      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId, preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(created, additionalProjectBindingIds.length); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程${created.additionalDirectoryCount ? `，并连接 ${created.additionalDirectoryCount} 个其他项目路径` : ''}，可以直接开始对话。` }]); setAuthorizing(false); }
+      try { const created = await createAiCliSession(selectedToolId, '', '', bindingId, preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(created, additionalProjectBindingIds.length); if (!mountedRef.current) { await closeAiCliSession(created.id).catch(() => undefined); return; } saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程${created.additionalDirectoryCount ? `，并连接 ${created.additionalDirectoryCount} 个其他项目路径` : ''}，可以直接开始对话。` }]); setAuthorizing(false); }
       catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
       finally { setConnecting(false); }
       return;
@@ -106,7 +102,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
     if (!authorization?.selectionId) { setAuthorizing(true); return; }
     if (bindingPath && !samePath(bindingPath, authorization.path)) { if (selection?.selectionId) await revokeLocalPath(selection.selectionId).catch(() => undefined); setAuthorizing(false); setError(`选择的目录不是当前工程目录。工程绑定：${bindingPath}；本次选择：${authorization.path}。如工程已移动，请先使用“定位并扫描”更新绑定。`); return; }
     setConnecting(true); setError('');
-    try { const created = await createAiCliSession(selectedToolId, authorization.selectionId, '', '', preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(created, additionalProjectBindingIds.length); saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程${created.additionalDirectoryCount ? `，并连接 ${created.additionalDirectoryCount} 个其他项目路径` : ''}，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
+    try { const created = await createAiCliSession(selectedToolId, authorization.selectionId, '', '', preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(created, additionalProjectBindingIds.length); if (!mountedRef.current) { await closeAiCliSession(created.id).catch(() => undefined); return; } saveStoredSession(project.id, created); summaryToolNameRef.current = created.toolName; setSession(created); updateMessages([{ role: 'assistant', content: `${created.toolName}${created.model ? ` / ${created.model}` : ' / CLI 系统默认模型'} 已自动连接当前工程${created.additionalDirectoryCount ? `，并连接 ${created.additionalDirectoryCount} 个其他项目路径` : ''}，可以直接开始对话。` }]); clearProjectCliAuthorization(project.id); await revokeLocalPath(authorization.selectionId).catch(() => undefined); setAuthorizing(false); }
     catch (reason) { clearProjectCliAuthorization(project.id); setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setConnecting(false); }
   }, [project.id, bindingId, bindingPath, preferredModel, additionalProjectBindingIds, updateMessages]);
@@ -131,7 +127,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       if (stopped) return;
       const preferred = detected.find(item => item.available && item.id === preferredToolId) ?? detected.find(item => item.available), authorization = getProjectCliAuthorization(project.id);
       setTools(detected); setToolId(preferred?.id ?? ''); setLoading(false);
-      if (restoreChecked && !session && preferred && bindingPath && (bindingId || authorization)) {
+      if (autoConnectAi && restoreChecked && !session && preferred && bindingPath && (bindingId || authorization)) {
         const authorizationKey = bindingId || authorization?.selectionId || '', attemptKey = `${project.id}:${preferred.id}:${authorizationKey}`;
         if (autoConnectAttemptRef.current !== attemptKey) { autoConnectAttemptRef.current = attemptKey; void connect(preferred.id); }
       }
@@ -140,7 +136,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
     if (availableTools !== undefined) { applyTools(availableTools); return () => { stopped = true; }; }
     void listAiCliTools().then(result => applyTools(result.tools)).catch(reason => { if (!stopped) { setError(reason instanceof Error ? reason.message : String(reason)); setLoading(false); } });
     return () => { stopped = true; };
-  }, [project.id, bindingId, bindingPath, preferredToolId, availableTools, connect, restoreChecked, session]);
+  }, [autoConnectAi, project.id, bindingId, bindingPath, preferredToolId, availableTools, connect, restoreChecked, session]);
   useEffect(() => {
     if (!running || !activeSessionId) return;
     let stopped = false, timer = 0;

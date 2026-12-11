@@ -86,7 +86,6 @@ export function createProjectBindingService({ stateFile, legacyStateFiles = [], 
     async create(path) {
       await load();
       const root = await inspectRoot(path), timestamp = new Date(now()).toISOString();
-      bindings = bindings.filter(item => item.canonicalRoot !== root.canonicalRoot);
       const binding = { bindingId: randomUUID(), ...root, createdAt: timestamp, verifiedAt: timestamp };
       bindings = [binding, ...bindings].slice(0, maxBindings);
       await save();

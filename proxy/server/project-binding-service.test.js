@@ -36,6 +36,21 @@ test('migrates launch-directory binding state to the stable Agent data file', as
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('reauthorizing the same directory preserves independent bindings after restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-binding-'));
+  try {
+    const project = join(root, 'firmware'), stateFile = join(root, 'bindings.json');
+    await mkdir(project);
+    const service = createProjectBindingService({ stateFile });
+    const first = await service.create(project);
+    const second = await service.create(project);
+    const restarted = createProjectBindingService({ stateFile });
+    assert.equal((await restarted.resolve(first.bindingId)).path, project);
+    assert.equal(await restarted.revoke(second.bindingId), true);
+    assert.equal((await createProjectBindingService({ stateFile }).resolve(first.bindingId)).path, project);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('project bindings reject missing or moved roots and can be revoked', async () => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-binding-'));
   try {
