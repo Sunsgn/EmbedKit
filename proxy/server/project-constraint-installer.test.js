@@ -78,7 +78,7 @@ test('entry-only import lists newline-normalized package entries as adapters ins
   await installer.install({ selectionId: 'project-1', entryOnly: true })
   const merged = await readFile(join(project, '.ai', 'MERGED_CONSTRAINTS.md'), 'utf8')
   assert.match(merged, /项目专属约束来源：AGENTS\.md[\s\S]*Board-specific rule/)
-  assert.match(merged, /工具适配入口（EMBEDKIT-ADAPTERS）[\s\S]*`\.github\/copilot-instructions\.md`/)
+  assert.match(merged, /文件型工具适配入口（EMBEDKIT-FILE-ADAPTERS）[\s\S]*`\.github\/copilot-instructions\.md`/)
   assert.doesNotMatch(merged, /Copilot entry/)
 })
 

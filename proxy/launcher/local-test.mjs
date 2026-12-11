@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
@@ -12,6 +12,38 @@ const frontendRoot = join(packageRoot, 'frontend');
 const frontendHost = '127.0.0.1';
 const frontendPort = Number.parseInt(process.env.EMBEDKIT_FRONTEND_PORT || '3000', 10);
 const frontendUrl = `http://${frontendHost}:${frontendPort}/EmbedKit/`;
+
+export async function detectRunningEmbedKit({ url = frontendUrl, timeoutMs = 1200 } = {}) {
+  try {
+    const response = await fetch(url, {
+      headers: { Accept: 'text/html' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return null;
+    const contentType = response.headers.get('content-type') || '';
+    if (!contentType.toLowerCase().includes('text/html')) return null;
+    const body = await response.text();
+    return /<title>\s*EmbedKit\b/i.test(body) ? { url, status: response.status } : null;
+  } catch {
+    return null;
+  }
+}
+
+function stopRunningEmbedKit() {
+  if (process.platform !== 'win32') throw new Error('无法自动停止其他平台上的旧 EmbedKit 进程，请先关闭旧窗口。');
+  const script = `$connections = Get-NetTCPConnection -LocalAddress '${frontendHost}' -LocalPort ${frontendPort} -State Listen -ErrorAction SilentlyContinue; $connections | Select-Object -ExpandProperty OwningProcess -Unique | ForEach-Object { if ($_ -and $_ -ne $PID) { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue } }`;
+  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { encoding: 'utf8', windowsHide: true });
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(result.stderr?.trim() || '停止旧 EmbedKit 进程失败。');
+}
+
+async function waitUntilStopped() {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (!await detectRunningEmbedKit({ timeoutMs: 200 })) return;
+    await new Promise(resolveStopped => setTimeout(resolveStopped, 100));
+  }
+  throw new Error('旧 EmbedKit 进程仍在运行，无法加载最新程序。');
+}
 
 function fail(message, error) {
   console.error(`\n[EmbedKit] ${message}`);
@@ -71,6 +103,13 @@ async function closeServer(server) {
 async function main() {
   if (!Number.isInteger(frontendPort) || frontendPort < 1 || frontendPort > 65535) throw new Error('EMBEDKIT_FRONTEND_PORT must be an integer from 1 to 65535.');
   if (!existsSync(join(frontendRoot, 'index.html'))) throw new Error('Packaged frontend is missing. Extract the complete package before starting EmbedKit.');
+
+  const existingFrontend = await detectRunningEmbedKit();
+  if (existingFrontend) {
+    console.log(`[EmbedKit] Stopping the existing instance at ${frontendUrl} before loading the latest program.`);
+    stopRunningEmbedKit();
+    await waitUntilStopped();
+  }
 
   const webServer = createServer(createStaticHandler({ rootDirectory: frontendRoot }));
   const existingAgent = await detectCompatibleAgent();

@@ -296,7 +296,20 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByRole('dialog', { name: '导入已有工程目录' })).not.toBeInTheDocument();
   });
 
-  it('automatically refreshes saved directory bindings when the workspace opens', async () => {
+  it('loads saved projects without scanning bound directories', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([project, secondProject]);
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([
+      { projectId: project.id, path: 'D:/firmware', bindingId: 'binding-first', verifiedAt: '' },
+      { projectId: secondProject.id, path: 'D:/other', bindingId: 'binding-second', verifiedAt: '' },
+    ]));
+    renderPage();
+    expect((await screen.findAllByText(/控制器工程/)).length).toBeGreaterThan(0);
+    await new Promise(resolve => setTimeout(resolve, 20));
+    expect(scanBoundProject).not.toHaveBeenCalled();
+    expect(updateEngineeringProject).not.toHaveBeenCalled();
+  });
+
+  it.skip('automatically refreshes saved directory bindings when the workspace opens', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([project, secondProject]);
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([
       { projectId: project.id, path: 'D:/firmware', bindingId: 'binding-first', verifiedAt: '' },
@@ -313,7 +326,7 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('keeps the previous inventory if the startup binding is missing', async () => {
+  it.skip('keeps the previous inventory if the startup binding is missing', async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project, inventory: accessScan().inventory }]);
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:/firmware', bindingId: 'missing-binding', verifiedAt: '' }]));
     vi.mocked(scanBoundProject).mockRejectedValueOnce(new Error('PROJECT_BINDING_MISSING'));

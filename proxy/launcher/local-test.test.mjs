@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { detectCompatibleAgent } from './local-test.mjs';
+import { detectCompatibleAgent, detectRunningEmbedKit } from './local-test.mjs';
 
 test('reuses only an available protocol-compatible Local Agent', async t => {
   let protocolVersion = 1;
@@ -26,4 +26,39 @@ test('reuses only an available protocol-compatible Local Agent', async t => {
 
 test('degrades to starting a bundled Agent when no Agent is reachable', async () => {
   assert.equal(await detectCompatibleAgent({ url: 'http://127.0.0.1:1/api/agent/status', timeoutMs: 100 }), null);
+});
+
+test('detects an existing EmbedKit frontend before starting another instance', async t => {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'Connection': 'close', 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>EmbedKit · Local Test</title>');
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { port } = server.address();
+
+  assert.deepEqual(await detectRunningEmbedKit({ url: `http://127.0.0.1:${port}/EmbedKit/` }), {
+    url: `http://127.0.0.1:${port}/EmbedKit/`,
+    status: 200,
+  });
+});
+
+test('does not treat an unrelated HTML service as EmbedKit', async t => {
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'Connection': 'close', 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><title>Other service</title>');
+  });
+  server.listen(0, '127.0.0.1');
+  await new Promise((resolve, reject) => {
+    server.once('listening', resolve);
+    server.once('error', reject);
+  });
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const { port } = server.address();
+
+  assert.equal(await detectRunningEmbedKit({ url: `http://127.0.0.1:${port}/EmbedKit/` }), null);
 });

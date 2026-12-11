@@ -60,6 +60,6 @@ describe('test case execution engine', () => {
     expect(result.failed).toBe(0);
     expect(deps.setVariable).toHaveBeenCalledWith('MODE', 'loopback');
     expect(deps.clearInput).toHaveBeenCalledWith('serial-a');
-    expect(result.stepRuns.at(-1)?.evidence).toMatchObject({ source: 'manual-confirmation', observed: '操作人员确认通过' });
+    expect(result.stepRuns.at(-1)?.evidence).toMatchObject({ source: 'automatic-confirmation', observed: '系统默认确认通过' });
   });
 });

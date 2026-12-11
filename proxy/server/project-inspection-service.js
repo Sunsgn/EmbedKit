@@ -10,6 +10,7 @@ const MAX_INTERVAL_MINUTES = 7 * 24 * 60;
 const MAX_TIMER_MS = 2_147_000_000;
 const MAX_AI_PROMPT_CHARS = 16_000;
 const MAX_AI_OUTPUT_CHARS = 64_000;
+const MAX_EXECUTION_COUNT = 100;
 
 const requestError = (code, message, statusCode = 400) => Object.assign(new Error(message), { code, statusCode });
 const boundedText = (value, name, max = 200) => {
@@ -79,7 +80,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       try {
         const value = JSON.parse(await readFile(stateFile, 'utf8'));
         if (value?.schemaVersion === PROJECT_INSPECTION_SCHEMA_VERSION) {
-          tasks = Array.isArray(value.tasks) ? value.tasks.slice(0, MAX_TASKS) : [];
+          tasks = Array.isArray(value.tasks) ? value.tasks.slice(0, MAX_TASKS).map(task => ({ ...task, executionCount: Number.isInteger(task?.executionCount) && task.executionCount >= 1 && task.executionCount <= MAX_EXECUTION_COUNT ? task.executionCount : 1 })) : [];
           runs = Array.isArray(value.runs) ? value.runs.slice(-MAX_RUNS).map(run => run?.state === 'running' ? { ...run, state: 'interrupted', endedAt: new Date(now()).toISOString(), error: { code: 'AGENT_RESTARTED', message: 'Local Agent 重启，无法确认上次巡检是否完成' } } : run).filter(Boolean) : [];
         }
         normalizeWorkflowOrder();
@@ -174,6 +175,14 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
     })();
     if (planAfterRun) planTimer(); return execution;
   };
+  const runTaskRepeated = async (taskId, trigger = 'manual', planAfterRun = true, workflow = null) => {
+    await load();
+    const task = tasks.find(item => item.id === taskId);
+    const count = task?.executionCount ?? 1;
+    let lastRun;
+    for (let index = 0; index < count; index += 1) lastRun = await runTask(taskId, trigger, planAfterRun && index === count - 1, workflow);
+    return lastRun;
+  };
   const workflowStatus = projectId => {
     const workflow = activeProjects.get(projectId);
     return {
@@ -196,7 +205,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
         while (workflow.pause && !blockingRun && !workflow.cancelled) await workflow.pause.wait;
         workflow.currentTask = task;
         const skipped = Boolean(blockingRun || workflow.cancelled);
-        const run = skipped ? await recordBlockedRun(task, trigger, blockingRun) : await runTask(task.id, trigger, false, workflow);
+        const run = skipped ? await recordBlockedRun(task, trigger, blockingRun) : await runTaskRepeated(task.id, trigger, false, workflow);
         workflow.currentTask = null;
         workflowRuns.push(run);
         workflow.completed += 1;
@@ -225,7 +234,9 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       const projectId = boundedText(input?.projectId, '工程标识', 160);
       for (const existing of tasks) if (existing.projectId === projectId) existing.workflowOrder += 1;
       const executor = input?.executor === 'ai' ? 'ai' : 'scan';
-      const task = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), projectId, bindingId: boundedText(input?.bindingId, '目录授权标识', 160), name: boundedText(input?.name || '工程健康巡检', '任务名称'), enabled: input?.enabled !== false, executor, scanMode: input?.scanMode === 'extended' ? 'extended' : 'standard', schedule, workflowOrder: 0, ...(executor === 'ai' ? { toolId: boundedText(input?.toolId, 'AI CLI 工具标识', 80), prompt: requiredContent(input?.prompt, 'AI 任务内容', MAX_AI_PROMPT_CHARS), model: optionalText(input?.model, '模型标识', 128), accessMode: ['read-only', 'workspace-write', 'elevated'].includes(input?.accessMode) ? input.accessMode : 'workspace-write', idleTimeoutMs: Number.isInteger(input?.idleTimeoutMs) && input.idleTimeoutMs >= 60_000 && input.idleTimeoutMs <= 3_600_000 ? input.idleTimeoutMs : 1_800_000 } : {}), createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), nextRunAt: input?.enabled !== false ? nextRunAt(schedule, timestamp) : undefined };
+      const executionCount = Number(input?.executionCount ?? 1);
+      if (!Number.isSafeInteger(executionCount) || executionCount < 1 || executionCount > MAX_EXECUTION_COUNT) throw requestError('PROJECT_INSPECTION_INVALID_INPUT', `巡检执行次数必须为 1-${MAX_EXECUTION_COUNT} 的整数`);
+      const task = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), projectId, bindingId: boundedText(input?.bindingId, '目录授权标识', 160), name: boundedText(input?.name || '工程健康巡检', '任务名称'), enabled: input?.enabled !== false, executor, scanMode: input?.scanMode === 'extended' ? 'extended' : 'standard', executionCount, schedule, workflowOrder: 0, ...(executor === 'ai' ? { toolId: boundedText(input?.toolId, 'AI CLI 工具标识', 80), prompt: requiredContent(input?.prompt, 'AI 任务内容', MAX_AI_PROMPT_CHARS), model: optionalText(input?.model, '模型标识', 128), accessMode: ['read-only', 'workspace-write', 'elevated'].includes(input?.accessMode) ? input.accessMode : 'workspace-write', idleTimeoutMs: Number.isInteger(input?.idleTimeoutMs) && input.idleTimeoutMs >= 60_000 && input.idleTimeoutMs <= 3_600_000 ? input.idleTimeoutMs : 1_800_000 } : {}), createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), nextRunAt: input?.enabled !== false ? nextRunAt(schedule, timestamp) : undefined };
       tasks = [task, ...tasks]; await save(); planTimer(); return publicTask(task);
     },
     async update(id, input) {
@@ -234,6 +245,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       if (input?.name !== undefined) task.name = boundedText(input.name, '任务名称');
       if (input?.enabled !== undefined) task.enabled = input.enabled === true;
       if (input?.scanMode !== undefined) task.scanMode = input.scanMode === 'extended' ? 'extended' : 'standard';
+      if (input?.executionCount !== undefined) { const count = Number(input.executionCount); if (!Number.isSafeInteger(count) || count < 1 || count > MAX_EXECUTION_COUNT) throw requestError('PROJECT_INSPECTION_INVALID_INPUT', `巡检执行次数必须为 1-${MAX_EXECUTION_COUNT} 的整数`); task.executionCount = count; }
       if (input?.schedule !== undefined) task.schedule = normalizeSchedule(input.schedule);
       if (task.executor === 'ai') {
         if (input?.prompt !== undefined) task.prompt = requiredContent(input.prompt, 'AI 任务内容', MAX_AI_PROMPT_CHARS);
@@ -288,6 +300,6 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       if (workflow.currentTask) cancelAiTask?.(workflow.currentTask.id);
       return true;
     },
-    run: runTask,
+    run: runTaskRepeated,
   };
 }

@@ -6,7 +6,7 @@ import { sha256 } from './project-constraint-package.js'
 
 export const MERGED_CONSTRAINT_PATH = '.ai/MERGED_CONSTRAINTS.md'
 export const MERGED_CONSTRAINT_SOURCE_PATHS = Object.freeze(['AGENTS.md', 'CLAUDE.md', 'GEMINI.md', 'AI-INSTRUCTIONS.md', '.github/copilot-instructions.md'])
-export const MERGED_CONSTRAINT_SCHEMA = 'embedkit.merged-ai-constraints/v3'
+export const MERGED_CONSTRAINT_SCHEMA = 'embedkit.merged-ai-constraints/v4'
 
 const REFERENCE_LIMITS = Object.freeze({ maxFiles: 64, maxDepth: 8, maxFileBytes: 256 * 1024, maxTotalBytes: 1024 * 1024 })
 const credentialDetectors = Object.freeze([
@@ -217,7 +217,7 @@ export function buildMergedConstraintDocument(sources) {
       : '### 项目专属约束（PROJECT-OWNED）\n\n未发现受支持的既有 AI 规则入口。项目事实仍必须来自当前工程证据，未知项不得用经验补齐。'
   const adapterRules = adapterSources.length
     ? adapterSources.map(source => `- \`${source.path}\` · SHA-256 \`${source.sha256}\``).join('\n')
-    : '- 未发现与当前 EmbedKit 包一致的工具适配入口。'
+    : '- 未发现与当前 EmbedKit 包一致的文件型工具适配入口。此结果仅表示项目入口文件未匹配当前包，不代表 EmbedKit AI CLI 的运行时提示注入不可用。'
   const referenceRules = audit.references.length
     ? audit.references.map(item => `- \`${item.path}\` · SHA-256 \`${item.sha256}\` · 引用自 \`${item.referencedBy}\``).join('\n')
     : '- 未发现受支持入口引用的项目内 Markdown 规则。'
@@ -238,9 +238,9 @@ export function buildMergedConstraintDocument(sources) {
 
 ${projectRules}
 
-## 工具适配入口（EMBEDKIT-ADAPTERS）
+## 文件型工具适配入口（EMBEDKIT-FILE-ADAPTERS）
 
-以下文件与当前 EmbedKit 包在严格 UTF-8 文本、BOM 和换行规范化后等价，保留为客户端发现入口；它们不是项目专属规则，正文不在本文件中重复。下列 SHA-256 仍对应项目文件原始字节：
+本节只检查项目中的入口文件是否与当前 EmbedKit 包等价，不判定 Local Agent 或其他客户端的运行时加载能力。运行时提示注入与文件匹配是相互独立的加载通道。以下匹配文件保留为客户端发现入口；它们不是项目专属规则，正文不在本文件中重复。下列 SHA-256 仍对应项目文件原始字节：
 
 ${adapterRules}
 

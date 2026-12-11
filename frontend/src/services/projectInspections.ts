@@ -24,6 +24,7 @@ export interface ProjectInspectionTask {
   name: string;
   enabled: boolean;
   scanMode: 'standard' | 'extended';
+  executionCount?: number;
   schedule: ProjectInspectionSchedule;
   workflowOrder: number;
   executor?: 'scan' | 'ai';
@@ -60,8 +61,8 @@ export interface ProjectInspectionRun {
 
 export const listProjectInspectionTasks = async (projectId: string) => (await agentRequest<{ schemaVersion: 1; tasks: Array<ProjectInspectionTask> }>(agentPaths.projectInspectionTasks(projectId))).tasks;
 export const listProjectInspectionRuns = async (taskId: string) => (await agentRequest<{ schemaVersion: 1; runs: Array<ProjectInspectionRun> }>(agentPaths.projectInspectionRuns(taskId))).runs;
-export const createProjectInspectionTask = (value: { projectId: string; bindingId: string; name: string; enabled: boolean; executor?: 'scan' | 'ai'; scanMode: 'standard' | 'extended'; schedule: ProjectInspectionSchedule; toolId?: string; prompt?: string; model?: string; accessMode?: 'read-only' | 'workspace-write' | 'elevated'; idleTimeoutMs?: number }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTasks(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
-export const updateProjectInspectionTask = (id: string, value: Partial<Pick<ProjectInspectionTask, 'name' | 'enabled' | 'scanMode' | 'schedule' | 'toolId' | 'prompt' | 'model' | 'accessMode' | 'idleTimeoutMs'>> & { workflowPosition?: number }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTask(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+export const createProjectInspectionTask = (value: { projectId: string; bindingId: string; name: string; enabled: boolean; executor?: 'scan' | 'ai'; scanMode: 'standard' | 'extended'; executionCount?: number; schedule: ProjectInspectionSchedule; toolId?: string; prompt?: string; model?: string; accessMode?: 'read-only' | 'workspace-write' | 'elevated'; idleTimeoutMs?: number }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTasks(), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
+export const updateProjectInspectionTask = (id: string, value: Partial<Pick<ProjectInspectionTask, 'name' | 'enabled' | 'scanMode' | 'executionCount' | 'schedule' | 'toolId' | 'prompt' | 'model' | 'accessMode' | 'idleTimeoutMs'>> & { workflowPosition?: number }) => agentRequest<ProjectInspectionTask>(agentPaths.projectInspectionTask(id), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) });
 export const deleteProjectInspectionTask = (id: string) => agentRequest<{ deleted: boolean }>(agentPaths.projectInspectionTask(id), { method: 'DELETE' });
 export const runProjectInspectionTask = (id: string) => agentRequest<ProjectInspectionRun>(agentPaths.projectInspectionTaskRuns(id), { method: 'POST' }, 135_000);
 export const runProjectInspectionWorkflow = (projectId: string) => agentRequest<{ schemaVersion: 1; projectId: string; state: 'passed' | 'failed' | 'cancelled'; runs: Array<ProjectInspectionRun> }>(agentPaths.projectInspectionWorkflowRuns(projectId), { method: 'POST' }, 0);

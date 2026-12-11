@@ -158,7 +158,7 @@ export interface TestStepRun {
   retries: number;
   error?: string;
   evidence?: {
-    source: 'device-response' | 'manual-confirmation' | 'runtime';
+    source: 'device-response' | 'manual-confirmation' | 'automatic-confirmation' | 'runtime';
     expected?: string;
     observed?: string;
     timeoutMs?: number;

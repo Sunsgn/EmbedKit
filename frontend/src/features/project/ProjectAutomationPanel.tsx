@@ -31,6 +31,7 @@ const stateLabel: Record<ProjectInspectionRun['state'], string> = { running: '�
 
 export default function ProjectAutomationPanel({ project, binding, supported, workflowControlSupported = false, calendarSupported = false }: { project: EngineeringProject; binding: ProjectLocalBinding | null; supported: boolean; workflowControlSupported?: boolean; calendarSupported?: boolean }) {
   const [tasks, setTasks] = useState<Array<ProjectInspectionTask>>(Array()), [runs, setRuns] = useState<Record<string, ProjectInspectionRun>>({});
+  const [runCounts, setRunCounts] = useState<Record<string, number>>({});
   const [tools, setTools] = useState<Array<AiCliTool>>(Array()), [loading, setLoading] = useState(true), [busy, setBusy] = useState(''), [error, setError] = useState('');
   const [draftName, setDraftName] = useState(''), [draftPrompt, setDraftPrompt] = useState(''), [draftToolId, setDraftToolId] = useState('');
   const [workflow, setWorkflow] = useState<ProjectInspectionWorkflowStatus>();
@@ -52,9 +53,9 @@ export default function ProjectAutomationPanel({ project, binding, supported, wo
       if (!currentLoad()) return;
       if (revision === workflowRevision.current) setWorkflow(status);
       setTasks(next);
-      const histories = await Promise.all(next.map(async task => [task.id, await listProjectInspectionRuns(task.id)] as const));
+      const histories = await Promise.all(next.map(async task => [task.id, (await listProjectInspectionRuns(task.id)) || Array<ProjectInspectionRun>()] as const));
       if (!currentLoad()) return;
-      setRuns(Object.fromEntries(histories.map(([id, items]) => [id, items[0]]).filter((entry): entry is [string, ProjectInspectionRun] => Boolean(entry[1])))); setError('');
+      setRuns(Object.fromEntries(histories.map(([id, items]) => [id, items[0]]).filter((entry): entry is [string, ProjectInspectionRun] => Boolean(entry[1])))); setRunCounts(Object.fromEntries(histories.map(([id, items]) => [id, items.length]))); setError('');
     } catch (reason) { if (currentLoad()) setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { if (currentLoad()) setLoading(false); }
   }, [project.id, supported, workflowControlSupported]);
@@ -111,6 +112,7 @@ export default function ProjectAutomationPanel({ project, binding, supported, wo
     finally { if (mounted.current) setControlBusy(false); }
   };
   const exportEvidence = async () => { try { const histories = await Promise.all(tasks.map(async task => ({ taskId: task.id, runs: await listProjectInspectionRuns(task.id) }))); downloadBrowserText(JSON.stringify({ schema: 'embedkit.project-inspections', version: 1, exportedAt: new Date().toISOString(), project: { id: project.id, name: project.name }, tasks, histories }, null, 2), `project-inspections-${Date.now()}.json`, 'application/json;charset=utf-8'); } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); } };
+  const runCount = Object.values(runCounts).reduce((total, count) => total + count, 0);
 
   if (!supported) return <div className="flex h-full items-center justify-center p-8 text-center"><div><AlertTriangle className="mx-auto text-yellow-400" /><h3 className="mt-3 text-sm font-semibold">当前 Local Agent 不支持工程巡检</h3><p className="mt-2 text-xs text-gray-500">请更新本地助手；工程档案、AI 对话和纯浏览器工具不受影响。</p></div></div>;
   if (loading) return <div className="flex h-full items-center justify-center gap-2 text-xs text-blue-300"><Loader2 size={14} className="animate-spin" />正在读取本机巡检任务…</div>;
@@ -118,6 +120,7 @@ export default function ProjectAutomationPanel({ project, binding, supported, wo
     <section className="flex flex-wrap items-start gap-3 rounded-xl border border-blue-500/20 bg-blue-500/[0.04] p-4">
       <Clock3 className="text-blue-400" size={19} />
       <div className="min-w-0 flex-1">
+        <p className="mb-1 text-[10px] text-blue-300">自动巡检已执行 {runCount} 次</p>
         <h2 className="text-sm font-semibold">AI 自动巡检流程</h2>
         {workflow && workflow.state !== 'idle' && <p role="status" className="mt-1 text-xs text-blue-300">
           {{ running: '运行中', pausing: '等待当前任务结束后暂停', paused: '已暂停', stopping: '正在停止' }[workflow.state]}
@@ -141,7 +144,7 @@ export default function ProjectAutomationPanel({ project, binding, supported, wo
 
 function TaskCard({ task, index, count, latest, tools, busy, calendarSupported, onMove, onUpdate, onRun, onRemove }: { task: ProjectInspectionTask; index: number; count: number; latest?: ProjectInspectionRun; tools: Array<AiCliTool>; busy: string; calendarSupported: boolean; onMove: (task: ProjectInspectionTask, position: number) => Promise<void>; onUpdate: (task: ProjectInspectionTask, patch: Parameters<typeof updateProjectInspectionTask>[1]) => Promise<void>; onRun: (task: ProjectInspectionTask) => Promise<void>; onRemove: (task: ProjectInspectionTask) => Promise<void> }) {
   const running = latest?.state === 'running' || busy === task.id || busy === 'workflow';
-  return <article className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+  return <article className="rounded-xl border border-[#30363d] bg-[#111820] p-4"><label className="mb-3 block text-[10px] text-gray-500">执行次数（每次触发）<input aria-label={`执行次数 ${task.name}`} type="number" min={1} max={100} value={task.executionCount ?? 1} disabled={running} onChange={event => { const value = Number(event.target.value); if (Number.isInteger(value) && value >= 1 && value <= 100) void onUpdate(task, { executionCount: value }); }} className="field mt-1 max-w-32" /><span className="mt-1 block">每次重复都会生成独立运行证据，历史记录不会覆盖。</span></label>
     <div className="flex flex-wrap items-start gap-3"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-500/10 text-[10px] text-blue-300">{index + 1}</span><div className="flex flex-col gap-1"><button aria-label={`上移 ${task.name}`} onClick={() => void onMove(task, index - 1)} disabled={running || index === 0} className="rounded border border-[#30363d] p-1 text-gray-400 disabled:opacity-20"><ArrowUp size={11} /></button><button aria-label={`下移 ${task.name}`} onClick={() => void onMove(task, index + 1)} disabled={running || index === count - 1} className="rounded border border-[#30363d] p-1 text-gray-400 disabled:opacity-20"><ArrowDown size={11} /></button></div><div className="min-w-0 flex-1"><div className="flex items-center gap-2"><b className="text-sm">{task.name}</b><span className={`rounded px-2 py-0.5 text-[9px] ${task.executor === 'ai' ? 'bg-purple-500/10 text-purple-300' : 'bg-blue-500/10 text-blue-300'}`}>{task.executor === 'ai' ? 'AI 任务' : '旧版扫描'}</span><span className={`rounded px-2 py-0.5 text-[9px] ${task.enabled ? 'bg-green-500/10 text-green-300' : 'bg-gray-500/10 text-gray-500'}`}>{task.enabled ? '已启用' : '已暂停'}</span></div><p className="mt-1 text-[10px] text-gray-600">流程第 {index + 1} 步 · {task.nextRunAt ? `下次运行 ${new Date(task.nextRunAt).toLocaleString()}` : '仅手动运行'}</p></div><button onClick={() => void onRun(task)} disabled={running} className="flex items-center gap-1 rounded border border-green-500/30 px-3 py-1.5 text-[10px] text-green-300 disabled:opacity-40"><Play size={11} />单独执行</button><button aria-label={`删除 ${task.name}`} onClick={() => void onRemove(task)} disabled={running} className="rounded p-2 text-red-400 disabled:opacity-40"><Trash2 size={13} /></button></div>
     <div className="mt-3 grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto]">
       {calendarSupported || task.schedule.kind === 'calendar'

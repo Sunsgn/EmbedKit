@@ -66,6 +66,7 @@ export default function EngineeringProjectsPage() {
   const [calendarSupported, setCalendarSupported] = useState(false);
   const [prepareConstraints, setPrepareConstraints] = useState(true), [constraintStatus, setConstraintStatus] = useState<ConstraintHubStatus | null>(null), [constraintStatusState, setConstraintStatusState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const prepareConstraintsRef = useRef(prepareConstraints);
+  // Directory inventory is loaded from the project archive until the user requests a scan.
   const startupProjectIds = useRef<string[]>([]);
   const refreshedBindings = useRef(new Set<string>());
   const [startupScanStatus, setStartupScanStatus] = useState<Record<string, string>>({});
@@ -79,7 +80,6 @@ export default function EngineeringProjectsPage() {
       const saved = readWorkspaceState(), validOpen = saved.openProjectIds.filter(id => loaded.some(item => item.id === id));
       const requestedId = loaded.some(item => item.id === requestedProjectId) ? requestedProjectId : '';
       const activeId = requestedId || (loaded.some(item => item.id === saved.activeProjectId) ? saved.activeProjectId : validOpen[0] ?? loaded[0]?.id ?? '');
-      startupProjectIds.current = [...new Set([activeId, ...validOpen, ...loaded.map(item => item.id)].filter(Boolean))];
       setProjects(loaded); setSelectedId(activeId); setOpenProjectIds(activeId ? [...new Set([...(validOpen.length ? validOpen : [activeId]), activeId])].slice(0, 8) : []); setTab(requestedId ? 'assistant' : saved.view); setWorkspaceReady(true);
     }).catch(reason => setMessage(`加载失败：${reason instanceof Error ? reason.message : String(reason)}`));
     void getAgentStatus().then(async status => {
@@ -95,6 +95,8 @@ export default function EngineeringProjectsPage() {
     return () => { stopped = true; };
   }, [requestedProjectId]);
   useEffect(() => {
+    // Loading a project must not rescan its bound directory. Scanning is explicit via import, relocate, or rescan.
+    return;
     if (!workspaceReady || agentState !== 'ready' || !bindingSupported) return;
     let stopped = false;
     const setStatus = (id: string, status: string) => setStartupScanStatus(all => ({ ...all, [id]: status }));

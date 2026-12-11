@@ -34,8 +34,11 @@ test('collects supported sources in stable order and builds separated determinis
   assert.match(first, /只有用户当前任务命中相应专业时/)
   assert.match(first, /先给出运行或设计模型、资源影响、阻塞性未知项、方案和验证方法/)
   assert.match(first, /合并与冲突规则（MERGE）/)
+  assert.match(first, /文件型工具适配入口（EMBEDKIT-FILE-ADAPTERS）/)
+  assert.match(first, /运行时提示注入与文件匹配是相互独立的加载通道/)
+  assert.match(first, /不代表 EmbedKit AI CLI 的运行时提示注入不可用/)
   assert.equal(MERGED_CONSTRAINT_PATH, '.ai/MERGED_CONSTRAINTS.md')
-  assert.equal(MERGED_CONSTRAINT_SCHEMA, 'embedkit.merged-ai-constraints/v3')
+  assert.equal(MERGED_CONSTRAINT_SCHEMA, 'embedkit.merged-ai-constraints/v4')
 })
 
 test('separates package-identical client adapters from project-owned rules', async t => {
@@ -47,7 +50,7 @@ test('separates package-identical client adapters from project-owned rules', asy
   assert.deepEqual(sources.map(item => [item.path, item.classification]), [['AGENTS.md', 'project-owned'], ['CLAUDE.md', 'embedkit-adapter']])
   const merged = buildMergedConstraintDocument(sources)
   assert.match(merged, /项目专属约束来源：AGENTS\.md[\s\S]*Board-specific project rule/)
-  assert.match(merged, /工具适配入口（EMBEDKIT-ADAPTERS）[\s\S]*`CLAUDE\.md`/)
+  assert.match(merged, /文件型工具适配入口（EMBEDKIT-FILE-ADAPTERS）[\s\S]*`CLAUDE\.md`/)
   assert.doesNotMatch(merged, /Claude routing only/)
 })
 

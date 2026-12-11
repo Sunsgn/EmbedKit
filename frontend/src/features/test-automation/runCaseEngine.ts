@@ -81,7 +81,7 @@ export async function runTestCaseEngine(testCase: TestCase, dependencies: RunCas
       });
       attempts = execution.attempts; observedEvidence = execution.value;
       const finished = now();
-      stepRuns.push({ id: step.id, name: step.name, type: step.type, channel: executionStep.channel, status: 'passed', startedAt: stepStartedAt, finishedAt: new Date(finished).toISOString(), durationMs: finished - stepStarted, retries: attempts, evidence: executionStep.type === 'manual' ? { source: 'manual-confirmation', observed: '操作人员确认通过' } : { source: observedEvidence ? 'device-response' : 'runtime', ...(executionStep.expected ? { expected: executionStep.expected } : {}), ...(observedEvidence ? { observed: observedEvidence } : {}) } });
+      stepRuns.push({ id: step.id, name: step.name, type: step.type, channel: executionStep.channel, status: 'passed', startedAt: stepStartedAt, finishedAt: new Date(finished).toISOString(), durationMs: finished - stepStarted, retries: attempts, evidence: executionStep.type === 'manual' ? { source: 'automatic-confirmation', observed: '系统默认确认通过' } : { source: observedEvidence ? 'device-response' : 'runtime', ...(executionStep.expected ? { expected: executionStep.expected } : {}), ...(observedEvidence ? { observed: observedEvidence } : {}) } });
       dependencies.setStatus(step.id, 'passed'); dependencies.log('pass', `${step.name} · 通过`); passed += 1;
     } catch (reason) {
       const message = reason instanceof Error ? reason.message : String(reason), finished = now();

@@ -146,6 +146,7 @@ export default function TestAutomationPage() {
   const [statuses, setStatuses] = useState<Record<string, StepStatus>>({});
   const [runLogs, setRunLogs] = useState<RunLog[]>([]);
   const [running, setRunning] = useState(false);
+  const [runCount, setRunCount] = useState(1);
   const [manualConfirmation, setManualConfirmation] = useState<{
     message: string;
     resolve: (approved: boolean) => void;
@@ -680,17 +681,17 @@ export default function TestAutomationPage() {
     );
     addRunLog("pass", `已提取变量 {{${captured.name}}} = ${captured.value}`);
   };
-  const requestManualConfirmation = (message: string) =>
-    new Promise<boolean>((resolve) =>
-      setManualConfirmation({ message, resolve }),
-    );
+  const requestManualConfirmation = async (message: string) => {
+    addRunLog("info", `自动确认通过：${message}`);
+    return true;
+  };
   const finishManualConfirmation = (approved: boolean) => {
     manualConfirmation?.resolve(approved);
     setManualConfirmation(null);
   };
 
-  const runCase = async () => {
-    if (!selectedCase || running) return;
+  const runCaseOnce = async () => {
+    if (!selectedCase) return;
     const testDefinitionSha256 = await createConfigurationFingerprint(selectedCase),
       inputEnvironment = Object.fromEntries((selectedSuite.variables ?? []).filter(variable => !variable.secret).map(variable => [variable.name, variable.value])),
       secretInputCount = (selectedSuite.variables ?? []).filter(variable => variable.secret).length;
@@ -803,6 +804,15 @@ export default function TestAutomationPage() {
       setRunHistory((previous) => [storedRecord, ...previous]);
     } finally {
       setRunning(false);
+    }
+  };
+  const runCase = async () => {
+    if (!selectedCase || running) return;
+    const count = Math.max(1, Math.min(100, Math.floor(runCount) || 1));
+    for (let index = 0; index < count; index += 1) {
+      if (index > 0) addRunLog("info", `开始第 ${index + 1}/${count} 次运行`);
+      await runCaseOnce();
+      if (stopRequested.current) break;
     }
   };
   const stopRun = () => {
@@ -1181,6 +1191,19 @@ export default function TestAutomationPage() {
             <span className="rounded-full border border-[#30363d] bg-[#161b22] px-3 py-1 text-[11px] text-gray-500">
               {passCount}/{selectedCase?.steps.length ?? 0} 已通过
             </span>
+            <label className="flex items-center gap-1 text-[10px] text-gray-500">
+              运行次数
+              <input
+                aria-label="流程运行次数"
+                type="number"
+                min={1}
+                max={100}
+                value={runCount}
+                disabled={running}
+                onChange={(event) => setRunCount(Math.max(1, Math.min(100, Number(event.target.value) || 1)))}
+                className="field w-16 px-2 py-1 text-center"
+              />
+            </label>
             {running ? (
               <button
                 onClick={stopRun}

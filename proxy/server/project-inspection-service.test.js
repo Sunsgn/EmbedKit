@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import { createProjectInspectionService } from './project-inspection-service.js';
 
 const scanResult = fingerprint => ({ sourceFingerprint: fingerprint, rootName: 'firmware', durationMs: 12, inventory: { scanMode: 'standard', fileCount: 3, directoryCount: 1, sourceFileCount: 1, configFileCount: 1, artifactCount: 1, truncated: false, limitReasons: Array(), warnings: Array() } });
@@ -23,6 +24,17 @@ test('persists tasks and marks an unchanged repeat without losing evidence', asy
     assert.equal(JSON.parse(await readFile(stateFile, 'utf8')).schemaVersion, 1);
     fingerprint = 'b'.repeat(64);
     assert.equal((await restored.run(task.id)).state, 'passed');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('executes the configured count as separate preserved runs', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-count-'));
+  try {
+    const service = createProjectInspectionService({ stateFile: join(root, 'state.json'), resolveProjectBinding: async () => ({ path: root }), scanProject: async () => scanResult(randomUUID()) });
+    const task = await service.create({ projectId: 'p', bindingId: 'b', name: '重复巡检', executionCount: 3, schedule: { kind: 'manual' } });
+    await service.run(task.id);
+    assert.equal((await service.listRuns(task.id)).length, 3);
+    assert.equal((await service.listTasks('p'))[0].executionCount, 3);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
