@@ -58,6 +58,15 @@ export interface AiRequestMessage {
   images?: Array<AiRequestImage>;
 }
 
+export interface AiStreamOptions {
+  signal?: AbortSignal;
+  responseTimeoutMs?: number;
+  idleTimeoutMs?: number;
+}
+
+const AI_RESPONSE_TIMEOUT_MS = 60_000;
+const AI_STREAM_IDLE_TIMEOUT_MS = 90_000;
+
 export function toOpenAiMessages(messages: Array<AiRequestMessage>) {
   return messages.map(message => message.images?.length ? {
     role: message.role,
@@ -108,6 +117,7 @@ export async function streamAiResponse(
   onChunk: (text: string) => void,
   onDone: () => void,
   onError: (error: string) => void,
+  options: AiStreamOptions = {},
 ) {
   const provider = AI_PROVIDERS[config.provider];
   if (!provider) {
@@ -137,13 +147,47 @@ export async function streamAiResponse(
     return;
   }
 
+  const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(options.signal?.reason);
+  options.signal?.addEventListener('abort', abortFromCaller, { once: true });
+  if (options.signal?.aborted) abortFromCaller();
+  let timeoutMessage = '';
+  let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+  const armTimeout = (milliseconds: number, message: string) => {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+    timeoutHandle = setTimeout(() => {
+      timeoutMessage = message;
+      controller.abort();
+    }, milliseconds);
+  };
+  const clearRequestTimeout = () => {
+    if (timeoutHandle) clearTimeout(timeoutHandle);
+    timeoutHandle = undefined;
+  };
+  const responseTimeoutMs = options.responseTimeoutMs ?? AI_RESPONSE_TIMEOUT_MS;
+  const idleTimeoutMs = options.idleTimeoutMs ?? AI_STREAM_IDLE_TIMEOUT_MS;
+
   try {
+    armTimeout(responseTimeoutMs, `AI 服务在 ${Math.ceil(responseTimeoutMs / 1000)} 秒内未开始响应。连接可能已失效，请检查服务状态后重试。`);
+    const requestOptions = {
+      signal: controller.signal,
+      onResponse: () => armTimeout(idleTimeoutMs, `AI 响应已连续 ${Math.ceil(idleTimeoutMs / 1000)} 秒没有新数据。连接可能已中断，请重试。`),
+      onActivity: () => armTimeout(idleTimeoutMs, `AI 响应已连续 ${Math.ceil(idleTimeoutMs / 1000)} 秒没有新数据。连接可能已中断，请重试。`),
+    };
     if (config.provider === 'gemini') {
-      await streamGemini(config, messages, endpoint, apiKey, onChunk, onDone, onError);
+      await streamGemini(config, messages, endpoint, apiKey, onChunk, onDone, onError, requestOptions);
     } else {
-      await streamOpenAIFormat(config, messages, endpoint, apiKey, onChunk, onDone, onError);
+      await streamOpenAIFormat(config, messages, endpoint, apiKey, onChunk, onDone, onError, requestOptions);
     }
   } catch (e: any) {
+    if (timeoutMessage) {
+      onError(timeoutMessage);
+      return;
+    }
+    if (controller.signal.aborted) {
+      onError('AI 请求已取消，可以重新发送。');
+      return;
+    }
     const msg = e.message || e.toString() || '请求失败';
     if ((msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('CORS'))) {
       if (config.provider === 'local') {
@@ -156,7 +200,16 @@ export async function streamAiResponse(
     } else {
       onError(msg);
     }
+  } finally {
+    clearRequestTimeout();
+    options.signal?.removeEventListener('abort', abortFromCaller);
   }
+}
+
+interface StreamRequestOptions {
+  signal: AbortSignal;
+  onResponse: () => void;
+  onActivity: () => void;
 }
 
 async function streamGemini(
@@ -167,6 +220,7 @@ async function streamGemini(
   onChunk: (text: string) => void,
   onDone: () => void,
   onError: (error: string) => void,
+  requestOptions: StreamRequestOptions,
 ) {
   const url = endpoint.replace('{model}', config.model);
 
@@ -183,7 +237,9 @@ async function streamGemini(
         maxOutputTokens: 4096,
       },
     }),
+    signal: requestOptions.signal,
   });
+  requestOptions.onResponse();
 
   if (!response.ok) {
     const err = await response.text();
@@ -199,7 +255,7 @@ async function streamGemini(
     } catch {
       return '';
     }
-  }, onError);
+  }, onError, requestOptions.onActivity);
 }
 
 async function streamOpenAIFormat(
@@ -210,6 +266,7 @@ async function streamOpenAIFormat(
   onChunk: (text: string) => void,
   onDone: () => void,
   onError: (error: string) => void,
+  requestOptions: StreamRequestOptions,
 ) {
   const orMessages = [
     { role: 'system' as const, content: SYSTEM_PROMPT },
@@ -245,7 +302,9 @@ async function streamOpenAIFormat(
       max_tokens: 4096,
       temperature: 0.7,
     }),
+    signal: requestOptions.signal,
   });
+  requestOptions.onResponse();
 
   if (!response.ok) {
     const err = await response.text();
@@ -261,7 +320,7 @@ async function streamOpenAIFormat(
     } catch {
       return '';
     }
-  }, onError);
+  }, onError, requestOptions.onActivity);
 }
 
 async function readStream(
@@ -270,6 +329,7 @@ async function readStream(
   onDone: () => void,
   extractText: (jsonStr: string) => string,
   onError: (error: string) => void,
+  onActivity: () => void,
 ) {
   const reader = response.body?.getReader();
   if (!reader) {
@@ -279,32 +339,37 @@ async function readStream(
 
   const decoder = new TextDecoder();
   let buffer = '';
+  let receivedText = false;
+
+  const processLine = (line: string) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith('data:')) return;
+    const data = trimmed.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    const text = extractText(data);
+    if (!text) return;
+    receivedText = true;
+    onChunk(text);
+  };
 
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
+      onActivity();
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
       buffer = lines.pop() || '';
 
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.startsWith('data: ')) {
-          const data = trimmed.slice(6).trim();
-          if (data && data !== '[DONE]') {
-            const text = extractText(data);
-            if (text) {
-              onChunk(text);
-            }
-          }
-        }
-      }
+      for (const line of lines) processLine(line);
     }
+    buffer += decoder.decode();
+    if (buffer.trim()) processLine(buffer);
   } finally {
     reader.releaseLock();
   }
 
-  onDone();
+  if (receivedText) onDone();
+  else onError('AI 服务已结束响应，但没有返回可显示内容。请检查模型兼容性后重试。');
 }

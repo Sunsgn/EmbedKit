@@ -2,6 +2,7 @@ import http from 'http';
 import https from 'https';
 
 const FORWARDED_REQUEST_HEADERS = Object.freeze(['content-type', 'accept', 'authorization']);
+const UPSTREAM_IDLE_TIMEOUT_MS = 120_000;
 
 export function createForwardProxy({ validateTarget, readRequestBody, jsonResponse, httpClient = http, httpsClient = https }) {
   if (typeof validateTarget !== 'function' || typeof readRequestBody !== 'function' || typeof jsonResponse !== 'function') {
@@ -51,6 +52,8 @@ export function createForwardProxy({ validateTarget, readRequestBody, jsonRespon
       if (res.headersSent) res.destroy(error);
       else jsonResponse(res, 502, { error: error.message });
     });
+    upstream.setTimeout?.(UPSTREAM_IDLE_TIMEOUT_MS, () => upstream.destroy(new Error('Upstream AI service timed out')));
+    req.once?.('aborted', () => upstream.destroy(new Error('Client aborted the AI request')));
     upstream.end(body);
   };
 }

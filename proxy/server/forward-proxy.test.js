@@ -68,3 +68,25 @@ test('forward proxy allowlists request headers and strips upstream CORS headers'
   assert.equal(res.body, 'proxied');
   assert.equal(sentBody.toString(), 'payload');
 });
+
+test('forward proxy bounds an unresponsive upstream and releases it when the client aborts', async () => {
+  let timeoutMs, timeoutHandler, destroyedWith;
+  const upstream = new EventEmitter();
+  upstream.end = () => {};
+  upstream.setTimeout = (milliseconds, handler) => { timeoutMs = milliseconds; timeoutHandler = handler; };
+  upstream.destroy = error => { destroyedWith = error; };
+  const req = new EventEmitter();
+  req.method = 'POST'; req.headers = {};
+  const forward = createForwardProxy({
+    validateTarget: value => new URL(value), readRequestBody: async () => Buffer.alloc(0), jsonResponse,
+    httpClient: { request: () => upstream },
+  });
+
+  await forward(req, response(), 'http://localhost:9999/chat');
+  assert.equal(timeoutMs, 120_000);
+  timeoutHandler();
+  assert.match(destroyedWith.message, /timed out/);
+  destroyedWith = undefined;
+  req.emit('aborted');
+  assert.match(destroyedWith.message, /Client aborted/);
+});
