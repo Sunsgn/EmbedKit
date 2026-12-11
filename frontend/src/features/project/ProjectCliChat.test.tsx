@@ -247,6 +247,20 @@ describe('ProjectCliChat', () => {
     expect(getAiCliSession).toHaveBeenCalledWith('session-1');
   });
 
+  it('records the sent instruction before the AI produces any answer', async () => {
+    vi.mocked(sendAiCliMessage).mockReturnValue(new Promise(() => undefined));
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    fireEvent.change(screen.getByPlaceholderText(/直接输入问题/), { target: { value: '检查没有响应的启动任务' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: '打开会话摘要历史' })).toHaveTextContent('历史 1'));
+    fireEvent.click(screen.getByRole('button', { name: '打开会话摘要历史' }));
+    const history = screen.getByRole('dialog', { name: '会话摘要历史' });
+    expect(history).toHaveTextContent('检查没有响应的启动任务');
+    expect(history).toHaveTextContent('本轮在回复完成前中断，暂无完整结论');
+  });
+
   it('queues correction directions without stopping the active request', async () => {
     let completeFirst!: (value: Awaited<ReturnType<typeof sendAiCliMessage>>) => void;
     vi.mocked(sendAiCliMessage).mockReturnValueOnce(new Promise(resolve => { completeFirst = resolve; })).mockResolvedValueOnce({ schemaVersion: 1, session: { ...session, turnCount: 2 }, message: { role: 'assistant', content: '已按修正方向完成' } });

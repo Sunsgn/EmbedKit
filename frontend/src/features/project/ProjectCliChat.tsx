@@ -229,12 +229,16 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       setInput('');
       const correction = { id: `correction-${Date.now()}-${correctionSequenceRef.current += 1}`, prompt };
       correctionQueueRef.current = [...correctionQueueRef.current, correction]; setQueuedCorrections(correctionQueueRef.current);
+      appendSummaryMessage({ role: 'user', content: prompt });
       updateMessages(value => [...value, { role: 'user', content: prompt, queueId: correction.id, queueState: 'queued' }]);
+      if (finalizeSummary('active')) setSummaries(listChatSessionSummaries(summaryScopeId));
       return;
     }
     setInput('');
     const userMessage: ChatMessage = { role: 'user', content: prompt };
-    cancelRequestedRef.current = false; detachedRequestRef.current = false; appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setRunning(true);
+    cancelRequestedRef.current = false; detachedRequestRef.current = false; appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]);
+    if (finalizeSummary('active')) setSummaries(listChatSessionSummaries(summaryScopeId));
+    setRunning(true);
     let activeSession = session, activePrompt = prompt;
     while (activePrompt && mountedRef.current && !cancelRequestedRef.current) {
       try {
@@ -256,8 +260,6 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       const next = correctionQueueRef.current.shift(); setQueuedCorrections([...correctionQueueRef.current]);
       if (!next) break;
       activePrompt = buildCorrectionPrompt(next.prompt);
-      const correctionMessage: ChatMessage = { role: 'user', content: next.prompt };
-      appendSummaryMessage(correctionMessage);
       updateMessages(value => value.map(message => message.queueId === next.id ? { ...message, queueState: 'sending' } : message));
       setSession(activeSession);
     }
