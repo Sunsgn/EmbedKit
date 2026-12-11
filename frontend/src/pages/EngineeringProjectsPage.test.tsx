@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EngineeringProjectsPage from './EngineeringProjectsPage';
-import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
+import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject, updateEngineeringProject } from '../services/productStorage';
 import { getAgentStatus } from '../services/agentClient';
 import { revokeLocalPath, selectLocalDirectory } from '../services/localFiles';
 import { createProjectBinding, revokeProjectBinding, scanBoundProject, scanSelectedProject } from '../services/projectScan';
@@ -13,7 +13,7 @@ import { createProjectDirectory, rollbackProjectDirectory } from '../services/pr
 import { installProjectConstraints, rollbackProjectConstraints } from '../services/projectConstraints';
 import { createAiCliSession, listAiCliTools } from '../services/aiCli';
 
-vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn() }));
+vi.mock('../services/productStorage', () => ({ deleteEngineeringProject: vi.fn(), listEngineeringProjects: vi.fn(), saveEngineeringProject: vi.fn(), updateEngineeringProject: vi.fn() }));
 vi.mock('../services/agentClient', async importOriginal => ({ ...(await importOriginal<typeof import('../services/agentClient')>()), getAgentStatus: vi.fn() }));
 vi.mock('../services/localFiles', () => ({ revokeLocalPath: vi.fn(), selectLocalDirectory: vi.fn() }));
 vi.mock('../services/projectScan', async importOriginal => ({ ...(await importOriginal<typeof import('../services/projectScan')>()), createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(), scanBoundProject: vi.fn(), scanSelectedProject: vi.fn() }));
@@ -277,6 +277,33 @@ describe('EngineeringProjectsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: '更新目录清单' }));
     await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'standard'));
     expect(screen.queryByRole('dialog', { name: '导入已有工程目录' })).not.toBeInTheDocument();
+  });
+
+  it('automatically refreshes saved directory bindings when the workspace opens', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([project, secondProject]);
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([
+      { projectId: project.id, path: 'D:/firmware', bindingId: 'binding-first', verifiedAt: '' },
+      { projectId: secondProject.id, path: 'D:/other', bindingId: 'binding-second', verifiedAt: '' },
+    ]));
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
+    vi.mocked(updateEngineeringProject).mockImplementation(async (id, update) => update({ ...(id === project.id ? project : secondProject), description: '已保存的工程说明' }));
+    renderPage();
+    expect(await screen.findByText('目录清单已自动更新')).toBeVisible();
+    await waitFor(() => expect(updateEngineeringProject).toHaveBeenCalledTimes(2));
+    expect(scanBoundProject).toHaveBeenNthCalledWith(1, 'binding-first', 'standard');
+    expect(scanBoundProject).toHaveBeenNthCalledWith(2, 'binding-second', 'standard');
+    expect(createProjectBinding).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('keeps the previous inventory if the startup binding is missing', async () => {
+    vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project, inventory: accessScan().inventory }]);
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:/firmware', bindingId: 'missing-binding', verifiedAt: '' }]));
+    vi.mocked(scanBoundProject).mockRejectedValueOnce(new Error('PROJECT_BINDING_MISSING'));
+    renderPage();
+    expect(await screen.findByText(/目录清单自动更新失败：PROJECT_BINDING_MISSING/)).toBeVisible();
+    expect(updateEngineeringProject).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it.each([

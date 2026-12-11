@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Archive, BadgeCheck, BookOpen, Bot, Boxes, FolderOpen, FolderSearch, MonitorCog, Plus, ShieldCheck, Star, Trash2, TriangleAlert } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getAgentStatus, hasAgentCapability } from '../services/agentClient';
-import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject } from '../services/productStorage';
+import { deleteEngineeringProject, listEngineeringProjects, saveEngineeringProject, updateEngineeringProject } from '../services/productStorage';
 import { createEngineeringProject, type EngineeringProject, type ProjectEnvironmentRequirement, type ProjectFeature } from '../types/product';
 import { createEnvironmentRequirement, createProjectFeature } from '../services/projectModel';
 import { revokeLocalPath, selectLocalDirectory, type LocalPathSelection } from '../services/localFiles';
@@ -59,6 +59,9 @@ export default function EngineeringProjectsPage() {
   const [inspectionSupported, setInspectionSupported] = useState(false);
   const [prepareConstraints, setPrepareConstraints] = useState(true), [constraintStatus, setConstraintStatus] = useState<ConstraintHubStatus | null>(null), [constraintStatusState, setConstraintStatusState] = useState<'checking' | 'ready' | 'unavailable'>('checking');
   const prepareConstraintsRef = useRef(prepareConstraints);
+  const startupProjectIds = useRef<string[]>([]);
+  const refreshedBindings = useRef(new Set<string>());
+  const [startupScanStatus, setStartupScanStatus] = useState<Record<string, string>>({});
   const project = projects.find(item => item.id === selectedId) ?? (!workspaceReady ? projects[0] ?? null : null);
   const binding = project ? getProjectLocalBinding(project.id) : null;
 
@@ -69,6 +72,7 @@ export default function EngineeringProjectsPage() {
       const saved = readWorkspaceState(), validOpen = saved.openProjectIds.filter(id => loaded.some(item => item.id === id));
       const requestedId = loaded.some(item => item.id === requestedProjectId) ? requestedProjectId : '';
       const activeId = requestedId || (loaded.some(item => item.id === saved.activeProjectId) ? saved.activeProjectId : validOpen[0] ?? loaded[0]?.id ?? '');
+      startupProjectIds.current = [...new Set([activeId, ...validOpen, ...loaded.map(item => item.id)].filter(Boolean))];
       setProjects(loaded); setSelectedId(activeId); setOpenProjectIds(activeId ? [...new Set([...(validOpen.length ? validOpen : [activeId]), activeId])].slice(0, 8) : []); setTab(requestedId ? 'assistant' : saved.view); setWorkspaceReady(true);
     }).catch(reason => setMessage(`加载失败：${reason instanceof Error ? reason.message : String(reason)}`));
     void getAgentStatus().then(async status => {
@@ -83,6 +87,41 @@ export default function EngineeringProjectsPage() {
     }).catch(() => { if (!stopped) { setAgentState('offline'); setCanCreateLocalProject(false); setCanInstallConstraints(false); setCanBrowseDirectories(false); setCanUseSystemPicker(false); setBindingSupported(false); setExtendedScanSupported(false); setAiTools(current => current ?? []); setAiToolsLoading(false); setConstraintStatusState('unavailable'); setMessage('Local Agent 暂时不可用；已保留上次成功检测到的 AI 工具和模型选择'); } });
     return () => { stopped = true; };
   }, [requestedProjectId]);
+  useEffect(() => {
+    if (!workspaceReady || agentState !== 'ready' || !bindingSupported) return;
+    let stopped = false;
+    const setStatus = (id: string, status: string) => setStartupScanStatus(all => ({ ...all, [id]: status }));
+    const refresh = async () => {
+      for (const id of startupProjectIds.current) {
+        if (stopped) return;
+        const bindingId = getProjectLocalBinding(id)?.bindingId;
+        const refreshKey = `${id}:${bindingId}`;
+        if (!bindingId || refreshedBindings.current.has(refreshKey)) continue;
+        setStatus(id, '正在自动更新目录清单…');
+        try {
+          const scan = await scanBoundProject(bindingId, 'standard');
+          if (stopped) return;
+          const saved = await updateEngineeringProject(id, current => {
+            if (stopped || getProjectLocalBinding(id)?.bindingId !== bindingId) return;
+            if ((current.inventory?.scannedAt ?? '') > scan.inventory.scannedAt || hasRicherExistingInventory(current.inventory, scan.inventory)) return;
+            return { ...current, source: { kind: 'local-directory', displayName: scan.rootName }, pathStatus: 'available', inventory: scan.inventory, artifacts: scan.artifacts };
+          });
+          if (stopped) return;
+          if (getProjectLocalBinding(id)?.bindingId !== bindingId) { setStatus(id, ''); continue; }
+          if (saved) setProjects(all => all.map(current => current.id === id && (current.inventory?.scannedAt ?? '') <= scan.inventory.scannedAt
+            ? { ...current, source: saved.source, pathStatus: saved.pathStatus, inventory: saved.inventory, artifacts: saved.artifacts } : current));
+          setStatus(id, saved ? '目录清单已自动更新' : '已保留现有目录清单');
+        } catch (reason) {
+          if (stopped) return;
+          setStatus(id, getProjectLocalBinding(id)?.bindingId === bindingId
+            ? `目录清单自动更新失败：${reason instanceof Error ? reason.message : String(reason)}。已保留上次结果，可手动重试。` : '');
+        }
+        refreshedBindings.current.add(refreshKey);
+      }
+    };
+    const timer = window.setTimeout(() => void refresh(), 0);
+    return () => { stopped = true; window.clearTimeout(timer); };
+  }, [workspaceReady, agentState, bindingSupported]);
   useEffect(() => { if (workspaceReady) localStorage.setItem(WORKSPACE_STATE_KEY, JSON.stringify({ version: 1, openProjectIds: openProjectIds.slice(0, 8), activeProjectId: selectedId, view: tab })); }, [workspaceReady, openProjectIds, selectedId, tab]);
   const commit = async (next: EngineeringProject, success = '已保存') => {
     try { await saveEngineeringProject(next); setProjects(all => all.some(item => item.id === next.id) ? all.map(item => item.id === next.id ? next : item) : [next, ...all]); setMessage(success); return true; }
@@ -144,7 +183,7 @@ export default function EngineeringProjectsPage() {
     const currentBinding = getProjectLocalBinding(target.id);
     if (!currentBinding?.bindingId) { setMessage(currentBinding ? '旧版目录授权需要重新确认，请重新定位工程目录' : '该项目尚未关联本机目录，请先定位工程目录'); openImportBrowser(target); return; }
     setScanning(true); setMessage(scanMode === 'extended' ? '正在扩大工程目录清单范围…' : '正在更新工程目录清单…');
-    try { const scan = await scanBoundProject(currentBinding.bindingId, scanMode); await applyScanResult(scan, target, scanMode, currentBinding.path, currentBinding.bindingId, currentBinding.constraintInstallation); }
+    try { const scan = await scanBoundProject(currentBinding.bindingId, scanMode); await applyScanResult(scan, target, scanMode, currentBinding.path, currentBinding.bindingId, currentBinding.constraintInstallation); setStartupScanStatus(all => ({ ...all, [target.id]: '' })); }
     catch (reason) { setMessage(`已授权目录重扫失败：${reason instanceof Error ? reason.message : String(reason)}；请使用“更换目录”重新定位，原结果未被覆盖`); }
     finally { setScanning(false); }
   };
@@ -176,7 +215,7 @@ export default function EngineeringProjectsPage() {
       saved = await commit(next, target ? '工程目录已重新定位；原有约束文档未被调用或修改' : installation ? `工程已接入，.ai/MERGED_CONSTRAINTS.md 已生成${warnings ? `；${warnings}` : ''}` : warnings ? `工程目录已接入；${warnings}` : '工程目录已接入');
       if (!saved) throw new Error('工程档案保存失败');
       saveProjectLocalBinding({ projectId: next.id, path: selection.path, bindingId: newBindingId || undefined, autoConnectAi, verifiedAt: now, constraintInstallation: installation ? { packageDigest: installation.packageDigest, installedAt: installation.installedAt, createdFiles: installation.createdFiles, updatedEntries: installation.updatedEntries } : previousBinding?.constraintInstallation });
-      if (target) { closeStoredProjectCliSession(next.id); clearProjectCliAuthorization(next.id); }
+      if (target) { closeStoredProjectCliSession(next.id); clearProjectCliAuthorization(next.id); setStartupScanStatus(all => ({ ...all, [next.id]: '' })); }
       if (autoConnectAi !== false && !newBindingId && selection.expiresAt) { saveProjectCliAuthorization({ projectId: next.id, selectionId, path: selection.path, expiresAt: selection.expiresAt }); retainSelection = true; }
       activateProject(next.id, !target || autoConnectAi ? 'assistant' : tab);
       if (previousBindingId && previousBindingId !== newBindingId) await revokeProjectBinding(previousBindingId).catch(() => undefined);
@@ -242,6 +281,7 @@ export default function EngineeringProjectsPage() {
 
   return <div className="h-full overflow-hidden p-3"><div className="mx-auto flex h-full max-w-[1920px] flex-col gap-2">
     <EngineeringWorkspaceChrome projects={projects} openProjectIds={openProjectIds} activeProjectId={project?.id ?? ''} activeView={tab} aiTools={aiTools ?? []} aiToolId={aiToolId} aiModel={aiModel} aiToolsLoading={aiToolsLoading} message={message} busy={scanning || creating} canCreate={agentState !== 'checking'} canImport={agentState === 'ready' && (canBrowseDirectories || canUseSystemPicker)} onOpenProject={openProject} onCloseProject={closeProjectTab} onSelectView={setTab} onSelectAiTool={selectAiTool} onSelectAiModel={selectAiModel} onRefreshAiTools={() => void refreshAiTools()} onNewLocalProject={() => setPendingProjectAction('create')} onImportDirectory={() => setPendingProjectAction('import')} onCreateBlank={addManualProject} onImportArchive={file => void importProject(file)} onRescan={() => { if (project) void rescanProject(project); }} onRelocate={() => { if (project) openImportBrowser(project); }} onExport={downloadProject} onDelete={() => void removeProject()} />
+    {project && startupScanStatus[project.id] && <p role="status" className="break-words px-3 text-xs text-gray-400">{startupScanStatus[project.id]}</p>}
     <main className="min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117]">
       {!project ? <div className="flex h-full min-h-[520px] flex-col items-center justify-center p-8 text-center"><span className="mb-4 rounded-2xl bg-blue-500/10 p-4 text-blue-400"><FolderSearch size={34} /></span><h2 className="text-xl font-semibold">从本地工程开始</h2><p className="mt-2 max-w-2xl text-xs leading-6 text-gray-500">在 EmbedKit 内浏览电脑目录，新建工程或导入已有源码。Local Agent 只处理你确认的目录，不上传源码。</p><div className="mt-6 grid w-full max-w-2xl gap-3 sm:grid-cols-2"><button aria-label="新建本地工程" onClick={() => setPendingProjectAction('create')} disabled={agentState === 'checking' || creating} className="rounded-xl border border-blue-500/30 bg-blue-500/10 p-5 text-left disabled:opacity-40"><FolderOpen size={22} className="text-blue-400" /><b className="mt-3 block text-sm text-blue-200">新建本地工程</b><span className="mt-1 block text-[10px] leading-5 text-gray-500">选择父目录、预览完整路径并确认是否安装约束文档</span></button><button aria-label="导入已有工程目录" onClick={() => setPendingProjectAction('import')} disabled={scanning || agentState !== 'ready' || (!canBrowseDirectories && !canUseSystemPicker)} className="rounded-xl border border-green-500/30 bg-green-500/10 p-5 text-left disabled:opacity-40"><FolderSearch size={22} className="text-green-400" /><b className="mt-3 block text-sm text-green-200">导入已有工程目录</b><span className="mt-1 block text-[10px] leading-5 text-gray-500">扫描目录前确认是否生成 .ai/MERGED_CONSTRAINTS.md</span></button></div><p className="mt-4 text-[10px] text-gray-600">{agentState === 'checking' ? '正在检查 Local Agent…' : agentState === 'ready' && canCreateLocalProject && canBrowseDirectories ? 'Local Agent 已就绪' : agentState === 'ready' ? 'Local Agent 已连接，但部分项目能力需要升级；已有工程仍可兼容导入' : agentState === 'incompatible' ? '请更新 Local Agent 以支持工程扫描' : 'Local Agent 离线；仍可导入已有工程档案或创建空白档案'}</p></div> : <>
         <div className={`h-full ${tab === 'assistant' ? 'p-3' : 'space-y-4 overflow-y-auto p-4 scrollbar-thin'}`}>

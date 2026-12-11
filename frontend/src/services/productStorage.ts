@@ -128,6 +128,24 @@ async function remove(storeName: string, key: IDBValidKey): Promise<void> {
 
 export async function listEngineeringProjects() { return (await readAll<EngineeringProject>(PROJECTS)).map(normalizeEngineeringProject).filter((item): item is EngineeringProject => item !== null).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)); }
 export async function saveEngineeringProject(project: EngineeringProject) { const normalized = normalizeEngineeringProject({ ...project, updatedAt: new Date().toISOString() }); if (!normalized) throw new Error('工程项目数据无效或超过资源上限'); await put(PROJECTS, normalized); }
+export async function updateEngineeringProject(id: string, update: (project: EngineeringProject) => EngineeringProject | undefined) {
+  const database = await openDatabase();
+  return new Promise<EngineeringProject | undefined>((resolve, reject) => {
+    const transaction = database.transaction(PROJECTS, 'readwrite');
+    const store = transaction.objectStore(PROJECTS), request = store.get(id);
+    let saved: EngineeringProject | undefined;
+    request.onsuccess = () => {
+      const current = normalizeEngineeringProject(request.result);
+      const next = current && update(current);
+      if (!next) return;
+      saved = normalizeEngineeringProject(next) ?? undefined;
+      if (saved) store.put(saved);
+      else transaction.abort();
+    };
+    transaction.oncomplete = () => { database.close(); resolve(saved); };
+    transaction.onabort = () => { database.close(); reject(transaction.error ?? new Error('工程目录清单更新已中止')); };
+  });
+}
 export async function deleteEngineeringProject(id: string) { await remove(PROJECTS, id); }
 export async function listTestRuns() { return (await readAll<TestRunRecord>(RUNS)).map(normalizeTestRunRecord).sort((a, b) => b.startedAt.localeCompare(a.startedAt)); }
 export async function saveTestRun(run: TestRunRecord) { await put(RUNS, run); }
