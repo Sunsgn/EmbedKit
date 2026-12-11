@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineeringProject } from '../../types/product';
 import { controlProjectInspectionWorkflow, createProjectInspectionTask, getProjectInspectionWorkflowStatus, listProjectInspectionRuns, listProjectInspectionTasks, runProjectInspectionWorkflow, updateProjectInspectionTask } from '../../services/projectInspections';
@@ -66,6 +66,19 @@ describe('ProjectAutomationPanel workflow', () => {
     await waitFor(() => expect(updateProjectInspectionTask).toHaveBeenCalledWith('first', { workflowPosition: 1 }));
     expect(screen.getByRole('button', { name: '上移 结构检查' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '下移 报告检查' })).toBeDisabled();
+  });
+
+  it('saves the configured weekday and time together', async () => {
+    vi.mocked(updateProjectInspectionTask).mockResolvedValue(task('first', '结构检查', 0));
+    render(<ProjectAutomationPanel project={project} binding={null} supported calendarSupported />);
+    const form = (await screen.findAllByLabelText('运行条件'))[0].closest('form')!;
+    const editor = within(form);
+    fireEvent.change(editor.getByLabelText('运行条件'), { target: { value: 'weekly' } });
+    fireEvent.change(editor.getByLabelText('执行星期'), { target: { value: '3' } });
+    fireEvent.change(editor.getByLabelText('执行时间（Agent 本机时间）'), { target: { value: '18:05' } });
+    expect(updateProjectInspectionTask).not.toHaveBeenCalled();
+    fireEvent.click(editor.getByRole('button', { name: '保存运行条件' }));
+    await waitFor(() => expect(updateProjectInspectionTask).toHaveBeenCalledWith('first', { schedule: { kind: 'calendar', frequency: 'weekly', time: '18:05', weekday: 3 } }));
   });
 
   it('requests a pause and exposes resume while the current task is finishing', async () => {

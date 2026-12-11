@@ -1,7 +1,11 @@
 import { agentRequest } from './agentClient';
 import { agentPaths } from '../application/agent/routes';
 
-export type ProjectInspectionSchedule = { kind: 'manual' } | { kind: 'interval'; intervalMinutes: number };
+export type ProjectInspectionSchedule =
+  | { kind: 'manual' }
+  | { kind: 'interval'; intervalMinutes: number }
+  | { kind: 'calendar'; frequency: 'daily'; time: string }
+  | { kind: 'calendar'; frequency: 'weekly'; time: string; weekday: number };
 export type ProjectInspectionState = 'running' | 'passed' | 'unchanged' | 'failed' | 'interrupted';
 export type ProjectInspectionWorkflowAction = 'pause' | 'resume';
 export interface ProjectInspectionWorkflowStatus {

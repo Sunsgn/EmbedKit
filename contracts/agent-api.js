@@ -37,6 +37,7 @@ export const AGENT_CAPABILITIES = Object.freeze({
   AI_CLI: 'ai-cli',
   PROJECT_INSPECTIONS: 'project-inspections-v1',
   PROJECT_INSPECTION_WORKFLOW_CONTROL: 'project-inspection-workflow-control-v1',
+  PROJECT_INSPECTION_CALENDAR: 'project-inspection-calendar-v1',
 });
 
 const route = (id, method, path, capability, options = {}) => Object.freeze({

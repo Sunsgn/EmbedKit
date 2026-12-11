@@ -69,6 +69,43 @@ test('rejects invalid workflow positions and reordering while the workflow is ac
   }
 });
 
+test('saves local calendar times and keeps legacy intervals after restart', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-calendar-'));
+  let now = new Date(2026, 0, 5, 8, 30).getTime();
+  let scheduled;
+  const options = {
+    stateFile: join(root, 'state.json'), now: () => now,
+    resolveProjectBinding: async () => ({ path: root }),
+    scanProject: async () => scanResult('a'.repeat(64)),
+    scheduleTimeout: callback => { scheduled = callback; return { unref() {} }; }, cancelTimeout: () => {},
+  };
+  try {
+    const service = createProjectInspectionService(options);
+    const input = { projectId: 'p', bindingId: 'b', name: 'Calendar' };
+    const daily = await service.create({ ...input, schedule: { kind: 'calendar', frequency: 'daily', time: '09:15' } });
+    const weekly = await service.create({ ...input, schedule: { kind: 'calendar', frequency: 'weekly', weekday: 3, time: '18:05' } });
+    const legacy = await service.create({ ...input, schedule: { kind: 'interval', intervalMinutes: 120 } });
+    assert.equal(daily.nextRunAt, new Date(2026, 0, 5, 9, 15).toISOString());
+    assert.equal(weekly.nextRunAt, new Date(2026, 0, 7, 18, 5).toISOString());
+    assert.equal(legacy.nextRunAt, new Date(2026, 0, 5, 10, 30).toISOString());
+    await assert.rejects(service.update(daily.id, { schedule: { kind: 'calendar', frequency: 'daily', time: '24:00' } }), { code: 'PROJECT_INSPECTION_INVALID_SCHEDULE' });
+    await assert.rejects(service.update(weekly.id, { schedule: { kind: 'calendar', frequency: 'weekly', weekday: 7, time: '18:05' } }), { code: 'PROJECT_INSPECTION_INVALID_SCHEDULE' });
+    const restored = createProjectInspectionService(options);
+    assert.deepEqual((await restored.listTasks('p')).map(task => task.schedule), [legacy.schedule, weekly.schedule, daily.schedule]);
+    await restored.start();
+    now = new Date(2026, 0, 7, 18, 5).getTime();
+    scheduled();
+    const savedRuns = async () => JSON.parse(await readFile(options.stateFile, 'utf8')).runs.filter(run => run.endedAt);
+    for (let attempt = 0; attempt < 100 && ((await restored.listRuns()).length < 3 || (await restored.getWorkflowStatus('p')).state !== 'idle'); attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    assert.deepEqual((await savedRuns()).map(run => [run.trigger, run.state]), [['schedule', 'passed'], ['schedule', 'passed'], ['schedule', 'passed']]);
+    const tasks = await restored.listTasks('p');
+    assert.equal(tasks.find(task => task.id === weekly.id).nextRunAt, new Date(2026, 0, 14, 18, 5).toISOString());
+    assert.equal(tasks.find(task => task.id === daily.id).nextRunAt, new Date(2026, 0, 8, 9, 15).toISOString());
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('records binding failures and validates bounded schedules', async () => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-'));
   try {
@@ -192,7 +229,8 @@ test('cancels the active AI workflow task and preserves blocked downstream evide
     const downstream = await service.create(input('downstream'));
     const active = await service.create(input('active'));
     const running = service.runWorkflow('p');
-    for (let attempt = 0; attempt < 20 && (await service.listRuns(active.id))[0]?.state !== 'running'; attempt += 1) await new Promise(resolve => setTimeout(resolve, 5));
+    for (let attempt = 0; attempt < 100 && !rejectExecution; attempt += 1) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.equal(typeof rejectExecution, 'function');
 
     assert.equal(await service.cancelWorkflow('p'), true);
     const result = await running;
