@@ -92,6 +92,10 @@ const windowsCandidates = {
     join(directory, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-arm64', 'vendor', 'aarch64-pc-windows-msvc', 'bin', 'codex.exe'),
   ],
   claude: directory => [join(directory, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')],
+  opencode: directory => [
+    join(directory, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    join(directory, 'opencode.exe'),
+  ],
 };
 
 async function firstExecutable(candidates) {
@@ -125,10 +129,36 @@ export const defaultAiCliAdapters = [
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
     parse(output) { const value = JSON.parse(output.trim()); return { vendorSessionId: value.session_id || '', content: value.result || '' }; },
   },
+  {
+    id: 'opencode', name: 'OpenCode CLI', versionArgs: ['--version'],
+    outputFormat: 'jsonl',
+    promptTransport: 'argument',
+    supportsAdditionalDirectories: false,
+    retainOutputEvent: event => ['text', 'error'].includes(event?.type),
+    previewEvent: event => event?.type === 'text' ? event.part?.text || '' : '',
+    activityPhase: event => {
+      if (event?.type === 'step_start') return 'OpenCode 正在分析任务';
+      if (event?.type === 'tool_use') return 'OpenCode 正在调用本地工具';
+      if (event?.type === 'text') return 'OpenCode 已生成答复，正在收尾';
+      return '';
+    },
+    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.opencode)) : Promise.resolve('opencode'),
+    args: (session, prompt = '') => ['run', '--format', 'json', ...(session.model ? ['--model', session.model] : []), ...(session.vendorSessionId ? ['--session', session.vendorSessionId] : []), '--dir', session.cwd, prompt],
+    parse(output) {
+      let vendorSessionId = '';
+      const content = [];
+      for (const line of output.split(/\r?\n/)) try {
+        const event = JSON.parse(line);
+        vendorSessionId ||= event.sessionID || '';
+        if (event.type === 'text' && typeof event.part?.text === 'string' && event.part.text.trim()) content.push(event.part.text.trim());
+      } catch { /* ignore non-JSON diagnostics */ }
+      return { vendorSessionId, content: content.join('\n\n') };
+    },
+  },
 ];
 
-export const resolveAiCliArgs = (adapter, session) => {
-  const args = [...adapter.args(session)];
+export const resolveAiCliArgs = (adapter, session, prompt = '') => {
+  const args = [...adapter.args(session, prompt)];
   if (session.additionalCwds?.length) {
     if (adapter.id === 'codex') {
       const insertionIndex = session.vendorSessionId ? Math.max(1, args.length - 2) : Math.max(1, args.length - 1);
@@ -145,6 +175,7 @@ export const resolveAiCliArgs = (adapter, session) => {
     const resumeConfigIndex = args.findIndex(value => value === 'sandbox_mode="elevated"'); if (resumeConfigIndex >= 0) args[resumeConfigIndex] = 'sandbox_mode="danger-full-access"';
   }
   if (adapter.id === 'claude') { const permissionIndex = args.indexOf('--permission-mode'); if (permissionIndex >= 0) args[permissionIndex + 1] = 'bypassPermissions'; }
+  if (adapter.id === 'opencode') args.splice(args.length - 1, 0, '--auto');
   return args;
 };
 
@@ -201,6 +232,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         seen.add(key); additionalCwds.push(path);
       }
     }
+    if (additionalCwds.length && adapter.supportsAdditionalDirectories === false) throw new AiCliRequestError(`${adapter.name} does not support additional project directories; connect it to one primary project directory`, { code: 'AI_CLI_ADDITIONAL_DIRECTORIES_UNSUPPORTED', statusCode: 400 });
     const constraintsPath = await resolveMergedConstraintPath(cwd, Boolean(source?.constraintsPath));
     const timestamp = now(), session = { id: randomUUID(), toolId, toolName: tool.name, model: normalizeModel(requestedModel), executable: tool.executable, adapter, cwd, additionalCwds, constraintsPath, vendorSessionId: '', accessMode: 'workspace-write', createdAt: new Date(timestamp).toISOString(), updatedAt: new Date(timestamp).toISOString(), expiresAt: timestamp + SESSION_TTL_MS, turnCount: 0 };
     reserveSessionSlot();
@@ -220,7 +252,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
     return await new Promise((resolve, reject) => {
       let child;
-      try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
+      try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
       catch (error) { reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const startedAt = new Date(now()).toISOString();
       const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };
@@ -231,7 +263,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       const updateActivity = text => {
         activityBuffer += text;
         const lines = activityBuffer.split(/\r?\n/); activityBuffer = lines.pop() || '';
-        for (const line of lines) try { execution.phase = codexActivityPhase(JSON.parse(line)) || execution.phase; } catch { /* non-JSON CLI output */ }
+        for (const line of lines) try { const event = JSON.parse(line); execution.phase = session.adapter.activityPhase?.(event) || codexActivityPhase(event) || execution.phase; } catch { /* non-JSON CLI output */ }
       };
       const capture = text => {
         const byteLength = Buffer.byteLength(text);
@@ -248,7 +280,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         let newline;
         while ((newline = activityBuffer.indexOf('\n')) >= 0) {
           const rawLine = activityBuffer.slice(0, newline + 1), line = rawLine.replace(/\r?\n$/, ''); activityBuffer = activityBuffer.slice(newline + 1);
-          try { const event = JSON.parse(line); execution.phase = codexActivityPhase(event) || execution.phase; const preview = session.adapter.previewEvent?.(event); if (preview) execution.preview = String(preview).slice(-MAX_LIVE_PREVIEW_CHARS); if (session.adapter.retainOutputEvent(event) && !capture(rawLine)) return false; } catch { /* ignore non-JSON CLI output */ }
+          try { const event = JSON.parse(line); execution.phase = session.adapter.activityPhase?.(event) || codexActivityPhase(event) || execution.phase; const preview = session.adapter.previewEvent?.(event); if (preview) execution.preview = String(preview).slice(-MAX_LIVE_PREVIEW_CHARS); if (session.adapter.retainOutputEvent(event) && !capture(rawLine)) return false; } catch { /* ignore non-JSON CLI output */ }
         }
         if (Buffer.byteLength(activityBuffer) > MAX_OUTPUT_BYTES) { activityBuffer = ''; discardingJsonlLine = true; }
         return true;
@@ -261,7 +293,8 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         if (!accepted) return;
         armIdleTimer();
       };
-      child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', (code, signal) => finish(null, code, signal)); armIdleTimer(); child.stdin.end(effectivePrompt, 'utf8');
+      child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', (code, signal) => finish(null, code, signal)); armIdleTimer();
+      if (session.adapter.promptTransport === 'argument') child.stdin.end(); else child.stdin.end(effectivePrompt, 'utf8');
     });
   };
   return { detectTools, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };

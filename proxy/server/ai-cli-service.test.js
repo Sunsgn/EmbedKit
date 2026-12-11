@@ -11,6 +11,78 @@ test('defaults AI CLI inactivity monitoring to thirty minutes', () => {
   assert.equal(DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, 30 * 60 * 1000);
 });
 
+test('finds the OpenCode npm executable from a Windows PATH directory', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-opencode-path-'));
+  const executable = join(directory, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe');
+  const originalPath = process.env.PATH;
+  try {
+    await mkdir(join(directory, 'node_modules', 'opencode-ai', 'bin'), { recursive: true });
+    await writeFile(executable, 'fixture');
+    process.env.PATH = directory;
+    const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+    assert.equal(await adapter.resolve('win32'), executable);
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('maps OpenCode model, resume and explicit elevated access to verified CLI arguments', () => {
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const session = { cwd: 'D:\\project', vendorSessionId: 'session-1', accessMode: 'workspace-write', model: 'provider/model-1' };
+  const normalArgs = resolveAiCliArgs(adapter, session, 'inspect project');
+  assert.deepEqual(normalArgs, ['run', '--format', 'json', '--model', 'provider/model-1', '--session', 'session-1', '--dir', 'D:\\project', 'inspect project']);
+  assert.equal(normalArgs.includes('--auto'), false);
+  const elevatedArgs = resolveAiCliArgs(adapter, { ...session, accessMode: 'elevated' }, 'inspect project');
+  assert.deepEqual(elevatedArgs.slice(-2), ['--auto', 'inspect project']);
+});
+
+test('parses OpenCode 1.19 JSON events and retains the vendor session ID', () => {
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const output = [
+    JSON.stringify({ type: 'step_start', timestamp: 1, sessionID: 'ses-1', part: { type: 'step-start' } }),
+    JSON.stringify({ type: 'text', timestamp: 2, sessionID: 'ses-1', part: { type: 'text', text: 'first result' } }),
+    JSON.stringify({ type: 'text', timestamp: 3, sessionID: 'ses-1', part: { type: 'text', text: 'second result' } }),
+  ].join('\n');
+  assert.deepEqual(adapter.parse(output), { vendorSessionId: 'ses-1', content: 'first result\n\nsecond result' });
+});
+
+test('runs OpenCode with a parameterized prompt, JSON output and shell disabled', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-opencode-run-'));
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const calls = [];
+  let invocation = 0;
+  const processSpawner = (executable, args, options) => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
+    let input = '';
+    child.stdin.on('data', chunk => { input += chunk.toString(); });
+    calls.push({ executable, args, options, child, input: () => input });
+    queueMicrotask(() => {
+      if (invocation++ === 0) child.stdout.write('1.19.0');
+      else {
+        child.stdout.write(`${JSON.stringify({ type: 'step_start', sessionID: 'ses-live', part: { type: 'step-start' } })}\n`);
+        child.stdout.write(`${JSON.stringify({ type: 'text', sessionID: 'ses-live', part: { type: 'text', text: 'OpenCode result' } })}\n`);
+      }
+      child.emit('close', 0);
+    });
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  try {
+    const tools = await service.detectTools();
+    assert.deepEqual(tools.tools, [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0' }]);
+    const session = await service.createSession({ toolId: 'opencode', directorySelectionId: 'selection-1', model: 'provider/model-1' });
+    const result = await service.sendMessage(session.id, 'inspect this project');
+    assert.equal(result.message.content, 'OpenCode result');
+    assert.equal(service.getSession(session.id).vendorSessionId, 'ses-live');
+    assert.deepEqual(calls[1].args.slice(0, 5), ['run', '--format', 'json', '--model', 'provider/model-1']);
+    assert.equal(calls[1].args.at(-2), directory);
+    assert.match(calls[1].args.at(-1), /^inspect this project/);
+    assert.equal(calls[1].options.shell, false);
+    assert.equal(calls[1].input(), '');
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('maps explicit workspace write access to each supported CLI without disabling sandbox boundaries', () => {
   const session = { cwd: process.cwd(), vendorSessionId: '', accessMode: 'workspace-write' };
   const codexArgs = defaultAiCliAdapters.find(item => item.id === 'codex').args(session);
@@ -149,6 +221,34 @@ test('resolves, deduplicates and exposes bounded additional project bindings', a
     await rm(related, { recursive: true, force: true });
     await assert.rejects(service.sendMessage(session.id, 'inspect both projects'), /additional authorized project directory is unavailable; reconnect/);
   } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('rejects additional project directories when the selected CLI cannot authorize them', async () => {
+  const primary = await mkdtemp(join(tmpdir(), 'embedkit-opencode-primary-'));
+  const related = await mkdtemp(join(tmpdir(), 'embedkit-opencode-related-'));
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
+    queueMicrotask(() => { child.stdout.write('1.19.0'); child.emit('close', 0); });
+    return child;
+  };
+  const service = createAiCliService({
+    getDirectorySelection: () => ({ path: primary }),
+    resolveProjectBinding: async id => ({ path: id === 'related' ? related : primary }),
+    adapters: [adapter],
+    processSpawner,
+    platform: 'test',
+  });
+  try {
+    await service.detectTools();
+    await assert.rejects(
+      service.createSession({ toolId: 'opencode', directorySelectionId: 'selection-1', additionalProjectBindingIds: ['related'] }),
+      error => error.code === 'AI_CLI_ADDITIONAL_DIRECTORIES_UNSUPPORTED' && error.statusCode === 400 && /one primary project directory/.test(error.message),
+    );
+  } finally {
+    await rm(primary, { recursive: true, force: true });
+    await rm(related, { recursive: true, force: true });
+  }
 });
 
 test('evicts the oldest ready session when the retention limit is reached', async () => {
