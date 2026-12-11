@@ -5,7 +5,7 @@ import { join, resolve } from 'path';
 export const PROJECT_SCANNER_API_VERSION = 3;
 export const PROJECT_SCAN_PROFILES = Object.freeze({
   standard: Object.freeze({ maxFiles: 5000, maxDepth: 12, timeoutMs: 10_000 }),
-  extended: Object.freeze({ maxFiles: 50_000, maxDepth: 32, timeoutMs: 30_000 }),
+  extended: Object.freeze({ maxFiles: 50_000, maxDepth: 32, timeoutMs: 120_000 }),
 });
 export const PROJECT_SCAN_LIMITS = Object.freeze({ ...PROJECT_SCAN_PROFILES.extended, maxEntries: 800, maxArtifacts: 500, maxExcludedDirectories: 100 });
 
@@ -20,8 +20,8 @@ const sourceExtensions = new Set(['.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.s
 const configNames = new Set(['cmakelists.txt', 'makefile', 'meson.build', 'platformio.ini', 'west.yml', 'prj.conf', 'freertosconfig.h', 'rtconfig.h']);
 const configExtensions = new Set(['.uvprojx', '.uvproj', '.ewp', '.eww', '.ioc', '.project', '.cproject', '.ld', '.icf', '.sct', '.dts', '.dtsi', '.yaml', '.yml']);
 const artifactExtensions = new Map([['.bin', 'bin'], ['.hex', 'hex'], ['.elf', 'elf'], ['.axf', 'elf'], ['.out', 'elf'], ['.map', 'map'], ['.srec', 'srec'], ['.s19', 'srec']]);
-const FILE_STAT_CONCURRENCY = 16;
-const DIRECTORY_READ_CONCURRENCY = 8;
+const FILE_STAT_CONCURRENCY = 64;
+const DIRECTORY_READ_CONCURRENCY = 32;
 
 async function statFiles(files, deadline, maxSuccessful, statFile, now) {
   const results = [];

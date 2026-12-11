@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createProjectBinding, scanBoundProject, scanSelectedProject } from './projectScan';
+import { createProjectBinding, PROJECT_SCAN_REQUEST_TIMEOUT_MS, scanBoundProject, scanSelectedProject } from './projectScan';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -10,6 +10,8 @@ describe('project scan service', () => {
     await scanSelectedProject('12345678-1234-1234-1234-123456789abc', 'extended');
     const init = fetch.mock.calls[0][1] as RequestInit;
     expect(JSON.parse(String(init.body))).toEqual({ selectionId: '12345678-1234-1234-1234-123456789abc', scanMode: 'extended' });
+    expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(PROJECT_SCAN_REQUEST_TIMEOUT_MS.extended).toBe(135_000);
   });
 
   it('creates and reuses an opaque Agent binding without sending an absolute path', async () => {

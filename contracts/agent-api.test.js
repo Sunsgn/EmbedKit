@@ -18,4 +18,6 @@ test('platform-specific capability is only advertised where implemented', () => 
 
 test('shared routes stay inside the versioned API or restricted proxy namespaces', () => {
   assert.ok(Object.values(AGENT_ROUTES).every(route => route.path.startsWith('/api/') || route.path.startsWith('/proxy/')));
+  assert.equal(AGENT_ROUTES.projectScan.timeoutMs, 150_000);
+  assert.equal(AGENT_ROUTES.projectInspectionRunCreate.timeoutMs, 150_000);
 });

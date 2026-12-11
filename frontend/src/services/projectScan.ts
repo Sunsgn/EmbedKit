@@ -21,6 +21,7 @@ export interface ProjectScanResult {
 }
 
 export type ProjectScanMode = 'standard' | 'extended';
+export const PROJECT_SCAN_REQUEST_TIMEOUT_MS = Object.freeze({ standard: 20_000, extended: 135_000 });
 
 export interface AgentProjectBinding {
   schemaVersion: 1;
@@ -34,7 +35,7 @@ export function scanSelectedProject(selectionId: string, scanMode: ProjectScanMo
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ selectionId, scanMode }),
-  }, scanMode === 'extended' ? 45_000 : 20_000);
+  }, PROJECT_SCAN_REQUEST_TIMEOUT_MS[scanMode]);
 }
 
 export function createProjectBinding(selectionId: string) {
@@ -46,7 +47,7 @@ export function createProjectBinding(selectionId: string) {
 export function scanBoundProject(bindingId: string, scanMode: ProjectScanMode = 'standard') {
   return agentRequest<ProjectScanResult>(agentPaths.projectScan, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bindingId, scanMode }),
-  }, scanMode === 'extended' ? 45_000 : 20_000);
+  }, PROJECT_SCAN_REQUEST_TIMEOUT_MS[scanMode]);
 }
 
 export function revokeProjectBinding(bindingId: string) {

@@ -58,6 +58,7 @@ test('uses fixed standard and extended profiles instead of accepting unbounded t
     assert.equal(extended.inventory.maxFiles, PROJECT_SCAN_LIMITS.maxFiles);
     assert.equal(extended.inventory.maxDepth, PROJECT_SCAN_LIMITS.maxDepth);
     assert.equal(extended.inventory.scanMode, 'extended');
+    assert.equal(PROJECT_SCAN_PROFILES.extended.timeoutMs, 120_000);
   });
 });
 
@@ -136,6 +137,28 @@ test('reads bounded directory batches concurrently so slow directory I/O complet
     const result = await scan(root);
 
     assert.equal(result.inventory.fileCount, 24);
+    assert.equal(result.inventory.truncated, false);
+    assert.equal(result.inventory.unscannedDirectoryCount, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('completes hundreds of slow directories with bounded extended-scan concurrency', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-large-slow-tree-'));
+  try {
+    await Promise.all(Array.from({ length: 96 }, async (_, index) => {
+      const directory = join(root, `module-${String(index).padStart(3, '0')}`);
+      await mkdir(directory);
+      await writeFile(join(directory, 'main.c'), String(index));
+    }));
+    const scan = createProjectScanner({
+      readdir: async (...args) => { await new Promise(resolve => setTimeout(resolve, 15)); return readdir(...args); },
+      timeoutMsByMode: { extended: 180 },
+    });
+
+    const result = await scan(root, { scanMode: 'extended' });
+
+    assert.equal(result.inventory.fileCount, 96);
+    assert.equal(result.inventory.directoryCount, 96);
     assert.equal(result.inventory.truncated, false);
     assert.equal(result.inventory.unscannedDirectoryCount, 0);
   } finally { await rm(root, { recursive: true, force: true }); }

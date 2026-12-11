@@ -319,6 +319,19 @@ describe('EngineeringProjectsPage', () => {
     expect(await screen.findByText(/原有工程清单和产物证据未被覆盖/)).toBeVisible();
   });
 
+  it('allows an extended timed-out scan to be retried with the same binding', async () => {
+    const truncated = { ...project, inventory: { scannedAt: '2026-12-01T00:00:00.000Z', fileCount: 900, directoryCount: 23, sourceFileCount: 20, configFileCount: 2, artifactCount: 0, maxFiles: 50000, maxDepth: 32, truncated: true, scanMode: 'extended' as const, limitReasons: ['timeout' as const], unscannedDirectoryCount: 311, entries: Array(), warnings: ['扫描超过 30000 ms，已停止并保留当前结果'] } };
+    vi.mocked(listEngineeringProjects).mockResolvedValue([truncated]);
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
+
+    renderPage();
+    expect(await screen.findByText(/更具体的工程根目录/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '重试扩大扫描' }));
+
+    await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'extended'));
+  });
+
   it('revokes the persistent binding when deleting a project record', async () => {
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
     vi.spyOn(window, 'confirm').mockReturnValue(true);
