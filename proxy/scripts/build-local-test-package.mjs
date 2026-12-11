@@ -31,7 +31,8 @@ mkdirSync(join(output, 'launcher'), { recursive: true });
 for (const file of ['local-static-server.mjs', 'local-test.mjs']) copyFileSync(join(proxyRoot, 'launcher', file), join(output, 'launcher', file));
 
 if (platform === 'win32') {
-  writeFileSync(join(output, 'start-embedkit.cmd'), [
+  const launcherName = 'start-embedkit.cmd';
+  writeFileSync(join(output, launcherName), [
     '@echo off',
     'setlocal',
     'cd /d "%~dp0"',
@@ -45,6 +46,12 @@ if (platform === 'win32') {
     '  pause',
     ')',
     'endlocal & exit /b %EMBEDKIT_EXIT_CODE%',
+    '',
+  ].join('\r\n'));
+  writeFileSync(join(output, 'start-agent.cmd'), [
+    '@echo off',
+    'echo This compatibility entry now starts the complete EmbedKit local test system.',
+    `call "%~dp0${launcherName}"`,
     '',
   ].join('\r\n'));
 }

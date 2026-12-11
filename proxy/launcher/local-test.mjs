@@ -34,6 +34,21 @@ function openBrowser(url) {
   }
 }
 
+export async function detectCompatibleAgent({ url = 'http://127.0.0.1:9999/api/agent/status', timeoutMs = 2000 } = {}) {
+  try {
+    const response = await fetch(url, {
+      headers: { 'X-EmbedKit-Protocol': '1' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) return null;
+    const status = await response.json();
+    if (status?.available !== true || status?.protocolVersion !== 1) return null;
+    return status;
+  } catch {
+    return null;
+  }
+}
+
 function waitUntilListening(server) {
   if (server.listening) return Promise.resolve();
   return new Promise((resolveListening, rejectListening) => {
@@ -58,9 +73,10 @@ async function main() {
   if (!existsSync(join(frontendRoot, 'index.html'))) throw new Error('Packaged frontend is missing. Extract the complete package before starting EmbedKit.');
 
   const webServer = createServer(createStaticHandler({ rootDirectory: frontendRoot }));
-  const agentServer = startAgent();
+  const existingAgent = await detectCompatibleAgent();
+  const agentServer = existingAgent ? null : startAgent();
   const webReady = waitUntilListening(webServer);
-  const agentReady = waitUntilListening(agentServer);
+  const agentReady = agentServer ? waitUntilListening(agentServer) : Promise.resolve();
   webServer.listen(frontendPort, frontendHost);
 
   try {
@@ -71,9 +87,10 @@ async function main() {
   }
 
   console.log(`\n[EmbedKit] Local test system is ready: ${frontendUrl}`);
+  if (existingAgent) console.log(`[EmbedKit] Reusing compatible Local Agent ${existingAgent.version || 'unknown'} already running on port 9999.`);
   console.log('[EmbedKit] Keep this window open. Press Ctrl+C or close it to stop.');
   webServer.on('error', error => console.error(`[EmbedKit] Web server error: ${error.message}`));
-  agentServer.on('error', error => console.error(`[EmbedKit] Local Agent error: ${error.message}`));
+  agentServer?.on('error', error => console.error(`[EmbedKit] Local Agent error: ${error.message}`));
   openBrowser(frontendUrl);
 
   let stopping = false;
