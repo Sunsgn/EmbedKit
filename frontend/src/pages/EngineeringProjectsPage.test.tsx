@@ -183,7 +183,7 @@ describe('EngineeringProjectsPage', () => {
   });
 
   it('imports without installing constraints when the popup choice skips installation', async () => {
-    vi.mocked(listEngineeringProjects).mockResolvedValue();
+    vi.mocked(listEngineeringProjects).mockResolvedValue(Array());
     vi.mocked(scanBoundProject).mockResolvedValue(accessScan('plain-firmware'));
     renderPage();
     await screen.findByText('从本地工程开始');
