@@ -11,6 +11,7 @@ export const PROJECT_SCAN_LIMITS = Object.freeze({ ...PROJECT_SCAN_PROFILES.exte
 
 const ignoredDirectories = new Map([
   ['.git', '版本控制元数据'], ['.svn', '版本控制元数据'], ['.hg', '版本控制元数据'],
+  ['.worktrees', 'Git 工作树容器'],
   ['node_modules', '依赖目录'], ['.pio', '工具运行目录'], ['.cache', '缓存目录'], ['__pycache__', '缓存目录'],
   ['.idea', '编辑器元数据'], ['.vscode', '编辑器元数据'], ['coverage', '测试覆盖率输出'],
   ['.ai', 'AI 生成规则目录'], ['.ai-engineering', 'AI 工程约束目录'], ['.ai-work', 'AI 工具运行目录'],
@@ -19,25 +20,44 @@ const sourceExtensions = new Set(['.c', '.h', '.cc', '.cpp', '.cxx', '.hpp', '.s
 const configNames = new Set(['cmakelists.txt', 'makefile', 'meson.build', 'platformio.ini', 'west.yml', 'prj.conf', 'freertosconfig.h', 'rtconfig.h']);
 const configExtensions = new Set(['.uvprojx', '.uvproj', '.ewp', '.eww', '.ioc', '.project', '.cproject', '.ld', '.icf', '.sct', '.dts', '.dtsi', '.yaml', '.yml']);
 const artifactExtensions = new Map([['.bin', 'bin'], ['.hex', 'hex'], ['.elf', 'elf'], ['.axf', 'elf'], ['.out', 'elf'], ['.map', 'map'], ['.srec', 'srec'], ['.s19', 'srec']]);
+const FILE_STAT_CONCURRENCY = 16;
+
+async function statFiles(files, deadline, maxSuccessful) {
+  const results = [];
+  let successful = 0;
+  while (results.length < files.length && successful < maxSuccessful && Date.now() <= deadline) {
+    const batch = files.slice(results.length, results.length + FILE_STAT_CONCURRENCY);
+    const batchResults = await Promise.all(batch.map(async file => {
+      try { return { info: await stat(file.path) }; }
+      catch (error) { return { error }; }
+    }));
+    results.push(...batchResults);
+    successful += batchResults.filter(result => result.info).length;
+  }
+  return results;
+}
 
 export async function scanProjectDirectory(rootPath, options = {}) {
   const scanMode = options.scanMode === 'extended' ? 'extended' : 'standard', profile = PROJECT_SCAN_PROFILES[scanMode];
   const maxFiles = Math.min(profile.maxFiles, Math.max(1, Number.isSafeInteger(options.maxFiles) ? options.maxFiles : profile.maxFiles));
   const maxDepth = Math.min(profile.maxDepth, Math.max(1, Number.isSafeInteger(options.maxDepth) ? options.maxDepth : profile.maxDepth));
-  const startedAt = Date.now(), root = await realpath(resolve(rootPath)), rootInfo = await stat(root);
+  const startedAt = Date.now(), deadline = startedAt + profile.timeoutMs, root = await realpath(resolve(rootPath)), rootInfo = await stat(root);
   if (!rootInfo.isDirectory()) throw new Error('Selected project path is no longer a directory');
   const inventory = { scannedAt: '', scanMode, fileCount: 0, directoryCount: 0, sourceFileCount: 0, configFileCount: 0, artifactCount: 0, maxFiles, maxDepth, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, excludedDirectories: [], entries: [], warnings: [] };
   const limitReasons = new Set(), depthSamples = [];
-  const artifacts = [], queue = [{ path: root, relativePath: '', depth: 0 }];
+  const artifacts = [], queue = [{ path: root, relativePath: '', depth: 0 }]; let queueIndex = 0;
   const fingerprint = createHash('sha256');
-  while (queue.length && inventory.fileCount < maxFiles) {
-    if (Date.now() - startedAt > profile.timeoutMs) { limitReasons.add('timeout'); break; }
-    const current = queue.shift(); let children;
+  while (queueIndex < queue.length && inventory.fileCount < maxFiles) {
+    if (Date.now() > deadline) { limitReasons.add('timeout'); break; }
+    const current = queue[queueIndex]; queueIndex += 1; let children;
     try { children = await readdir(current.path, { withFileTypes: true }); }
     catch (error) { inventory.warnings.push(`无法读取 ${current.relativePath || '.'}：${String(error.message || error).slice(0, 160)}`); continue; }
     children.sort((a, b) => a.name.localeCompare(b.name));
+    const remainingFileCapacity = maxFiles - inventory.fileCount;
+    const fileCandidates = children.filter(child => child.isFile()).map(child => ({ child, path: join(current.path, child.name) }));
+    const fileStats = await statFiles(fileCandidates, deadline, remainingFileCapacity);
+    const fileStatByName = new Map(fileCandidates.slice(0, fileStats.length).map((candidate, index) => [candidate.child.name, fileStats[index]]));
     for (const child of children) {
-      if (Date.now() - startedAt > profile.timeoutMs) { limitReasons.add('timeout'); break; }
       if (inventory.fileCount >= maxFiles) { limitReasons.add('file-count'); break; }
       const childRelative = current.relativePath ? `${current.relativePath}/${child.name}` : child.name, childPath = join(current.path, child.name);
       if (child.isSymbolicLink()) { inventory.warnings.push(`已跳过符号链接：${childRelative}`); continue; }
@@ -51,7 +71,10 @@ export async function scanProjectDirectory(rootPath, options = {}) {
         continue;
       }
       if (!child.isFile()) continue;
-      let info; try { info = await stat(childPath); } catch { inventory.warnings.push(`文件在扫描期间发生变化：${childRelative}`); continue; }
+      const fileResult = fileStatByName.get(child.name);
+      if (!fileResult) { limitReasons.add('timeout'); break; }
+      if (fileResult.error) { inventory.warnings.push(`文件在扫描期间发生变化：${childRelative}`); continue; }
+      const info = fileResult.info;
       inventory.fileCount += 1;
       fingerprint.update(`${childRelative}\0${info.size}\0${Math.trunc(info.mtimeMs)}\n`);
       const lower = child.name.toLowerCase(), extension = lower.includes('.') ? lower.slice(lower.lastIndexOf('.')) : '';
@@ -62,7 +85,8 @@ export async function scanProjectDirectory(rootPath, options = {}) {
       if (inventory.entries.length < PROJECT_SCAN_LIMITS.maxEntries) inventory.entries.push({ path: childRelative, kind: 'file', category, byteLength: info.size });
     }
   }
-  if (queue.length) { if (inventory.fileCount >= maxFiles) limitReasons.add('file-count'); inventory.unscannedDirectoryCount += queue.length; }
+  const pendingDirectoryCount = queue.length - queueIndex;
+  if (pendingDirectoryCount) { if (inventory.fileCount >= maxFiles) limitReasons.add('file-count'); inventory.unscannedDirectoryCount += pendingDirectoryCount; }
   inventory.limitReasons = [...limitReasons]; inventory.truncated = inventory.limitReasons.length > 0;
   if (limitReasons.has('file-count')) inventory.warnings.push(`已达到文件数量上限 ${maxFiles}，仍有目录未完成扫描`);
   if (limitReasons.has('depth')) inventory.warnings.push(`已达到目录深度上限 ${maxDepth}；示例：${depthSamples.join('、')}`);

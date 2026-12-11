@@ -90,3 +90,32 @@ test('excludes AI runtime directories and reports why they were not inventoried'
     assert.ok(result.inventory.excludedDirectories.every(item => item.reason.startsWith('AI ')));
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('excludes Git worktree containers instead of scanning duplicate project copies', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-worktrees-'));
+  try {
+    await mkdir(join(root, '.worktrees', 'review-copy'), { recursive: true });
+    await writeFile(join(root, '.worktrees', 'review-copy', 'duplicate.c'), 'must not affect inventory');
+    await writeFile(join(root, 'main.c'), 'int main(void){}');
+
+    const result = await scanProjectDirectory(root);
+
+    assert.equal(result.inventory.fileCount, 1);
+    assert.equal(result.inventory.directoryCount, 0);
+    assert.deepEqual(result.inventory.excludedDirectories, [{ path: '.worktrees', reason: 'Git 工作树容器' }]);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('keeps deterministic entry and fingerprint ordering while reading file metadata concurrently', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-concurrent-'));
+  try {
+    await Promise.all(Array.from({ length: 40 }, (_, index) => writeFile(join(root, `${String(index).padStart(2, '0')}.c`), String(index))));
+
+    const first = await scanProjectDirectory(root);
+    const second = await scanProjectDirectory(root);
+
+    assert.equal(first.inventory.fileCount, 40);
+    assert.deepEqual(second.inventory.entries, first.inventory.entries);
+    assert.equal(second.sourceFingerprint, first.sourceFingerprint);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
