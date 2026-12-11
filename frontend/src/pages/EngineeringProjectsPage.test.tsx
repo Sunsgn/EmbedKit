@@ -262,6 +262,19 @@ describe('EngineeringProjectsPage', () => {
     await waitFor(() => expect(scanBoundProject).toHaveBeenCalledWith('binding-existing', 'extended'));
   });
 
+  it('does not replace richer existing evidence with a lower-coverage timed-out rescan', async () => {
+    const existingInventory = { scannedAt: '2026-12-01T00:00:00.000Z', fileCount: 5000, directoryCount: 120, sourceFileCount: 100, configFileCount: 5, artifactCount: 1, maxFiles: 5000, maxDepth: 12, truncated: true, scanMode: 'standard' as const, unscannedDirectoryCount: 2, entries: [{ path: 'firmware.elf', kind: 'file' as const, category: 'artifact' as const, byteLength: 4096 }], warnings: ['已达到 5000 个文件上限'] };
+    const existingArtifacts = [{ path: 'firmware.elf', kind: 'elf' as const, byteLength: 4096, modifiedAt: '2026-12-01T00:00:00.000Z' }];
+    vi.mocked(listEngineeringProjects).mockResolvedValue([{ ...project, inventory: existingInventory, artifacts: existingArtifacts }]);
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan('firmware', { scanMode: 'extended', fileCount: 900, directoryCount: 23, sourceFileCount: 20, configFileCount: 2, artifactCount: 0, maxFiles: 50000, maxDepth: 32, truncated: true, limitReasons: ['timeout'], unscannedDirectoryCount: 97, entries: Array(), warnings: ['扫描超过 30000 ms，已停止并保留当前结果'] }));
+
+    renderPage(); fireEvent.click(await screen.findByRole('button', { name: '扩大范围重扫' }));
+
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalledWith(expect.objectContaining({ inventory: existingInventory, artifacts: existingArtifacts })));
+    expect(await screen.findByText(/原有工程清单和产物证据未被覆盖/)).toBeVisible();
+  });
+
   it('revokes the persistent binding when deleting a project record', async () => {
     localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z' }]));
     vi.spyOn(window, 'confirm').mockReturnValue(true);

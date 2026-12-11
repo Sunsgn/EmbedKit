@@ -33,6 +33,12 @@ const relatedAiProjectPaths = (projects: Array<EngineeringProject>, currentProje
 });
 const displayProjectPath = (parent: string, name: string) => `${parent}${/[\\/]$/.test(parent) ? '' : parent.includes('\\') ? '\\' : '/'}${name}`;
 const clearLegacyScanResults = ({ recognition: _recognition, scanMetadata: _scanMetadata, designAnalyses: _designAnalyses, ...project }: EngineeringProject) => project;
+const hasRicherExistingInventory = (existing: EngineeringProject['inventory'], incoming: ProjectScanResult['inventory']) => {
+  if (!existing || !incoming.truncated) return false;
+  if (!existing.truncated) return true;
+  const coversAtLeastAsMuch = existing.fileCount >= incoming.fileCount && existing.directoryCount >= incoming.directoryCount;
+  return coversAtLeastAsMuch && (existing.fileCount > incoming.fileCount || existing.directoryCount > incoming.directoryCount || existing.entries.length > incoming.entries.length);
+};
 
 export default function EngineeringProjectsPage() {
   const navigate = useNavigate();
@@ -115,8 +121,14 @@ export default function EngineeringProjectsPage() {
   };
   const applyScanResult = async (scan: ProjectScanResult, target: EngineeringProject, scanMode: ProjectScanMode, localPath: string, bindingId: string, installation = getProjectLocalBinding(target.id)?.constraintInstallation) => {
     const now = new Date().toISOString();
-    const next = prepareConstraintIntent({ ...clearLegacyScanResults(target), source: { kind: 'local-directory' as const, displayName: scan.rootName }, pathStatus: 'available' as const, lastOpenedAt: now, inventory: scan.inventory, artifacts: scan.artifacts, updatedAt: now });
-    const saved = await commit(next, scan.inventory.truncated ? (scanMode === 'extended' ? '扩大范围清单仍达到安全上限；已保留当前目录清单' : '标准目录清单达到上限；可扩大范围重扫') : `工程目录清单已完成${scanMode === 'extended' ? '扩大范围' : '标准'}更新`);
+    const retainExisting = hasRicherExistingInventory(target.inventory, scan.inventory);
+    const next = prepareConstraintIntent({ ...clearLegacyScanResults(target), source: { kind: 'local-directory' as const, displayName: scan.rootName }, pathStatus: 'available' as const, lastOpenedAt: now, inventory: retainExisting ? target.inventory : scan.inventory, artifacts: retainExisting ? target.artifacts : scan.artifacts, updatedAt: now });
+    const successMessage = retainExisting
+      ? `本次${scanMode === 'extended' ? '扩大范围' : '标准'}扫描仍不完整且覆盖少于已有清单；原有工程清单和产物证据未被覆盖`
+      : scan.inventory.truncated
+        ? (scanMode === 'extended' ? '扩大范围清单仍达到安全上限；已保留本次目录清单' : '标准目录清单达到上限；可扩大范围重扫')
+        : `工程目录清单已完成${scanMode === 'extended' ? '扩大范围' : '标准'}更新`;
+    const saved = await commit(next, successMessage);
     if (!saved) throw new Error('工程档案保存失败');
     saveProjectLocalBinding({ projectId: next.id, path: localPath, bindingId, verifiedAt: now, constraintInstallation: installation });
     return next;

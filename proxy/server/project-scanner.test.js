@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PROJECT_SCAN_LIMITS, PROJECT_SCAN_PROFILES, scanProjectDirectory } from './project-scanner.js';
+import { createProjectScanner, PROJECT_SCAN_LIMITS, PROJECT_SCAN_PROFILES, scanProjectDirectory } from './project-scanner.js';
 
 const withProject = async (files, callback) => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-access-inventory-'));
@@ -117,5 +117,49 @@ test('keeps deterministic entry and fingerprint ordering while reading file meta
     assert.equal(first.inventory.fileCount, 40);
     assert.deepEqual(second.inventory.entries, first.inventory.entries);
     assert.equal(second.sourceFingerprint, first.sourceFingerprint);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('reads bounded directory batches concurrently so slow directory I/O completes within the scan budget', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-slow-directories-'));
+  try {
+    await Promise.all(Array.from({ length: 24 }, async (_, index) => {
+      const directory = join(root, `module-${String(index).padStart(2, '0')}`);
+      await mkdir(directory);
+      await writeFile(join(directory, 'main.c'), String(index));
+    }));
+    const scan = createProjectScanner({
+      readdir: async (...args) => { await new Promise(resolve => setTimeout(resolve, 20)); return readdir(...args); },
+      timeoutMsByMode: { standard: 150 },
+    });
+
+    const result = await scan(root);
+
+    assert.equal(result.inventory.fileCount, 24);
+    assert.equal(result.inventory.truncated, false);
+    assert.equal(result.inventory.unscannedDirectoryCount, 0);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('keeps bounded partial evidence when even concurrent directory reads exceed the deadline', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-scanner-timeout-evidence-'));
+  try {
+    await Promise.all(Array.from({ length: 16 }, async (_, index) => {
+      const directory = join(root, `module-${String(index).padStart(2, '0')}`);
+      await mkdir(directory);
+      await writeFile(join(directory, 'main.c'), String(index));
+    }));
+    const scan = createProjectScanner({
+      readdir: async (...args) => { await new Promise(resolve => setTimeout(resolve, 50)); return readdir(...args); },
+      timeoutMsByMode: { standard: 80 },
+    });
+
+    const result = await scan(root);
+
+    assert.equal(result.inventory.truncated, true);
+    assert.deepEqual(result.inventory.limitReasons, ['timeout']);
+    assert.equal(result.inventory.directoryCount, 16);
+    assert.equal(result.inventory.unscannedDirectoryCount, 16);
+    assert.match(result.inventory.warnings.join('\n'), /扫描超过 80 ms，已停止并保留当前结果/);
   } finally { await rm(root, { recursive: true, force: true }); }
 });
