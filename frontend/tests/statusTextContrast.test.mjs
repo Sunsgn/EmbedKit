@@ -10,6 +10,7 @@ test('uses black text for yellow and amber status utilities without replacing th
   assert.match(stylesheet, /\[class\*="text-amber-"\]\s*>\s*svg:not\(\[class\*="text-"\]\)[\s\S]*?color:\s*#fbbf24\s*!important;/);
 });
 
-test('keeps AI CLI live output text black without changing completed replies', () => {
-  assert.match(stylesheet, /\.ai-live-output,\s*\n\.ai-live-output \*\s*\{\s*color:\s*#000\s*!important;/);
+test('keeps AI CLI live output readable without overriding semantic child colors', () => {
+  assert.match(stylesheet, /\.ai-live-output\s*\{\s*color:\s*#f3f4f6\s*;/);
+  assert.doesNotMatch(stylesheet, /\.ai-live-output \*/);
 });

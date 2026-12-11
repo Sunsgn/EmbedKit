@@ -23,4 +23,23 @@ describe('StructuredMarkdown response classification', () => {
     expect(screen.getAllByText('分析', { selector: 'span' })).toHaveLength(2);
     expect(screen.queryByText('结论', { selector: 'span' })).not.toBeInTheDocument();
   });
+
+  it('renders compound unknown and verification headings with a readable analysis treatment', () => {
+    render(<StructuredMarkdown content={'## 分析未知项与后续验证\n仍需在真实设备上复测。'} />);
+
+    const heading = screen.getByRole('heading', { name: '分析未知项与后续验证' });
+    expect(heading).toHaveClass('font-bold', 'text-black', 'bg-blue-300/90');
+    expect(screen.getByText('仍需在真实设备上复测。')).toBeVisible();
+  });
+
+  it('keeps live body, quotes, code and tables readable without overriding semantic heading colors', () => {
+    render(<StructuredMarkdown live content={'## 分析未知项与后续验证\n正文证据。\n\n> 引用证据\n\n```text\nraw evidence\n```\n\n| 项目 | 状态 |\n| --- | --- |\n| 设备复测 | NOT_RUN |'} />);
+
+    const output = screen.getByText('正文证据。').parentElement;
+    expect(output).toHaveClass('ai-live-output', 'text-gray-100');
+    expect(screen.getByRole('heading', { name: '分析未知项与后续验证' })).toHaveClass('text-black');
+    expect(screen.getByText('引用证据').closest('blockquote')).toHaveClass('text-gray-200');
+    expect(screen.getByText('raw evidence').closest('pre')).toHaveClass('text-gray-100');
+    expect(screen.getByRole('columnheader', { name: '项目' }).closest('thead')).toHaveClass('bg-blue-300/90', 'text-black');
+  });
 });

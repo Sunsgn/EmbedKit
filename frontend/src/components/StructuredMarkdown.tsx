@@ -31,9 +31,9 @@ function decorateBlocks(blocks: Array<MarkdownBlock>) {
 function inlineContent(text: string): ReactNode {
   return text.split(/(`[^`]+`|\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\))/g).filter(Boolean).map((part, index) => {
     if (part.startsWith('`') && part.endsWith('`')) return <code key={index} className="rounded bg-black/30 px-1 py-0.5 text-[0.92em] text-cyan-300">{part.slice(1, -1)}</code>;
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={index} className="font-semibold text-gray-100">{part.slice(2, -2)}</strong>;
+    if (part.startsWith('**') && part.endsWith('**')) return <strong key={index} className="font-semibold text-white">{part.slice(2, -2)}</strong>;
     const link = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-    if (link && /^https:\/\//i.test(link[2])) return <a key={index} href={link[2]} target="_blank" rel="noopener noreferrer" className="text-blue-300 underline decoration-blue-500/40 underline-offset-2">{link[1]}</a>;
+    if (link && /^https:\/\//i.test(link[2])) return <a key={index} href={link[2]} target="_blank" rel="noopener noreferrer" className="text-blue-200 underline decoration-blue-400/70 underline-offset-2">{link[1]}</a>;
     if (link) return <span key={index}>{link[1]}</span>;
     return <Fragment key={index}>{part}</Fragment>;
   });
@@ -41,14 +41,14 @@ function inlineContent(text: string): ReactNode {
 
 export default function StructuredMarkdown({ content, live = false }: { content: string; live?: boolean }) {
   const decorated = useMemo(() => decorateBlocks(parseMarkdownBlocks(content)), [content]);
-  return <div className={`space-y-2 break-words text-xs leading-5 ${live ? 'ai-live-output text-black' : 'text-gray-300'}`}>
+  return <div className={`space-y-2 break-words text-xs leading-5 ${live ? 'ai-live-output text-gray-100' : 'text-gray-200'}`}>
     {decorated.map(({ block, category, sectionCategory: activeCategory }, index) => {
       if (block.type === 'heading') {
         const headingClass = category === 'conclusion'
           ? 'rounded-md border border-amber-400/70 bg-amber-300/90 px-3 py-2 font-bold text-black'
           : category === 'analysis'
             ? 'rounded-md border border-blue-400/70 bg-blue-300/90 px-3 py-2 font-bold text-black'
-            : 'pt-1 font-semibold text-gray-100';
+            : 'pt-1 font-semibold text-white';
         return <h4 key={index} className={headingClass}>{category && <span aria-hidden="true" className="mr-2 rounded bg-black/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-black">{category === 'conclusion' ? '结论' : '分析'}</span>}{inlineContent(block.text)}</h4>;
       }
       const sectionClass = activeCategory === 'conclusion'
@@ -57,14 +57,14 @@ export default function StructuredMarkdown({ content, live = false }: { content:
           ? 'border-l-2 border-blue-400/35 bg-blue-400/[0.025] px-3 py-1'
           : '';
       if (block.type === 'paragraph') return <p key={index} className={sectionClass}>{inlineContent(block.text)}</p>;
-      if (block.type === 'quote') return <blockquote key={index} className="border-l-2 border-blue-400/50 bg-blue-500/5 px-3 py-2 text-gray-400">{inlineContent(block.text)}</blockquote>;
+      if (block.type === 'quote') return <blockquote key={index} className="border-l-2 border-blue-300/70 bg-blue-400/10 px-3 py-2 text-gray-200">{inlineContent(block.text)}</blockquote>;
       if (block.type === 'rule') return <hr key={index} className="border-[#30363d]" />;
-      if (block.type === 'code') return <div key={index} className="overflow-hidden rounded-md border border-[#30363d] bg-black/20"><div className="border-b border-[#30363d] px-3 py-1 text-[9px] uppercase text-gray-600">{block.language || 'text'}</div><pre className="overflow-x-auto p-3 text-[11px] leading-5 text-gray-300"><code>{block.text}</code></pre></div>;
+      if (block.type === 'code') return <div key={index} className="overflow-hidden rounded-md border border-[#30363d] bg-black/30"><div className="border-b border-[#30363d] px-3 py-1 text-[9px] font-semibold uppercase text-gray-400">{block.language || 'text'}</div><pre className="overflow-x-auto p-3 text-[11px] leading-5 text-gray-100"><code>{block.text}</code></pre></div>;
       if (block.type === 'list') {
         const Tag = block.ordered ? 'ol' : 'ul';
         return <Tag key={index} className={`${sectionClass} space-y-1 pl-6 ${block.ordered ? 'list-decimal' : 'list-disc'}`}>{block.items.map((item, itemIndex) => <li key={itemIndex}>{inlineContent(item)}</li>)}</Tag>;
       }
-      return <div key={index} aria-label="AI 对比表格" className="overflow-x-auto rounded-md border border-blue-400/25"><table className="min-w-full border-collapse text-left text-[11px]"><thead className="bg-blue-500/10 text-blue-100"><tr>{block.headers.map((cell, cellIndex) => <th key={cellIndex} className="border-b border-r border-[#30363d] px-3 py-2 font-semibold last:border-r-0">{inlineContent(cell)}</th>)}</tr></thead><tbody>{block.rows.map((row, rowIndex) => <tr key={rowIndex} className="border-b border-[#30363d] last:border-0 odd:bg-white/[0.015]">{block.headers.map((_, cellIndex) => <td key={cellIndex} className="border-r border-[#30363d] px-3 py-2 align-top last:border-r-0">{inlineContent(row[cellIndex] ?? '')}</td>)}</tr>)}</tbody></table></div>;
+      return <div key={index} aria-label="AI 对比表格" className="overflow-x-auto rounded-md border border-blue-400/50"><table className="min-w-full border-collapse text-left text-[11px]"><thead className="bg-blue-300/90 text-black"><tr>{block.headers.map((cell, cellIndex) => <th key={cellIndex} className="border-b border-r border-blue-500/40 px-3 py-2 font-bold last:border-r-0">{inlineContent(cell)}</th>)}</tr></thead><tbody className="text-gray-100">{block.rows.map((row, rowIndex) => <tr key={rowIndex} className="border-b border-[#30363d] last:border-0 odd:bg-white/[0.035]">{block.headers.map((_, cellIndex) => <td key={cellIndex} className="border-r border-[#30363d] px-3 py-2 align-top last:border-r-0">{inlineContent(row[cellIndex] ?? '')}</td>)}</tr>)}</tbody></table></div>;
     })}
     {live && <span className="inline-block h-3 w-1 animate-pulse bg-purple-300" aria-hidden="true" />}
   </div>;

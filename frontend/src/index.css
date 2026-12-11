@@ -167,10 +167,9 @@ html[data-color-mode='light'] [class~="text-white"] { color: var(--theme-text-10
   color: #fbbf24 !important;
 }
 
-/* AI CLI 实时回答统一使用黑色文字；仅限实时预览，不改变历史回复配色。 */
-.ai-live-output,
-.ai-live-output * {
-  color: #000 !important;
+/* 实时回答位于深色工作区；仅设置正文默认色，不覆盖标题、链接和代码的语义颜色。 */
+.ai-live-output {
+  color: #f3f4f6;
 }
 
 html[data-color-mode='light'] [class~="bg-blue-600"][class~="text-white"],

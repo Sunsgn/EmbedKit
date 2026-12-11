@@ -242,7 +242,7 @@ describe('ProjectCliChat', () => {
     expect(await screen.findByText('AI 正在检查工程')).toBeVisible();
     const liveOutput = await screen.findByLabelText('AI 实时输出');
     expect(liveOutput).toHaveTextContent('正在整理证据');
-    expect(liveOutput.firstElementChild).toHaveClass('ai-live-output', 'text-black');
+    expect(liveOutput.firstElementChild).toHaveClass('ai-live-output', 'text-gray-100');
     expect(screen.getByText(/最近活动/)).toBeVisible();
     expect(getAiCliSession).toHaveBeenCalledWith('session-1');
   });
