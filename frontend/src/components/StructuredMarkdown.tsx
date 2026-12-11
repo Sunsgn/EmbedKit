@@ -45,11 +45,11 @@ export default function StructuredMarkdown({ content, live = false }: { content:
     {decorated.map(({ block, category, sectionCategory: activeCategory }, index) => {
       if (block.type === 'heading') {
         const headingClass = category === 'conclusion'
-          ? 'rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2 font-semibold text-amber-200'
+          ? 'rounded-md border border-amber-400/70 bg-amber-300/90 px-3 py-2 font-bold text-black'
           : category === 'analysis'
-            ? 'rounded-md border border-blue-400/25 bg-blue-400/[0.07] px-3 py-2 font-semibold text-blue-100'
+            ? 'rounded-md border border-blue-400/70 bg-blue-300/90 px-3 py-2 font-bold text-black'
             : 'pt-1 font-semibold text-gray-100';
-        return <h4 key={index} className={headingClass}>{category && <span aria-hidden="true" className={`mr-2 rounded px-1.5 py-0.5 text-[9px] uppercase tracking-wide ${category === 'conclusion' ? 'bg-amber-300/15 text-amber-200' : 'bg-blue-300/15 text-blue-200'}`}>{category === 'conclusion' ? '结论' : '分析'}</span>}{inlineContent(block.text)}</h4>;
+        return <h4 key={index} className={headingClass}>{category && <span aria-hidden="true" className="mr-2 rounded bg-black/10 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-black">{category === 'conclusion' ? '结论' : '分析'}</span>}{inlineContent(block.text)}</h4>;
       }
       const sectionClass = activeCategory === 'conclusion'
         ? 'border-l-2 border-amber-400/40 bg-amber-400/[0.04] px-3 py-1'

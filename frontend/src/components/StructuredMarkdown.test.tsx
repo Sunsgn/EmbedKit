@@ -9,9 +9,12 @@ describe('StructuredMarkdown response classification', () => {
     const analysisHeading = screen.getByRole('heading', { name: '分析' });
     const riskHeading = screen.getByRole('heading', { name: '风险与未知项' });
     const conclusionHeading = screen.getByRole('heading', { name: '结论' });
-    expect(within(analysisHeading).getByText('分析', { selector: 'span' })).toBeVisible();
+    expect(analysisHeading).toHaveClass('font-bold', 'text-black', 'bg-blue-300/90');
+    expect(riskHeading).toHaveClass('font-bold', 'text-black', 'bg-blue-300/90');
+    expect(conclusionHeading).toHaveClass('font-bold', 'text-black', 'bg-amber-300/90');
+    expect(within(analysisHeading).getByText('分析', { selector: 'span' })).toHaveClass('font-bold', 'text-black');
     expect(within(riskHeading).getByText('分析', { selector: 'span' })).toBeVisible();
-    expect(within(conclusionHeading).getByText('结论', { selector: 'span' })).toBeVisible();
+    expect(within(conclusionHeading).getByText('结论', { selector: 'span' })).toHaveClass('font-bold', 'text-black');
   });
 
   it('does not mislabel a recommendation or verification method as a conclusion', () => {
