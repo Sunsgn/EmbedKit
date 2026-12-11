@@ -7,6 +7,7 @@
   "scripts": {
     "start": "node proxy.js",
     "package:portable": "node scripts/build-portable-package.mjs",
+    "package:local-test": "node scripts/build-local-test-package.mjs",
     "constraints:status": "node scripts/agent-cli.mjs constraints status --json",
     "diagnostics:export": "node scripts/agent-cli.mjs diagnostics export",
     "test": "node --test",
