@@ -31,7 +31,7 @@ const requireAdditionalDirectories = async (created: AiCliSession, expectedCount
   throw new Error('当前 Local Agent 未确认其他项目路径，请更新 Local Agent 后重新连接。');
 };
 
-export default function ProjectCliChat({ project, binding, relatedProjects = Array(), preferredToolId = '', preferredModel = '', availableTools }: { project: EngineeringProject; binding: ProjectLocalBinding | null; relatedProjects?: Array<RelatedAiProjectPath>; preferredToolId?: string; preferredModel?: string; availableTools?: AiCliTool[] | null }) {
+export default function ProjectCliChat({ project, binding, relatedProjects = Array(), preferredToolId = '', preferredModel = '', availableTools, onObservedModel }: { project: EngineeringProject; binding: ProjectLocalBinding | null; relatedProjects?: Array<RelatedAiProjectPath>; preferredToolId?: string; preferredModel?: string; availableTools?: AiCliTool[] | null; onObservedModel?: (projectId: string, toolId: string, model: string) => void }) {
   const summaryScopeId = `project:${project.id}`;
   const [tools, setTools] = useState<AiCliTool[]>([]), [toolId, setToolId] = useState(''), [session, setSession] = useState<AiCliSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]), [input, setInput] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true), [connecting, setConnecting] = useState(false), [running, setRunning] = useState(false), [authorizing, setAuthorizing] = useState(false);
@@ -54,6 +54,10 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
     ...linkedPaths.map(item => ({ ...item, source: 'linked-path' as const })),
   ], [project.id, relatedProjects, linkedPaths]);
   const additionalProjectBindingIds = useMemo(() => eligibleRelatedProjects.filter(item => selectedRelatedProjectIds.includes(item.id)).slice(0, MAX_AI_RELATED_PROJECTS).map(item => item.bindingId), [eligibleRelatedProjects, selectedRelatedProjectIds]);
+  const actualModel = session?.actualModel || '';
+  useEffect(() => {
+    onObservedModel?.(project.id, session?.toolId || '', actualModel);
+  }, [actualModel, onObservedModel, project.id, session?.toolId]);
   const activeSessionId = session?.id ?? '';
   const summaryMessagesRef = useRef<ChatMessage[]>([]);
   const summaryIdRef = useRef(createChatSessionSummaryId(`project-${project.id}`));

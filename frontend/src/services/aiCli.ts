@@ -4,10 +4,10 @@ import { AGENT_ROUTES, AI_CLI_PROMPT_MAX_CHARS } from '../../../contracts/agent-
 
 export { AI_CLI_PROMPT_MAX_CHARS };
 
-export interface AiCliTool { id: string; name: string; available: boolean; version: string }
+export interface AiCliTool { id: string; name: string; available: boolean; version: string; configuredModel?: string }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';
 export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number; preview?: string }
-export interface AiCliSession { id: string; toolId: string; toolName: string; model?: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; additionalDirectoryCount?: number; activity?: AiCliActivity; lastMessage?: { role: 'assistant'; content: string } }
+export interface AiCliSession { id: string; toolId: string; toolName: string; model?: string; actualModel?: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; additionalDirectoryCount?: number; activity?: AiCliActivity; lastMessage?: { role: 'assistant'; content: string } }
 export const listAiCliTools = () => agentRequest<{ schemaVersion: 1; tools: Array<AiCliTool> }>(agentPaths.aiCliTools);
 export const createAiCliSession = (toolId: string, directorySelectionId = '', sourceSessionId = '', projectBindingId = '', model = '', additionalProjectBindingIds: Array<string> = Array()) => agentRequest<AiCliSession>(agentPaths.aiCliSessions, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ toolId, directorySelectionId, sourceSessionId, projectBindingId, model, additionalProjectBindingIds }) }, 20_000);
 export const getAiCliSession = (sessionId: string) => agentRequest<AiCliSession>(agentPaths.aiCliSession(sessionId));

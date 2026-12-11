@@ -6,9 +6,32 @@ import { mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createAiCliService, defaultAiCliAdapters, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, MAX_AI_CLI_ADDITIONAL_DIRECTORIES, resolveAiCliArgs } from './ai-cli-service.js';
+import { readCodexConfiguredModel, readCodexTurnModel } from './codex-session-model.js';
 
 test('defaults AI CLI inactivity monitoring to thirty minutes', () => {
   assert.equal(DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, 30 * 60 * 1000);
+});
+
+test('reads the top-level Codex model and observes the matching turn model separately', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-codex-model-'));
+  try {
+    const config = join(root, 'config.toml');
+    const day = join(root, '2026', '01', '05');
+    await mkdir(day, { recursive: true });
+    await writeFile(config, 'model = "configured-model" # default\r\n[profiles.other]\nmodel = "other"');
+    assert.equal(await readCodexConfiguredModel(config), 'configured-model');
+    await writeFile(config, 'profile = "other"\nmodel = "configured-model"\n[profiles.other]\nmodel = "other"');
+    assert.equal(await readCodexConfiguredModel(config), '');
+    const thread = '7f21862b-f8f2-420b-8991-89bf730e4fa9';
+    await writeFile(join(day, `rollout-fixture-${thread}.jsonl`), [
+      JSON.stringify({ type: 'turn_context', timestamp: '2026-01-05T09:00:00.000Z', payload: { model: 'older-model' } }),
+      JSON.stringify({ type: 'turn_context', timestamp: '2026-01-05T10:00:00.000Z', payload: { model: 'actual-model' } }),
+    ].join('\n'));
+    const context = { createdAt: '2026-01-05T09:00:00Z', startedAt: '2026-01-05T09:59:59Z', sessionsDirectory: root };
+    assert.equal(await readCodexTurnModel(thread, context), 'actual-model');
+    assert.equal(await readCodexTurnModel(thread, { ...context, startedAt: '2026-01-05T11:00:00Z' }), '');
+    assert.equal(await readCodexTurnModel('../foreign', context), '');
+  } finally { await rm(root, { recursive: true, force: true }); }
 });
 
 test('finds the OpenCode npm executable from a Windows PATH directory', async () => {

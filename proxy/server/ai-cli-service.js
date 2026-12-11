@@ -3,6 +3,7 @@ import { spawn } from 'child_process';
 import { access, lstat, realpath, stat } from 'fs/promises';
 import { delimiter, join } from 'path';
 import { AI_CLI_PROMPT_MAX_CHARS } from '../../contracts/agent-api.js';
+import { readCodexConfiguredModel, readCodexTurnModel } from './codex-session-model.js';
 import { MERGED_CONSTRAINT_PATH, mergedConstraintPromptPrefix } from './project-constraint-merged.js';
 
 export const AI_CLI_API_VERSION = 1;
@@ -26,6 +27,7 @@ const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
 4. 结论保持可执行，并尽量附源码、日志、命令或原始数据位置。`;
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
+const reportedModel = value => typeof value === 'string' && AI_CLI_MODEL_PATTERN.test(value) ? value : '';
 const normalizeAdditionalBindingIds = value => {
   if (value === undefined) return Array();
   if (!Array.isArray(value) || value.length > MAX_AI_CLI_ADDITIONAL_DIRECTORIES) throw new Error(`AI CLI additional project bindings must be an array with at most ${MAX_AI_CLI_ADDITIONAL_DIRECTORIES} entries`);
@@ -116,6 +118,8 @@ export const defaultAiCliAdapters = [
     args: session => session.vendorSessionId
       ? ['exec', 'resume', ...(session.model ? ['--model', session.model] : []), '-c', `sandbox_mode="${session.accessMode}"`, '-c', 'approval_policy="never"', '--json', '--skip-git-repo-check', session.vendorSessionId, '-']
       : ['exec', ...(session.model ? ['--model', session.model] : []), '-c', 'approval_policy="never"', '--json', '--sandbox', session.accessMode, '--skip-git-repo-check', '-C', session.cwd, '-'],
+    readTurnModel: readCodexTurnModel,
+    readConfiguredModel: readCodexConfiguredModel,
     parse(output) {
       let vendorSessionId = '', content = '';
       for (const line of output.split(/\r?\n/)) try { const event = JSON.parse(line); if (event.type === 'thread.started') vendorSessionId = event.thread_id || ''; if (event.type === 'item.completed' && event.item?.type === 'agent_message') content = event.item.text || content; } catch { /* ignore non-JSON diagnostics */ }
@@ -127,7 +131,11 @@ export const defaultAiCliAdapters = [
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
-    parse(output) { const value = JSON.parse(output.trim()); return { vendorSessionId: value.session_id || '', content: value.result || '' }; },
+    parse(output) {
+      const value = JSON.parse(output.trim());
+      const models = Object.keys(value.modelUsage ?? {});
+      return { vendorSessionId: value.session_id || '', content: value.result || '', actualModel: models.length === 1 ? models[0] : '' };
+    },
   },
   {
     id: 'opencode', name: 'OpenCode CLI', versionArgs: ['--version'],
@@ -185,7 +193,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   let detectedTools = null;
   const publicSession = session => {
     const execution = running.get(session.id);
-    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, additionalDirectoryCount: session.additionalCwds.length, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
+    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, actualModel: session.actualModel || undefined, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, additionalDirectoryCount: session.additionalCwds.length, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
   };
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
   const reserveSessionSlot = () => {
@@ -200,12 +208,14 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const results = await Promise.all(adapters.map(async adapter => {
       const executable = await adapter.resolve(platform);
       if (!executable) return { id: adapter.id, name: adapter.name, available: false, version: '' };
-      return await new Promise(resolve => {
+      const detected = await new Promise(resolve => {
         const child = processSpawner(executable, adapter.versionArgs, { windowsHide: true, shell: false }); let output = '', settled = false;
         const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '' }); };
         const append = chunk => { output += chunk.toString().slice(0, 500 - output.length); };
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
+      const configuredModel = detected.available ? reportedModel(await adapter.readConfiguredModel?.()) : '';
+      return configuredModel ? { ...detected, configuredModel } : detected;
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };
@@ -258,7 +268,11 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };
       running.set(id, execution); let stdout = '', stderr = '', outputBytes = 0, capturedOutputBytes = 0, settled = false, activityBuffer = '', discardingJsonlLine = false;
       let idleTimer;
-      const finish = (error, code, signal) => { if (settled) return; settled = true; cancelTimeout(idleTimer); running.delete(id); if (error) { reject(error instanceof AiCliRequestError ? error : new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; } const diagnostic = structuredCliDiagnostic(stdout) || stderr.trim().slice(0, 1000); if (code === null) { if (execution.stopReason) { reject(new AiCliRequestError(execution.stopReason === 'cancelled' ? 'AI CLI request was cancelled' : 'AI CLI session was closed', { code: execution.stopReason === 'cancelled' ? 'AI_CLI_CANCELLED' : 'AI_CLI_SESSION_CLOSED', statusCode: 409 })); return; } reject(new AiCliRequestError(`AI CLI process was terminated${signal ? ` by ${signal}` : ' before returning an exit code'}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_TERMINATED', statusCode: 502 })); return; } if (code !== 0) { reject(new AiCliRequestError(`AI CLI exited with code ${code}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_EXITED', statusCode: 502 })); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); const message = { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) }; session.vendorSessionId = result.vendorSessionId || session.vendorSessionId; session.turnCount += 1; session.lastMessage = message; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message }); } catch (parseError) { reject(new AiCliRequestError(`AI CLI output could not be parsed: ${parseError.message}`, { code: 'AI_CLI_INVALID_OUTPUT', statusCode: 502 })); } };
+      const finish = async (error, code, signal) => { if (settled) return; settled = true; cancelTimeout(idleTimer); if (error || code !== 0) running.delete(id); if (error) { reject(error instanceof AiCliRequestError ? error : new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; } const diagnostic = structuredCliDiagnostic(stdout) || stderr.trim().slice(0, 1000); if (code === null) { if (execution.stopReason) { reject(new AiCliRequestError(execution.stopReason === 'cancelled' ? 'AI CLI request was cancelled' : 'AI CLI session was closed', { code: execution.stopReason === 'cancelled' ? 'AI_CLI_CANCELLED' : 'AI_CLI_SESSION_CLOSED', statusCode: 409 })); return; } reject(new AiCliRequestError(`AI CLI process was terminated${signal ? ` by ${signal}` : ' before returning an exit code'}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_TERMINATED', statusCode: 502 })); return; } if (code !== 0) { reject(new AiCliRequestError(`AI CLI exited with code ${code}${diagnostic ? `: ${diagnostic}` : ''}`, { code: 'AI_CLI_EXITED', statusCode: 502 })); return; } try { const result = session.adapter.parse(stdout); if (!result.content) throw new Error('AI CLI returned no assistant message'); const message = { role: 'assistant', content: result.content.slice(0, MAX_OUTPUT_BYTES) }; session.vendorSessionId = result.vendorSessionId || session.vendorSessionId;
+        const observed = result.actualModel || (await session.adapter.readTurnModel?.(session.vendorSessionId, { createdAt: session.createdAt, startedAt }).catch(() => ''));
+        session.actualModel = reportedModel(observed);
+        running.delete(id);
+        session.turnCount += 1; session.lastMessage = message; session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS; resolve({ schemaVersion: AI_CLI_API_VERSION, session: publicSession(session), message }); } catch (parseError) { running.delete(id); reject(new AiCliRequestError(`AI CLI output could not be parsed: ${parseError.message}`, { code: 'AI_CLI_INVALID_OUTPUT', statusCode: 502 })); } };
       const armIdleTimer = () => { cancelTimeout(idleTimer); idleTimer = scheduleTimeout(() => { finish(new AiCliRequestError(`AI CLI produced no output for ${Math.ceil(effectiveIdleTimeoutMs / 60_000)} minute(s); the session remains available and the idle timeout can be adjusted`, { code: 'AI_CLI_TIMEOUT', statusCode: 504 })); child.kill(); }, effectiveIdleTimeoutMs); };
       const updateActivity = text => {
         activityBuffer += text;

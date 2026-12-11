@@ -130,6 +130,23 @@ describe('EngineeringProjectsPage', () => {
     expect(listAiCliTools).toHaveBeenCalledTimes(2);
   });
 
+  it('shows the detected configured model in the main workspace model field', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValueOnce({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1', configuredModel: 'configured-model' }] });
+    renderPage();
+    const model = await screen.findByPlaceholderText('configured-model');
+    expect(model).toHaveValue('');
+    expect(model).toHaveAccessibleName('AI 具体模型');
+  });
+
+  it('prioritizes the active session model evidence over the CLI configuration', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValueOnce({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1', configuredModel: 'configured-model' }] });
+    vi.mocked(createAiCliSession).mockResolvedValueOnce({ id: 'session-1', toolId: 'codex', toolName: 'Codex CLI', actualModel: 'used-model', state: 'ready', turnCount: 1, createdAt: '', updatedAt: '', expiresAt: '' });
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:/firmware', bindingId: 'binding-first', verifiedAt: '' }]));
+    renderPage();
+    const model = await screen.findByPlaceholderText('used-model');
+    expect(model).toHaveValue('');
+  });
+
   it('keeps the last detected tool and model when a later detection temporarily fails', async () => {
     renderPage();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'AI 工具选择' })).toHaveValue('codex'));
