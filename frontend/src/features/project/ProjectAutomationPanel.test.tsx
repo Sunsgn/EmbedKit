@@ -1,12 +1,14 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EngineeringProject } from '../../types/product';
-import { createProjectInspectionTask, listProjectInspectionRuns, listProjectInspectionTasks, runProjectInspectionWorkflow, updateProjectInspectionTask } from '../../services/projectInspections';
+import { controlProjectInspectionWorkflow, createProjectInspectionTask, getProjectInspectionWorkflowStatus, listProjectInspectionRuns, listProjectInspectionTasks, runProjectInspectionWorkflow, updateProjectInspectionTask } from '../../services/projectInspections';
 import ProjectAutomationPanel from './ProjectAutomationPanel';
 
 vi.mock('../../services/projectInspections', async importOriginal => ({
   ...(await importOriginal<typeof import('../../services/projectInspections')>()),
   createProjectInspectionTask: vi.fn(),
+  controlProjectInspectionWorkflow: vi.fn(),
+  getProjectInspectionWorkflowStatus: vi.fn(),
   deleteProjectInspectionTask: vi.fn(),
   listProjectInspectionRuns: vi.fn(),
   listProjectInspectionTasks: vi.fn(),
@@ -64,6 +66,28 @@ describe('ProjectAutomationPanel workflow', () => {
     await waitFor(() => expect(updateProjectInspectionTask).toHaveBeenCalledWith('first', { workflowPosition: 1 }));
     expect(screen.getByRole('button', { name: '上移 结构检查' })).toBeDisabled();
     expect(screen.getByRole('button', { name: '下移 报告检查' })).toBeDisabled();
+  });
+
+  it('requests a pause and exposes resume while the current task is finishing', async () => {
+    const running = { schemaVersion: 1 as const, state: 'running' as const, completed: 0, total: 3, currentTaskName: '结构检查' };
+    vi.mocked(getProjectInspectionWorkflowStatus).mockResolvedValue(running);
+    vi.mocked(controlProjectInspectionWorkflow).mockResolvedValueOnce({ ...running, state: 'pausing' }).mockResolvedValueOnce(running);
+    render(<ProjectAutomationPanel project={project} binding={null} supported workflowControlSupported />);
+    fireEvent.click(await screen.findByRole('button', { name: '暂停流程' }));
+    expect(await screen.findByText(/等待当前任务结束后暂停/)).toBeVisible();
+    expect(controlProjectInspectionWorkflow).toHaveBeenCalledWith(project.id, 'pause');
+    fireEvent.click(screen.getByRole('button', { name: '继续流程' }));
+    expect(await screen.findByRole('button', { name: '暂停流程' })).toBeVisible();
+    expect(controlProjectInspectionWorkflow).toHaveBeenCalledWith(project.id, 'resume');
+  });
+
+  it('restores pause controls when reopening the page with a paused Agent workflow', async () => {
+    vi.mocked(getProjectInspectionWorkflowStatus).mockResolvedValue({ schemaVersion: 1, state: 'paused', completed: 1, total: 3 });
+    render(<ProjectAutomationPanel project={project} binding={null} supported workflowControlSupported />);
+    expect(await screen.findByRole('button', { name: '继续流程' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '停止流程' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '启动 AI 流程' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent('已暂停 · 已处理 1/3');
   });
 
   it('creates a real AI task with a prompt and selected CLI', async () => {

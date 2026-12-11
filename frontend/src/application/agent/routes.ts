@@ -41,6 +41,7 @@ export const agentPaths = Object.freeze({
   projectInspectionTask: (id: string) => AGENT_ROUTES.projectInspectionTaskUpdate.path.replace(':taskId', segment(id)),
   projectInspectionTaskRuns: (id: string) => AGENT_ROUTES.projectInspectionRunCreate.path.replace(':taskId', segment(id)),
   projectInspectionWorkflowRuns: (projectId: string) => AGENT_ROUTES.projectInspectionWorkflowRunCreate.path.replace(':projectId', segment(projectId)),
+  projectInspectionWorkflowControl: (projectId: string) => AGENT_ROUTES.projectInspectionWorkflowControl.path.replace(':projectId', segment(projectId)),
   projectInspectionRuns: (taskId = '') => `${AGENT_ROUTES.projectInspectionRuns.path}${taskId ? `?taskId=${segment(taskId)}` : ''}`,
   buildDetect: AGENT_ROUTES.buildDetect.path,
   buildJobs: AGENT_ROUTES.buildJobs.path,

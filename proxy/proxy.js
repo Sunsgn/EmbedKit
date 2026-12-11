@@ -223,10 +223,11 @@ const projectInspectionService = createProjectInspectionService({
   stateFile: PROJECT_INSPECTION_STATE_FILE,
   resolveProjectBinding: projectBindingService.resolve,
   scanProject: scanProjectDirectory,
-  executeAiTask: async task => {
+  executeAiTask: async (task, isCancelled) => {
     const session = await aiCliService.createSession({ toolId: task.toolId, projectBindingId: task.bindingId, model: task.model || '' });
     inspectionAiSessions.set(task.id, session.id);
     try {
+      if (isCancelled()) throw Object.assign(new Error('巡检流程已停止'), { code: 'AI_CLI_CANCELLED' });
       const result = await aiCliService.sendMessage(session.id, task.prompt, task.idleTimeoutMs, task.accessMode);
       return { sessionId: session.id, content: result.message.content };
     } finally { inspectionAiSessions.delete(task.id); aiCliService.close(session.id); }

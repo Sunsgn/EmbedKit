@@ -40,7 +40,7 @@ const publicRun = run => ({ ...run });
 export function createProjectInspectionService({ stateFile, resolveProjectBinding, scanProject, executeAiTask, cancelAiTask, now = Date.now, scheduleTimeout = setTimeout, cancelTimeout = clearTimeout } = {}) {
   if (!stateFile || typeof resolveProjectBinding !== 'function' || typeof scanProject !== 'function') throw new Error('Project inspection service dependencies are incomplete');
   let loaded = false, loadPromise = null, saveQueue = Promise.resolve(), timer = null;
-  let tasks = [], runs = [], active = new Map(), activeProjects = new Set();
+  let tasks = [], runs = [], active = new Map(), activeProjects = new Map();
 
   const orderedProjectTasks = (projectId, source = tasks) => source.filter(task => task.projectId === projectId).sort((left, right) => left.workflowOrder - right.workflowOrder || left.createdAt.localeCompare(right.createdAt) || left.id.localeCompare(right.id));
   const normalizeWorkflowOrder = () => {
@@ -82,7 +82,7 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
   };
   const planTimer = () => {
     if (timer) cancelTimeout(timer); timer = null;
-    const due = tasks.filter(task => task.enabled && task.nextRunAt).map(task => Date.parse(task.nextRunAt)).filter(Number.isFinite).sort((a, b) => a - b)[0];
+    const due = tasks.filter(task => task.enabled && task.nextRunAt && !activeProjects.has(task.projectId) && !active.has(task.id)).map(task => Date.parse(task.nextRunAt)).filter(Number.isFinite).sort((a, b) => a - b)[0];
     if (due === undefined) return;
     timer = scheduleTimeout(() => { timer = null; void runDue(); }, Math.max(0, Math.min(MAX_TIMER_MS, due - now())));
     timer?.unref?.();
@@ -104,23 +104,23 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       state: 'failed',
       startedAt: timestamp,
       endedAt: timestamp,
-      error: {
+      error: blockingRun ? {
         code: 'PROJECT_INSPECTION_PREVIOUS_TASK_FAILED',
         message: `前置任务“${blockingRun.taskName}”失败，当前任务未执行`,
-      },
-      blockedByRunId: blockingRun.id,
-      blockedByTaskId: blockingRun.taskId,
+      } : { code: 'PROJECT_INSPECTION_WORKFLOW_CANCELLED', message: '巡检流程已停止，当前任务未执行' },
+      blockedByRunId: blockingRun?.id,
+      blockedByTaskId: blockingRun?.taskId,
     };
     runs = [...runs, run].slice(-MAX_RUNS);
     finishSchedule(task);
     await save();
     return run;
   };
-  const runTask = async (taskId, trigger = 'manual', planAfterRun = true, withinWorkflow = false) => {
+  const runTask = async (taskId, trigger = 'manual', planAfterRun = true, workflow = null) => {
     await load();
     const task = tasks.find(item => item.id === taskId);
     if (!task) throw requestError('PROJECT_INSPECTION_TASK_MISSING', '工程巡检任务不存在', 404);
-    if (!withinWorkflow && activeProjects.has(task.projectId)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '该工程的 AI 巡检流程正在运行', 409);
+    if (!workflow && activeProjects.has(task.projectId)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '该工程的 AI 巡检流程正在运行', 409);
     if (active.has(taskId)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '该工程巡检正在运行', 409);
     const startedAt = new Date(now()).toISOString();
     const run = { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, id: randomUUID(), taskId, projectId: task.projectId, taskName: task.name, trigger, state: 'running', startedAt };
@@ -129,9 +129,11 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
     try { await save(); } catch (error) { active.delete(taskId); throw error; }
     const execution = (async () => {
       try {
+        const isCancelled = () => workflow?.cancelled === true;
+        if (isCancelled()) throw requestError('AI_CLI_CANCELLED', '巡检流程已停止');
         if (task.executor === 'ai') {
           if (typeof executeAiTask !== 'function') throw requestError('PROJECT_INSPECTION_AI_UNAVAILABLE', '当前 Local Agent 不支持 AI 自动巡检', 503);
-          const result = await executeAiTask(publicTask(task));
+          const result = await executeAiTask(publicTask(task), isCancelled);
           run.state = 'passed';
           run.aiResult = { toolId: task.toolId, model: task.model || undefined, accessMode: task.accessMode, content: String(result?.content || '').slice(0, MAX_AI_OUTPUT_CHARS), sessionId: result?.sessionId || undefined };
         } else {
@@ -153,23 +155,40 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
     })();
     active.set(taskId, execution); if (planAfterRun) planTimer(); return execution;
   };
+  const workflowStatus = projectId => {
+    const workflow = activeProjects.get(projectId);
+    return {
+      schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION,
+      state: !workflow ? 'idle' : workflow.cancelled ? 'stopping' : workflow.pause ? workflow.currentTask ? 'pausing' : 'paused' : 'running',
+      currentTaskName: workflow?.currentTask?.name,
+      completed: workflow?.completed ?? 0,
+      total: workflow?.total ?? 0,
+    };
+  };
   const runOrderedTasks = async (projectId, projectTasks, trigger) => {
     if (activeProjects.has(projectId)) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '该工程的 AI 巡检流程正在运行', 409);
-    activeProjects.add(projectId);
+    if (projectTasks.some(task => active.has(task.id))) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '该工程的巡检任务正在运行', 409);
+    const workflow = { pause: null, cancelled: false, currentTask: null, completed: 0, total: projectTasks.length };
+    activeProjects.set(projectId, workflow);
     const workflowRuns = [];
     try {
       let blockingRun = null;
       for (const task of projectTasks.sort((left, right) => left.workflowOrder - right.workflowOrder)) {
-        const run = blockingRun ? await recordBlockedRun(task, trigger, blockingRun) : await runTask(task.id, trigger, false, true);
+        while (workflow.pause && !blockingRun && !workflow.cancelled) await workflow.pause.wait;
+        workflow.currentTask = task;
+        const skipped = Boolean(blockingRun || workflow.cancelled);
+        const run = skipped ? await recordBlockedRun(task, trigger, blockingRun) : await runTask(task.id, trigger, false, workflow);
+        workflow.currentTask = null;
         workflowRuns.push(run);
-        if (!blockingRun && (run.state === 'failed' || run.state === 'interrupted')) blockingRun = run;
+        workflow.completed += 1;
+        if (!skipped && (run.state === 'failed' || run.state === 'interrupted')) blockingRun = run;
       }
-      return { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, projectId, state: blockingRun ? 'failed' : 'passed', runs: workflowRuns };
+      return { schemaVersion: PROJECT_INSPECTION_SCHEMA_VERSION, projectId, state: blockingRun ? 'failed' : workflow.cancelled ? 'cancelled' : 'passed', runs: workflowRuns };
     } finally { activeProjects.delete(projectId); planTimer(); }
   };
   async function runDue() {
     await load();
-    const timestamp = now(), due = tasks.filter(task => task.enabled && task.nextRunAt && Date.parse(task.nextRunAt) <= timestamp && !active.has(task.id));
+    const timestamp = now(), due = tasks.filter(task => task.enabled && task.nextRunAt && Date.parse(task.nextRunAt) <= timestamp && !active.has(task.id) && !activeProjects.has(task.projectId));
     const byProject = new Map();
     for (const task of due) byProject.set(task.projectId, [...(byProject.get(task.projectId) ?? []), task]);
     await Promise.allSettled([...byProject.entries()].map(([projectId, projectTasks]) => runOrderedTasks(projectId, projectTasks, 'schedule')));
@@ -218,8 +237,38 @@ export function createProjectInspectionService({ stateFile, resolveProjectBindin
       await save(); planTimer(); return publicTask(task);
     },
     async remove(id) { await load(); const removed = tasks.find(task => task.id === id); if (active.has(id) || (removed && activeProjects.has(removed.projectId))) throw requestError('PROJECT_INSPECTION_ALREADY_RUNNING', '请先等待巡检流程结束', 409); const before = tasks.length; tasks = tasks.filter(task => task.id !== id); if (tasks.length === before) return false; if (removed) orderedProjectTasks(removed.projectId).forEach((task, index) => { task.workflowOrder = index; }); await save(); planTimer(); return true; },
-    async runWorkflow(projectId) { await load(); const selected = orderedProjectTasks(boundedText(projectId, '工程标识', 160)).filter(task => task.enabled); if (!selected.length) throw requestError('PROJECT_INSPECTION_WORKFLOW_EMPTY', '没有已启用的 AI 巡检任务', 409); return runOrderedTasks(projectId, selected, 'manual'); },
-    async cancelWorkflow(projectId) { await load(); const normalized = boundedText(projectId, '工程标识', 160); if (!activeProjects.has(normalized)) return false; const running = orderedProjectTasks(normalized).find(task => active.has(task.id)); return Boolean(running && typeof cancelAiTask === 'function' && cancelAiTask(running.id)); },
+    async runWorkflow(projectId) { await load(); const normalized = boundedText(projectId, '工程标识', 160); const selected = orderedProjectTasks(normalized).filter(task => task.enabled); if (!selected.length) throw requestError('PROJECT_INSPECTION_WORKFLOW_EMPTY', '没有已启用的 AI 巡检任务', 409); return runOrderedTasks(normalized, selected, 'manual'); },
+    async getWorkflowStatus(projectId) { await load(); return workflowStatus(boundedText(projectId, '工程标识', 160)); },
+    async controlWorkflow(projectId, action) {
+      await load();
+      const normalized = boundedText(projectId, '工程标识', 160), workflow = activeProjects.get(normalized);
+      if (action !== 'pause' && action !== 'resume') throw requestError('PROJECT_INSPECTION_INVALID_INPUT', '巡检流程操作无效');
+      if (!workflow || workflow.cancelled) throw requestError('PROJECT_INSPECTION_NOT_RUNNING', '当前没有可暂停或继续的巡检流程', 409);
+      if (action === 'pause' && !workflow.pause) {
+        let release;
+        const wait = new Promise(resolve => { release = resolve; });
+        workflow.pause = { wait, release };
+        planTimer();
+      }
+      if (action === 'resume' && workflow.pause) {
+        workflow.pause.release();
+        workflow.pause = null;
+      }
+      return workflowStatus(normalized);
+    },
+    async cancelWorkflow(projectId) {
+      await load();
+      const normalized = boundedText(projectId, '工程标识', 160), workflow = activeProjects.get(normalized);
+      if (!workflow) {
+        const running = orderedProjectTasks(normalized).find(task => active.has(task.id));
+        return Boolean(running && cancelAiTask?.(running.id));
+      }
+      workflow.cancelled = true;
+      workflow.pause?.release();
+      workflow.pause = null;
+      if (workflow.currentTask) cancelAiTask?.(workflow.currentTask.id);
+      return true;
+    },
     run: runTask,
   };
 }

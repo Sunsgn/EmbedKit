@@ -36,6 +36,7 @@ export const AGENT_CAPABILITIES = Object.freeze({
   CONSTRAINT_HUB_PACKAGE_IMPORT: 'constraint-hub-package-import',
   AI_CLI: 'ai-cli',
   PROJECT_INSPECTIONS: 'project-inspections-v1',
+  PROJECT_INSPECTION_WORKFLOW_CONTROL: 'project-inspection-workflow-control-v1',
 });
 
 const route = (id, method, path, capability, options = {}) => Object.freeze({
@@ -100,6 +101,8 @@ export const AGENT_ROUTES = Object.freeze({
   projectInspectionRunCreate: route('project-inspections.run-create', 'POST', '/api/project-inspections/tasks/:taskId/runs', AGENT_CAPABILITIES.PROJECT_INSPECTIONS, { timeoutMs: 150_000 }),
   projectInspectionWorkflowRunCreate: route('project-inspections.workflow-run-create', 'POST', '/api/project-inspections/workflows/:projectId/runs', AGENT_CAPABILITIES.PROJECT_INSPECTIONS, { timeoutMs: 0 }),
   projectInspectionWorkflowRunCancel: route('project-inspections.workflow-run-cancel', 'DELETE', '/api/project-inspections/workflows/:projectId/runs', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
+  projectInspectionWorkflowStatus: route('project-inspections.workflow-status', 'GET', '/api/project-inspections/workflows/:projectId/control', AGENT_CAPABILITIES.PROJECT_INSPECTION_WORKFLOW_CONTROL),
+  projectInspectionWorkflowControl: route('project-inspections.workflow-control', 'POST', '/api/project-inspections/workflows/:projectId/control', AGENT_CAPABILITIES.PROJECT_INSPECTION_WORKFLOW_CONTROL),
   projectInspectionRuns: route('project-inspections.runs', 'GET', '/api/project-inspections/runs', AGENT_CAPABILITIES.PROJECT_INSPECTIONS),
   elfAnalyze: route('elf.analyze', 'GET', '/api/elf/analyze/:selectionId', AGENT_CAPABILITIES.ELF_ANALYSIS, { timeoutMs: 30_000 }),
   elfLookup: route('elf.lookup', 'GET', '/api/elf/analyses/:analysisId/lookup', AGENT_CAPABILITIES.ELF_ANALYSIS),

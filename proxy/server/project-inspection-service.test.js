@@ -129,6 +129,54 @@ test('runs AI automation tasks one at a time and blocks downstream work after a 
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+for (const action of ['resume', 'stop']) test(`pauses between tasks and can ${action} without rerunning completed work`, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-inspection-pause-'));
+  let startFirst, finishFirst, workflow;
+  const started = new Promise(resolve => { startFirst = resolve; });
+  const pending = new Promise(resolve => { finishFirst = resolve; });
+  const calls = [];
+  const service = createProjectInspectionService({
+    stateFile: join(root, 'state.json'),
+    resolveProjectBinding: async () => ({ path: root }),
+    scanProject: async () => scanResult('a'.repeat(64)),
+    executeAiTask: async task => {
+      calls.push(task.name);
+      if (task.name === 'first') { startFirst(); await pending; }
+      return { content: task.name };
+    },
+  });
+  try {
+    for (const name of ['second', 'first']) await service.create({ projectId: 'p', bindingId: 'b', name, executor: 'ai', toolId: 'codex', prompt: name });
+    workflow = service.runWorkflow('p');
+    await started;
+    assert.equal((await service.controlWorkflow('p', 'pause')).state, 'pausing');
+    finishFirst();
+    for (let attempt = 0; attempt < 50 && (await service.getWorkflowStatus('p')).state !== 'paused'; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
+    assert.deepEqual(await service.getWorkflowStatus('p'), { schemaVersion: 1, state: 'paused', currentTaskName: undefined, completed: 1, total: 2 });
+    assert.deepEqual(calls, ['first']);
+    await assert.rejects(service.runWorkflow('p'), { code: 'PROJECT_INSPECTION_ALREADY_RUNNING' });
+    if (action === 'resume') {
+      assert.equal((await service.controlWorkflow('p', 'resume')).state, 'running');
+      assert.equal((await workflow).state, 'passed');
+      assert.deepEqual(calls, ['first', 'second']);
+    } else {
+      assert.equal(await service.cancelWorkflow('p'), true);
+      const result = await workflow;
+      assert.equal(result.state, 'cancelled');
+      assert.equal(result.runs[1].error.code, 'PROJECT_INSPECTION_WORKFLOW_CANCELLED');
+      assert.deepEqual(calls, ['first']);
+    }
+    assert.equal((await service.getWorkflowStatus('p')).state, 'idle');
+    assert.equal((await service.listRuns()).find(run => run.taskName === 'first').aiResult.content, 'first');
+  } finally {
+    finishFirst();
+    await service.cancelWorkflow('p');
+    await workflow?.catch(() => undefined);
+    service.stop();
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
 test('cancels the active AI workflow task and preserves blocked downstream evidence', async () => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-ai-inspection-cancel-'));
   let rejectExecution;

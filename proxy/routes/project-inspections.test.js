@@ -25,3 +25,17 @@ test('returns structured inspection errors', async () => {
   await routes.find(route => route.id === 'project-inspections.task-delete').handler({ res: {}, match: ['', 'task-1'] });
   assert.deepEqual(response, { status: 409, body: { error: '任务运行中', code: 'PROJECT_INSPECTION_ALREADY_RUNNING' } });
 });
+
+test('exposes versioned workflow status and forwards pause actions', async () => {
+  const routes = [], replies = [];
+  registerProjectInspectionRoutes({ register: route => routes.push(route) }, {
+    jsonResponse: (_res, status, body) => replies.push({ status, body }),
+    readBody: async () => ({ action: 'pause' }),
+    service: {
+      getWorkflowStatus: async id => ({ schemaVersion: 1, projectId: id, state: 'running' }),
+      controlWorkflow: async (id, action) => ({ schemaVersion: 1, projectId: id, state: action === 'pause' ? 'pausing' : 'running' }),
+    },
+  });
+  for (const id of ['project-inspections.workflow-status', 'project-inspections.workflow-control']) await routes.find(route => route.id === id).handler({ req: {}, res: {}, match: ['', 'p%201'] });
+  assert.deepEqual(replies.map(({ status, body }) => [status, body.schemaVersion, body.projectId, body.state]), [[200, 1, 'p 1', 'running'], [200, 1, 'p 1', 'pausing']]);
+});
