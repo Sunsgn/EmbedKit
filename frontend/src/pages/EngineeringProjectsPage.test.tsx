@@ -235,6 +235,24 @@ describe('EngineeringProjectsPage', () => {
     expect(screen.queryByRole('dialog', { name: '导入已有工程目录' })).not.toBeInTheDocument();
   });
 
+  it('relocates an existing project without invoking or replacing generated constraints', async () => {
+    const constraintInstallation = { packageDigest: 'b'.repeat(64), installedAt: '2026-12-01T00:00:00.000Z', createdFiles: 67, updatedEntries: 1 };
+    localStorage.setItem('embedkit.project-local-bindings', JSON.stringify([{ projectId: project.id, path: 'D:\\old-firmware', bindingId: 'binding-existing', verifiedAt: '2026-12-01T00:00:00.000Z', constraintInstallation }]));
+    vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
+    renderPage(); await screen.findAllByText('控制器工程');
+    fireEvent.click(screen.getByRole('button', { name: '工程中心菜单' }));
+    fireEvent.click(screen.getByRole('button', { name: '更换项目目录' }));
+    fireEvent.click(await screen.findByRole('button', { name: '测试选择目录' }));
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
+    expect(installProjectConstraints).not.toHaveBeenCalled();
+    expect(rollbackProjectConstraints).not.toHaveBeenCalled();
+    expect(revokeProjectBinding).toHaveBeenCalledWith('binding-existing');
+    expect(JSON.parse(localStorage.getItem('embedkit.project-local-bindings') || '')).toEqual([
+      expect.objectContaining({ projectId: project.id, path: 'D:\\projects', bindingId: 'binding-1', constraintInstallation }),
+    ]);
+    expect(await screen.findByText(/工程目录已重新定位；原有约束文档未被调用或修改/)).toBeVisible();
+  });
+
   it('uses the same binding for an extended rescan after a truncated scan', async () => {
     const truncated = { ...project, inventory: { scannedAt: '2026-12-01T00:00:00.000Z', fileCount: 5000, directoryCount: 20, sourceFileCount: 100, configFileCount: 5, artifactCount: 0, maxFiles: 5000, maxDepth: 12, truncated: true, scanMode: 'standard' as const, unscannedDirectoryCount: 2, entries: [], warnings: ['已达到 5000 个文件上限'] } };
     vi.mocked(listEngineeringProjects).mockResolvedValue([truncated]);
