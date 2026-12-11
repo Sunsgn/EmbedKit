@@ -73,12 +73,13 @@ const NETWORK_STATE_FILE = process.env.EMBEDKIT_NETWORK_STATE_FILE || join(proce
 const AGENT_LOG_FILE = process.env.EMBEDKIT_AGENT_LOG_FILE || join(process.cwd(), '.embedkit-state', 'agent.log');
 const AGENT_LOG_MAX_BYTES = Number(process.env.EMBEDKIT_AGENT_LOG_MAX_BYTES || 1024 * 1024);
 const SOFTWARE_INSTALLATION_STATE_FILE = process.env.EMBEDKIT_SOFTWARE_STATE_FILE || join(process.cwd(), '.embedkit-state', 'software-installations.json');
-const PROJECT_BINDING_STATE_FILE = process.env.EMBEDKIT_PROJECT_BINDING_STATE_FILE || join(process.cwd(), '.embedkit-state', 'project-bindings.json');
 const PART_DOCUMENT_MAX_HTML_BYTES = 2 * 1024 * 1024;
 const PART_DOCUMENT_MAX_PDF_BYTES = 50 * 1024 * 1024;
 const PART_DOCUMENT_MAX_RESULTS = 24;
 const PART_DOCUMENT_CACHE_TTL_MS = 10 * 60 * 1000;
 const AGENT_DATA_ROOT = resolveAgentDataRoot();
+const PROJECT_BINDING_STATE_FILE = process.env.EMBEDKIT_PROJECT_BINDING_STATE_FILE || join(AGENT_DATA_ROOT, 'project-bindings.json');
+const LEGACY_PROJECT_BINDING_STATE_FILE = join(process.cwd(), '.embedkit-state', 'project-bindings.json');
 const PROJECT_INSPECTION_STATE_FILE = process.env.EMBEDKIT_PROJECT_INSPECTION_STATE_FILE || join(AGENT_DATA_ROOT, 'project-inspections', 'state.v1.json');
 const bundledConstraintRoot = join(import.meta.dirname, '..', 'constraints', 'project-template');
 const sourceConstraintRoot = join(import.meta.dirname, '..', 'project_files', 'docs', '嵌入式开发', 'V6.0_本地启动包', 'AI-Embedded-Constraints-V6-Runtime-MD');
@@ -215,7 +216,7 @@ const fileSelectionService = createFileSelectionService({
   maxChunkBytes: MAX_FILE_CHUNK_BYTES,
   ttlMs: FILE_SELECTION_TTL_MS,
 });
-const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE });
+const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE, legacyStateFiles: [LEGACY_PROJECT_BINDING_STATE_FILE] });
 const projectInspectionService = createProjectInspectionService({ stateFile: PROJECT_INSPECTION_STATE_FILE, resolveProjectBinding: projectBindingService.resolve, scanProject: scanProjectDirectory });
 const projectDirectoryService = createProjectDirectoryService({ getSelection: fileSelectionService.getSelection, createSelection: fileSelectionService.createSelection });
 const projectConstraintAuditor = createProjectConstraintAuditor({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection, toolVersion: AGENT_VERSION });

@@ -18,6 +18,24 @@ test('project bindings survive service restart and resolve without another picke
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
+test('migrates launch-directory binding state to the stable Agent data file', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-binding-'));
+  try {
+    const project = join(root, 'firmware');
+    const legacyStateFile = join(root, 'old-launch-directory', '.embedkit-state', 'project-bindings.json');
+    const stableStateFile = join(root, 'agent-data', 'project-bindings.json');
+    await mkdir(project);
+    const created = await createProjectBindingService({ stateFile: legacyStateFile }).create(project);
+
+    const migrated = await createProjectBindingService({ stateFile: stableStateFile, legacyStateFiles: [legacyStateFile] }).resolve(created.bindingId);
+    assert.equal(migrated.path, project);
+    assert.equal(JSON.parse(await readFile(stableStateFile, 'utf8')).bindings[0].bindingId, created.bindingId);
+
+    const restarted = await createProjectBindingService({ stateFile: stableStateFile }).resolve(created.bindingId);
+    assert.equal(restarted.path, project);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
 test('project bindings reject missing or moved roots and can be revoked', async () => {
   const root = await mkdtemp(join(tmpdir(), 'embedkit-binding-'));
   try {

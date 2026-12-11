@@ -9,21 +9,40 @@ const identityOf = info => `${String(info.dev)}:${String(info.ino)}`;
 const RETRYABLE_RENAME_CODES = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const wait = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
-export function createProjectBindingService({ stateFile, maxBindings = 128, now = Date.now, renameFile = rename, removeFile = rm, retryWait = wait } = {}) {
+export function createProjectBindingService({ stateFile, legacyStateFiles = [], maxBindings = 128, now = Date.now, renameFile = rename, removeFile = rm, retryWait = wait } = {}) {
   if (!stateFile) throw new Error('Project binding service requires a state file');
   let loaded = false;
   let loadPromise = null;
   let saveQueue = Promise.resolve();
   let bindings = [];
+  const parseBindings = text => {
+    const parsed = JSON.parse(text);
+    return parsed?.schemaVersion === PROJECT_BINDING_SCHEMA_VERSION && Array.isArray(parsed.bindings)
+      ? parsed.bindings.filter(item => item && typeof item.bindingId === 'string' && typeof item.canonicalRoot === 'string' && typeof item.rootIdentity === 'string' && typeof item.createdAt === 'string').slice(0, maxBindings)
+      : [];
+  };
   const load = async () => {
     if (loaded) return;
     if (!loadPromise) loadPromise = (async () => {
       try {
-        const parsed = JSON.parse(await readFile(stateFile, 'utf8'));
-        if (parsed?.schemaVersion === PROJECT_BINDING_SCHEMA_VERSION && Array.isArray(parsed.bindings)) bindings = parsed.bindings.filter(item => item && typeof item.bindingId === 'string' && typeof item.canonicalRoot === 'string' && typeof item.rootIdentity === 'string' && typeof item.createdAt === 'string').slice(0, maxBindings);
+        bindings = parseBindings(await readFile(stateFile, 'utf8'));
         loaded = true;
       } catch (error) {
-        if (error?.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+        if (error?.code !== 'ENOENT') {
+          if (!(error instanceof SyntaxError)) throw error;
+          loaded = true;
+          return;
+        }
+        for (const legacyStateFile of [...new Set(legacyStateFiles)].filter(file => file && file !== stateFile)) {
+          try {
+            bindings = parseBindings(await readFile(legacyStateFile, 'utf8'));
+            loaded = true;
+            await save();
+            return;
+          } catch (legacyError) {
+            if (legacyError?.code !== 'ENOENT' && !(legacyError instanceof SyntaxError)) throw legacyError;
+          }
+        }
         loaded = true;
       }
     })().finally(() => { loadPromise = null; });
