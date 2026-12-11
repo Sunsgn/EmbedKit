@@ -173,12 +173,14 @@ test('returns recoverable capacity when every retained session is running', asyn
   await Promise.allSettled(pending);
 });
 
-test('rejects oversized prompts before starting a process', async () => {
+test('classifies invalid prompts before starting a process', async () => {
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: [], resolve: async () => 'test-cli', args: () => [], parse: () => ({ content: 'ok' }) };
   const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };
   const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test' });
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
-  await assert.rejects(() => service.sendMessage(session.id, 'x'.repeat(16_001)), /1-16000/);
+  await assert.rejects(() => service.sendMessage(session.id, 'x'.repeat(16_001)), error => error.code === 'AI_CLI_PROMPT_TOO_LARGE' && error.statusCode === 400 && /16001.*16000/.test(error.message));
+  await assert.rejects(() => service.sendMessage(session.id, '   '), error => error.code === 'AI_CLI_PROMPT_EMPTY' && error.statusCode === 400);
+  await assert.rejects(() => service.sendMessage(session.id, 'invalid\0prompt'), error => error.code === 'AI_CLI_PROMPT_INVALID_CHARACTER' && error.statusCode === 400);
   await assert.rejects(() => service.sendMessage(session.id, 'valid', 59_999), /60000-3600000/);
   await assert.rejects(() => service.sendMessage(session.id, 'valid', 60_000, 'full-access'), /read-only, workspace-write, or elevated/);
 });

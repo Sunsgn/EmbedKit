@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Bot, FolderPlus, History, Loader2, Send, Settings, Square, Terminal, Trash2, Unlink, X } from 'lucide-react';
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
-import { cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
+import { AI_CLI_PROMPT_MAX_CHARS, cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
 import { clearProjectCliAuthorization, getProjectCliAuthorization, saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
@@ -14,6 +14,8 @@ import StructuredMarkdown from '../../components/StructuredMarkdown';
 
 type ChatMessage = { role: 'user' | 'assistant'; content: string; queueId?: string; queueState?: 'queued' | 'sending' | 'cancelled' };
 type QueuedCorrection = { id: string; prompt: string };
+const CORRECTION_PROMPT_PREFIX = '请在不丢失已有工程证据的前提下，按以下修正方向调整后续方案：\n\n';
+const buildCorrectionPrompt = (prompt: string) => `${CORRECTION_PROMPT_PREFIX}${prompt}`;
 export interface RelatedAiProjectPath { id: string; name: string; path: string; bindingId: string; source?: 'system-project' | 'linked-path' }
 type StoredCliSession = { schemaVersion: 1; sessionId: string; toolId: string; seenTurnCount: number };
 const storedSessionKey = (projectId: string) => `embedkit.project-cli-session.v1:${projectId}`;
@@ -219,6 +221,9 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const send = async () => {
     if (!session || !input.trim()) return;
     const prompt = input.trim(); setError('');
+    const outgoingPrompt = running ? buildCorrectionPrompt(prompt) : prompt;
+    if (outgoingPrompt.length > AI_CLI_PROMPT_MAX_CHARS) { setError(`当前${running ? '修正方向' : '任务内容'}发送后为 ${outgoingPrompt.length} 个字符，超过 ${AI_CLI_PROMPT_MAX_CHARS} 字符上限；请删减或拆分后重试。`); return; }
+    if (/\0/.test(outgoingPrompt)) { setError('任务内容包含不受支持的空字符，请移除后重试。'); return; }
     if (running) {
       if (correctionQueueRef.current.length >= 8) { setError('最多可排队 8 条修正方向，请等待当前结果后再继续。'); return; }
       setInput('');
@@ -250,7 +255,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       }
       const next = correctionQueueRef.current.shift(); setQueuedCorrections([...correctionQueueRef.current]);
       if (!next) break;
-      activePrompt = `请在不丢失已有工程证据的前提下，按以下修正方向调整后续方案：\n\n${next.prompt}`;
+      activePrompt = buildCorrectionPrompt(next.prompt);
       const correctionMessage: ChatMessage = { role: 'user', content: next.prompt };
       appendSummaryMessage(correctionMessage);
       updateMessages(value => value.map(message => message.queueId === next.id ? { ...message, queueState: 'sending' } : message));

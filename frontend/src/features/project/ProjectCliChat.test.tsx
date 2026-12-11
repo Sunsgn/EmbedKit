@@ -5,7 +5,7 @@ import { closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools,
 import { saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
 import { createProjectBinding, revokeProjectBinding } from '../../services/projectScan';
 
-vi.mock('../../services/aiCli', () => ({ listAiCliTools: vi.fn(), createAiCliSession: vi.fn(), getAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
+vi.mock('../../services/aiCli', () => ({ AI_CLI_PROMPT_MAX_CHARS: 16_000, listAiCliTools: vi.fn(), createAiCliSession: vi.fn(), getAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
 vi.mock('../../services/localFiles', () => ({ revokeLocalPath: vi.fn(() => Promise.resolve({ revoked: true })) }));
 vi.mock('../../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(() => Promise.resolve({ revoked: true })) }));
 vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <><span>目录重新授权</span><button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\external\\shared-hal', name: 'shared-hal', selectionId: 'selection-external', expiresAt: '2026-12-10T01:00:00.000Z' })}>选择未建档目录</button></> }));
@@ -42,6 +42,31 @@ describe('ProjectCliChat', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '第一行', 1_800_000, 'elevated');
+  });
+
+  it('keeps oversized prompts in the editor and reports an actionable local error', async () => {
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    const input = screen.getByRole('textbox', { name: '发送给命令行 AI' });
+    fireEvent.change(input, { target: { value: 'x'.repeat(16_001) } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    expect(await screen.findByText(/16001 个字符.*超过 16000/)).toBeVisible();
+    expect(input).toHaveValue('x'.repeat(16_001));
+    expect(sendAiCliMessage).not.toHaveBeenCalled();
+  });
+
+  it('includes the automatic correction prefix in the local prompt limit', async () => {
+    vi.mocked(sendAiCliMessage).mockReturnValue(new Promise(() => undefined));
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByText(/已自动连接当前工程/);
+    const input = screen.getByRole('textbox', { name: '发送给命令行 AI' });
+    fireEvent.change(input, { target: { value: '先执行长任务' } });
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    fireEvent.change(input, { target: { value: 'x'.repeat(16_000) } });
+    fireEvent.click(screen.getByRole('button', { name: '发送修正方向' }));
+    expect(await screen.findByText(/当前修正方向发送后.*超过 16000/)).toBeVisible();
+    expect(sendAiCliMessage).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText('修正方向已排队，不会暂停当前任务')).not.toBeInTheDocument();
   });
 
   it('persists and sends the adjustable inactivity timeout', async () => {

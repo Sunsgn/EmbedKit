@@ -1,6 +1,8 @@
 import { agentRequest, requestAgentRoute } from './agentClient';
 import { agentPaths } from '../application/agent/routes';
-import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
+import { AGENT_ROUTES, AI_CLI_PROMPT_MAX_CHARS } from '../../../contracts/agent-api.js';
+
+export { AI_CLI_PROMPT_MAX_CHARS };
 
 export interface AiCliTool { id: string; name: string; available: boolean; version: string }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';

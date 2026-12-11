@@ -1,4 +1,5 @@
 export const AGENT_PROTOCOL_VERSION = 1;
+export const AI_CLI_PROMPT_MAX_CHARS = 16_000;
 
 export const AGENT_CAPABILITIES = Object.freeze({
   SERIAL: 'serial',
