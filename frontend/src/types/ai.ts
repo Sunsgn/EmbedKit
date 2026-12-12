@@ -83,5 +83,6 @@ export interface AiConfig {
   apiKey: string;
   customEndpoint?: string;
   customApiKey?: string;
-  localProfiles?: Record<string, { model: string; apiKey: string }>;
+  localProfiles?: Record<string, { model: string; apiKey: string; updatedAt?: string }>;
+  persistSecrets?: boolean;
 }

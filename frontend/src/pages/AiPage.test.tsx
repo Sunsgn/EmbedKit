@@ -20,6 +20,7 @@ vi.mock('../services/aiCliPreferences', () => ({ clearAiCliPreferences: vi.fn() 
 describe('AiPage local Ollama availability', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('confirm', vi.fn(() => true));
     localStorage.clear();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.mocked(loadStoredAiConfig).mockReturnValue(null);
@@ -53,6 +54,13 @@ describe('AiPage local Ollama availability', () => {
 
     expect(detectLocalServers).not.toHaveBeenCalled();
     expect(screen.getByText(/云端模式：当前对话和你主动选择的图片/)).toBeVisible();
+  });
+
+  it('preserves an explicit schema v3 default Ollama configuration after reopening', async () => {
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 3, provider: 'local', model: 'qwen2.5:7b', apiKey: '', customEndpoint: 'http://127.0.0.1:9999/proxy/http://localhost:11434/v1/chat/completions', localProfiles: {} });
+    vi.mocked(detectLocalServers).mockResolvedValue([{ name: 'Ollama', url: 'http://localhost:11434', chatUrl: 'http://localhost:11434/v1/chat/completions', models: [{ id: 'qwen2.5:7b', name: 'qwen2.5:7b' }] }]);
+    render(<AiPage />);
+    expect(await screen.findByText(/Ollama: qwen2.5:7b/)).toBeVisible();
   });
 
   it('detects and clears local AI CLI configuration from optional AI settings', async () => {
@@ -143,12 +151,17 @@ describe('AiPage local Ollama availability', () => {
     expect(screen.getByPlaceholderText('Alpha Local API Key')).toHaveValue('');
     expect(screen.getByLabelText('Alpha Local 当前配置')).toHaveTextContent('API Key未配置');
 
-    fireEvent.click(screen.getByRole('button', { name: '清除当前服务配置' }));
+    vi.mocked(confirm).mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button', { name: '重置当前服务配置' }));
+    expect(document.querySelector('#ai-model-select')).toHaveValue('alpha-large');
+    vi.mocked(confirm).mockReturnValueOnce(true);
+    fireEvent.click(screen.getByRole('button', { name: '重置当前服务配置' }));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('其他服务及工程证据不会改变'));
     expect(document.querySelector('#ai-model-select')).toHaveValue('alpha-small');
     await waitFor(() => {
       const saved = vi.mocked(persistAiConfig).mock.calls.at(-1)?.[0];
       expect(saved?.localProfiles?.[alpha.chatUrl]).toBeUndefined();
-      expect(saved?.localProfiles?.[betaEndpoint]).toEqual({ model: 'beta-main', apiKey: 'beta-secret' });
+      expect(saved?.localProfiles?.[betaEndpoint]).toMatchObject({ model: 'beta-main', apiKey: 'beta-secret' });
     });
   });
 

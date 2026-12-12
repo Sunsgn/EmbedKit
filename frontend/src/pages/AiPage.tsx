@@ -53,9 +53,10 @@ const LOCAL_DISCOVERY_MAX_ATTEMPTS = 6;
 const LOCAL_DISCOVERY_INITIAL_DELAY_MS = 400;
 const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = ['openrouter', 'gemini', 'custom', 'local', 'huggingface'];
-const defaultAiConfig = (): AiConfig => ({ schemaVersion: 3, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '', localProfiles: {} });
+const defaultAiConfig = (): AiConfig => ({ schemaVersion: 3, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '', localProfiles: {}, persistSecrets: false });
 const NO_LOCAL_MODELS_MESSAGE = 'Ollama 服务已启动，但本机没有可用模型。请先运行 ollama pull qwen2.5:7b，完成后在 AI 设置中点击“刷新”。';
 const maskedApiKey = (value: string) => value ? `••••${value.slice(-4)}` : '未配置';
+const localProfile = (model: string, apiKey: string) => ({ model, apiKey, updatedAt: new Date().toISOString() });
 
 const waitForLocalDiscoveryRetry = (delayMs: number, signal: AbortSignal) => new Promise<void>((resolve) => {
   if (signal.aborted) {
@@ -122,6 +123,7 @@ export default function AiPage() {
   const [cliTools, setCliTools] = useState<Array<AiCliTool>>(Array());
   const [cliToolsLoading, setCliToolsLoading] = useState(false);
   const [cliToolsError, setCliToolsError] = useState('');
+  const [configNotice, setConfigNotice] = useState('');
   const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary('assistant'));
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -131,7 +133,7 @@ export default function AiPage() {
     try {
       const parsed = loadStoredAiConfig();
       if (parsed) {
-        const legacyDefault = parsed.schemaVersion !== 2 && (
+        const legacyDefault = parsed.schemaVersion === undefined && (
           (parsed.provider === 'huggingface' && !parsed.apiKey)
           || (parsed.provider === 'local' && parsed.model === 'qwen2.5:7b' && parsed.customEndpoint === DEFAULT_LOCAL_ENDPOINT)
         );
@@ -178,8 +180,10 @@ export default function AiPage() {
       const selected = selectedServer && selectedModel ? { server: selectedServer, model: selectedModel } : available[0];
       const endpoint = localProxyUrl(selected.server.chatUrl);
       const apiKey = storedProfile?.apiKey ?? previous.customApiKey ?? '';
-      const localProfiles = storedProfile ? { ...previous.localProfiles, [selected.server.chatUrl]: storedProfile } : previous.localProfiles;
-      return previous.model === selected.model.id && previous.customEndpoint === endpoint && previous.customApiKey === apiKey
+      const needsProfileCanonicalization = Boolean(storedProfile && !previous.localProfiles?.[selected.server.chatUrl]);
+      const localProfiles = storedProfile ? { ...previous.localProfiles, [selected.server.chatUrl]: localProfile(storedProfile.model, storedProfile.apiKey) } : previous.localProfiles;
+      if (storedProfile && previous.customEndpoint && previous.customEndpoint !== selected.server.chatUrl) delete localProfiles?.[previous.customEndpoint];
+      return previous.model === selected.model.id && previous.customEndpoint === endpoint && previous.customApiKey === apiKey && !needsProfileCanonicalization
         ? previous
         : { ...previous, model: selected.model.id, customEndpoint: endpoint, customApiKey: apiKey, localProfiles };
     });
@@ -383,13 +387,17 @@ export default function AiPage() {
   };
 
   const handleClearConfig = () => {
+    if (!window.confirm('删除全部 AI 服务配置？工程、分析报告和会话证据不会删除。')) return;
     setConfig(defaultAiConfig());
     clearStoredAiConfig();
+    setConfigNotice('已删除全部 AI 服务配置；工程与分析证据未改变');
   };
 
   const handleClearApiKeys = () => {
+    if (!window.confirm('删除所有 AI 服务的 API Key？模型、端点和工程证据会保留。')) return;
     setConfig(previous => ({ ...previous, apiKey: '', customApiKey: '', localProfiles: Object.fromEntries(Object.entries(previous.localProfiles ?? {}).map(([endpoint, profile]) => [endpoint, { ...profile, apiKey: '' }])) }));
     clearStoredAiApiKeys();
+    setConfigNotice('已删除所有 API Key；模型、端点和工程证据未改变');
   };
 
   const refreshCliTools = useCallback(async () => {
@@ -762,7 +770,7 @@ export default function AiPage() {
                       type="button"
                       onClick={() => {
                         if (key === 'local') setServerLoading(true);
-                        setConfig(prev => ({ ...prev, schemaVersion: 2, provider: key, model: p.defaultModel, apiKey: key === prev.provider ? prev.apiKey : '' }));
+                        setConfig(prev => ({ ...prev, schemaVersion: 3, provider: key, model: p.defaultModel, apiKey: key === prev.provider ? prev.apiKey : '' }));
                       }}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-sm transition-all ${isActive ? 'bg-blue-500/20 border-blue-500 text-blue-300' : 'bg-[#0d1117] border-[#30363d] text-gray-400 hover:border-gray-600'}`}
                     >
@@ -873,6 +881,7 @@ export default function AiPage() {
                           onClick={() => {
                             const firstModel = server.models[0];
                             if (firstModel) {
+                              if (!config.localProfiles?.[server.chatUrl] && Object.keys(config.localProfiles ?? {}).length >= 16) setConfigNotice('已达到 16 个服务配置上限；保存新配置时将移除最久未更新的服务配置');
                               setConfig(prev => ({
                                 ...prev,
                                 model: prev.localProfiles?.[server.chatUrl]?.model && server.models.some(model => model.id === prev.localProfiles?.[server.chatUrl]?.model) ? prev.localProfiles[server.chatUrl].model : firstModel.id,
@@ -937,15 +946,20 @@ export default function AiPage() {
                     onChange={(e) => setConfig(prev => ({
                       ...prev,
                       customApiKey: e.target.value,
-                      ...(selectedLocalServer ? { localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: { model: prev.model, apiKey: e.target.value } } } : {}),
+                      ...(selectedLocalServer ? { localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: localProfile(prev.model, e.target.value) } } : {}),
                     }))}
                     placeholder={localServerNeedsKey ? `${selectedLocalServer?.name || '本地服务器'} API Key` : 'Ollama 不需要 API Key'}
                     className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 outline-none focus:border-blue-500"
                   />
                   {selectedLocalServer && <div className="mt-2 flex flex-wrap justify-end gap-3 text-xs">
-                    <button type="button" disabled={!config.customApiKey} onClick={() => setConfig(prev => ({ ...prev, customApiKey: '', localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: { model: prev.model, apiKey: '' } } }))} className="text-yellow-300 hover:text-yellow-200 disabled:cursor-not-allowed disabled:opacity-40">清除当前服务 Key</button>
-                    <button type="button" onClick={() => setConfig(prev => ({ ...prev, model: selectedLocalServer.models[0]?.id ?? prev.model, customApiKey: '', localProfiles: Object.fromEntries(Object.entries(prev.localProfiles ?? {}).filter(([endpoint]) => endpoint !== selectedLocalServer.chatUrl && endpoint !== prev.customEndpoint)) }))} className="text-red-300 hover:text-red-200">清除当前服务配置</button>
+                    <button type="button" disabled={!config.customApiKey} onClick={() => { setConfig(prev => ({ ...prev, customApiKey: '', localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: localProfile(prev.model, '') } })); setConfigNotice('已清除当前服务 Key；模型与其他服务配置未改变'); }} className="text-yellow-300 hover:text-yellow-200 disabled:cursor-not-allowed disabled:opacity-40">清除当前服务 Key</button>
+                    <button type="button" onClick={() => { if (!window.confirm(`重置 ${selectedLocalServer.name} 的模型和 Key？其他服务及工程证据不会改变。`)) return; setConfig(prev => ({ ...prev, model: selectedLocalServer.models[0]?.id ?? prev.model, customApiKey: '', localProfiles: Object.fromEntries(Object.entries(prev.localProfiles ?? {}).filter(([endpoint]) => endpoint !== selectedLocalServer.chatUrl && endpoint !== prev.customEndpoint)) })); setConfigNotice('已重置当前服务配置；其他服务和工程证据未改变'); }} className="text-red-300 hover:text-red-200">重置当前服务配置</button>
                   </div>}
+                  <label className="mt-3 flex items-start gap-2 rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-gray-300">
+                    <input type="checkbox" checked={config.persistSecrets ?? true} onChange={event => setConfig(prev => ({ ...prev, persistSecrets: event.target.checked }))} className="mt-0.5" />
+                    <span><b className="block font-medium">在此浏览器中记住 API Key</b><small className="mt-0.5 block text-[10px] leading-4 text-gray-500">关闭时 Key 只保留到当前浏览器会话，模型与端点仍会保存；旧配置保持原有策略，直到你修改此选项。</small></span>
+                  </label>
+                  <p className="mt-2 text-[10px] text-gray-600">最多保留 16 个本地服务配置；超出时按最近更新时间保留最新配置。</p>
                 </div>
 
                 {/* CORS Instructions */}
@@ -981,7 +995,7 @@ export default function AiPage() {
                   setConfig(prev => ({
                     ...prev,
                     model: nextModel,
-                    ...(selectedLocalServer ? { localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: { model: nextModel, apiKey: prev.customApiKey ?? '' } } } : {}),
+                    ...(selectedLocalServer ? { localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: localProfile(nextModel, prev.customApiKey ?? '') } } : {}),
                   }));
                 }}
                 className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
@@ -992,6 +1006,8 @@ export default function AiPage() {
                 ))}
               </select>
             </div>
+
+            {configNotice && <p role="status" className="mb-3 rounded border border-green-500/20 bg-green-500/5 px-3 py-2 text-xs text-green-300">{configNotice}</p>}
 
             {/* Status & Actions */}
             <div className="flex items-center justify-between">

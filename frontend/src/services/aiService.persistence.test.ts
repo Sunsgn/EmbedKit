@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { clearStoredAiApiKeys, loadStoredAiConfig, persistAiConfig } from './aiService';
+import { clearStoredAiApiKeys, clearStoredAiConfig, loadStoredAiConfig, persistAiConfig } from './aiService';
 
 describe('AI service configuration persistence', () => {
   beforeEach(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -31,5 +31,34 @@ describe('AI service configuration persistence', () => {
       'http://localhost:8001/v1/chat/completions': { model: 'model-a', apiKey: '' },
       'http://localhost:8002/v1/chat/completions': { model: 'model-b', apiKey: '' },
     } });
+  });
+
+  it('keeps secrets in session storage when browser persistence is disabled and restores them on reload', () => {
+    const endpoint = 'http://localhost:8001/v1/chat/completions';
+    persistAiConfig({ schemaVersion: 3, provider: 'local', model: 'model-a', apiKey: 'cloud-key', customApiKey: 'local-key', persistSecrets: false, localProfiles: {
+      [endpoint]: { model: 'model-a', apiKey: 'local-key' },
+    } });
+    expect(localStorage.getItem('embedkit-ai-config')).not.toContain('cloud-key');
+    expect(localStorage.getItem('embedkit-ai-config')).not.toContain('local-key');
+    expect(loadStoredAiConfig()).toMatchObject({ apiKey: 'cloud-key', customApiKey: 'local-key', localProfiles: { [endpoint]: { apiKey: 'local-key' } } });
+    sessionStorage.clear();
+    expect(loadStoredAiConfig()).toMatchObject({ apiKey: '', customApiKey: '', localProfiles: { [endpoint]: { apiKey: '' } } });
+  });
+
+  it('retains the sixteen most recently updated profiles at the documented boundary', () => {
+    const profiles = Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`http://localhost:${8000 + index}/v1/chat/completions`, { model: `model-${index}`, apiKey: '', updatedAt: new Date(2026, 0, index + 1).toISOString() }]));
+    persistAiConfig({ schemaVersion: 3, provider: 'local', model: 'model-16', apiKey: '', localProfiles: profiles });
+    const stored = loadStoredAiConfig()?.localProfiles ?? {};
+    expect(Object.keys(stored)).toHaveLength(16);
+    expect(stored['http://localhost:8000/v1/chat/completions']).toBeUndefined();
+    expect(stored['http://localhost:8016/v1/chat/completions']).toMatchObject({ model: 'model-16' });
+  });
+
+  it('does not change unrelated engineering evidence when AI configuration is saved or cleared', () => {
+    const evidence = JSON.stringify({ schemaVersion: 5, projects: [{ id: 'project-a', findings: ['verified'] }] });
+    localStorage.setItem('embedkit.build-analysis-records', evidence);
+    persistAiConfig({ schemaVersion: 3, provider: 'local', model: 'model-a', apiKey: '', localProfiles: {} });
+    clearStoredAiConfig();
+    expect(localStorage.getItem('embedkit.build-analysis-records')).toBe(evidence);
   });
 });

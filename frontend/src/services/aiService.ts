@@ -16,18 +16,21 @@ export function localProxyUrl(target: string): string {
 
 const AI_CONFIG_KEY = 'embedkit-ai-config';
 const AI_SECRETS_KEY = 'embedkit-ai-secrets';
-const MAX_LOCAL_PROFILES = 16;
+export const MAX_LOCAL_PROFILES = 16;
+type LocalProfile = NonNullable<AiConfig['localProfiles']>[string];
+interface StoredAiSecrets { apiKey?: string; customApiKey?: string; localProfileKeys?: Record<string, string> }
 
 function normalizeLocalProfiles(value: unknown): NonNullable<AiConfig['localProfiles']> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const entries: Array<[string, { model: string; apiKey: string }]> = Array();
-  for (const [endpoint, profile] of Object.entries(value).slice(0, MAX_LOCAL_PROFILES)) {
+  const entries: Array<[string, LocalProfile]> = Array();
+  for (const [endpoint, profile] of Object.entries(value)) {
     if (!/^https?:\/\//.test(endpoint) || endpoint.length > 2048 || !profile || typeof profile !== 'object') continue;
-    const candidate = profile as { model?: unknown; apiKey?: unknown };
+    const candidate = profile as { model?: unknown; apiKey?: unknown; updatedAt?: unknown };
     if (typeof candidate.model !== 'string' || candidate.model.length > 128 || typeof candidate.apiKey !== 'string' || candidate.apiKey.length > 4096) continue;
-    entries.push([endpoint, { model: candidate.model, apiKey: candidate.apiKey }]);
+    entries.push([endpoint, { model: candidate.model, apiKey: candidate.apiKey, ...(typeof candidate.updatedAt === 'string' && !Number.isNaN(Date.parse(candidate.updatedAt)) ? { updatedAt: candidate.updatedAt } : {}) }]);
   }
-  return Object.fromEntries(entries);
+  entries.sort((left, right) => (left[1].updatedAt ?? '').localeCompare(right[1].updatedAt ?? ''));
+  return Object.fromEntries(entries.slice(-MAX_LOCAL_PROFILES));
 }
 
 export function loadStoredAiConfig(): AiConfig | null {
@@ -35,12 +38,17 @@ export function loadStoredAiConfig(): AiConfig | null {
     const saved = localStorage.getItem(AI_CONFIG_KEY);
     if (!saved) return null;
     const config = JSON.parse(saved) as AiConfig;
-    const secrets = JSON.parse(sessionStorage.getItem(AI_SECRETS_KEY) || '{}') as Partial<AiConfig>;
-    const merged: AiConfig = { ...config, schemaVersion: 3, apiKey: config.apiKey || secrets.apiKey || '', customApiKey: config.customApiKey || secrets.customApiKey || '', localProfiles: normalizeLocalProfiles(config.localProfiles) };
+    const secrets = JSON.parse(sessionStorage.getItem(AI_SECRETS_KEY) || '{}') as StoredAiSecrets & Partial<AiConfig>;
+    const storedProfiles = normalizeLocalProfiles(config.localProfiles);
+    const sessionProfileKeys = secrets.localProfileKeys ?? Object.fromEntries(Object.entries(secrets.localProfiles ?? {}).map(([endpoint, profile]) => [endpoint, profile.apiKey]));
+    const mergedProfiles = Object.fromEntries(Object.entries(storedProfiles).map(([endpoint, profile]) => [endpoint, { ...profile, apiKey: profile.apiKey || sessionProfileKeys[endpoint] || '' }]));
+    const merged: AiConfig = { ...config, schemaVersion: 3, persistSecrets: config.persistSecrets ?? true, apiKey: config.apiKey || secrets.apiKey || '', customApiKey: config.customApiKey || secrets.customApiKey || '', localProfiles: mergedProfiles };
+    let migratedProfile = false;
     if (config.provider === 'local' && config.customEndpoint && !merged.localProfiles?.[config.customEndpoint]) {
-      merged.localProfiles = { ...merged.localProfiles, [config.customEndpoint]: { model: config.model || '', apiKey: merged.customApiKey || '' } };
+      merged.localProfiles = { ...merged.localProfiles, [config.customEndpoint]: { model: config.model || '', apiKey: merged.customApiKey || '', updatedAt: new Date().toISOString() } };
+      migratedProfile = true;
     }
-    if (merged.apiKey !== config.apiKey || merged.customApiKey !== config.customApiKey) persistAiConfig(merged);
+    if (merged.apiKey !== config.apiKey || merged.customApiKey !== config.customApiKey || config.schemaVersion !== 3 || config.persistSecrets === undefined || migratedProfile) persistAiConfig(merged);
     return merged;
   } catch {
     return null;
@@ -48,8 +56,12 @@ export function loadStoredAiConfig(): AiConfig | null {
 }
 
 export function persistAiConfig(config: AiConfig): void {
-  localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ ...config, schemaVersion: 3, localProfiles: normalizeLocalProfiles(config.localProfiles) }));
-  sessionStorage.removeItem(AI_SECRETS_KEY);
+  const localProfiles = normalizeLocalProfiles(config.localProfiles);
+  const persistSecrets = config.persistSecrets ?? true;
+  const storedProfiles = persistSecrets ? localProfiles : Object.fromEntries(Object.entries(localProfiles).map(([endpoint, profile]) => [endpoint, { ...profile, apiKey: '' }]));
+  localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ ...config, schemaVersion: 3, persistSecrets, apiKey: persistSecrets ? config.apiKey : '', customApiKey: persistSecrets ? config.customApiKey : '', localProfiles: storedProfiles }));
+  if (persistSecrets) sessionStorage.removeItem(AI_SECRETS_KEY);
+  else sessionStorage.setItem(AI_SECRETS_KEY, JSON.stringify({ apiKey: config.apiKey, customApiKey: config.customApiKey, localProfileKeys: Object.fromEntries(Object.entries(localProfiles).map(([endpoint, profile]) => [endpoint, profile.apiKey])) } satisfies StoredAiSecrets));
 }
 
 export function clearStoredAiConfig(): void {
