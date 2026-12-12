@@ -15,7 +15,10 @@ vi.mock('../services/aiService', () => ({
 }));
 
 vi.mock('../services/aiCli', () => ({ listAiCliTools: vi.fn() }));
-vi.mock('../services/aiCliPreferences', () => ({ clearAiCliPreferences: vi.fn() }));
+vi.mock('../services/aiCliPreferences', async importOriginal => {
+  const actual = await importOriginal<typeof import('../services/aiCliPreferences')>();
+  return { ...actual, clearAiCliPreferences: vi.fn() };
+});
 
 describe('AiPage local Ollama availability', () => {
   beforeEach(() => {
@@ -67,11 +70,30 @@ describe('AiPage local Ollama availability', () => {
     render(<AiPage />);
     fireEvent.click(screen.getByTitle('AI 设置'));
 
-    expect(await screen.findByText('OpenCode CLI')).toBeVisible();
+    expect((await screen.findAllByText('OpenCode CLI'))[0]).toBeVisible();
     expect(screen.getByText('1.2.3')).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: '删除 AI CLI 本地配置（工具、模型、权限和超时）' }));
     expect(clearAiCliPreferences).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('button', { name: '删除全部 API 配置' })).toBeVisible();
+  });
+
+  it('lists detected CLIs first and configures only the selected CLI', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [
+      { id: 'codex', name: 'Codex CLI', available: true, version: '0.173.0' },
+      { id: 'claude', name: 'Claude Code CLI', available: true, version: '2.1.323' },
+      { id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0' },
+    ] });
+    render(<AiPage />);
+    fireEvent.click(screen.getByTitle('AI 设置'));
+
+    const choices = await screen.findAllByRole('radio');
+    expect(choices).toHaveLength(3);
+    fireEvent.click(screen.getByRole('radio', { name: /Claude Code CLI/ }));
+    expect(screen.getByLabelText('所选 AI CLI 配置')).toHaveTextContent('Claude Code CLI');
+    fireEvent.change(screen.getByLabelText('所选 AI CLI 模型 ID'), { target: { value: 'claude-sonnet' } });
+    fireEvent.blur(screen.getByLabelText('所选 AI CLI 模型 ID'));
+    expect(JSON.parse(localStorage.getItem('embedkit.ai-cli.preferences.v4') || '{}')).toMatchObject({ toolId: 'claude', models: { claude: 'claude-sonnet' } });
+    expect(screen.getByText(/EmbedKit 不读取、不展示也不复制这些密钥/)).toBeVisible();
   });
 
   it('distinguishes a running Ollama service from an installed model', async () => {

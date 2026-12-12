@@ -25,8 +25,8 @@ import StructuredMarkdown from '../components/StructuredMarkdown';
 import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
 import { clearStoredAiApiKeys, clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
-import { listAiCliTools, type AiCliTool } from '../services/aiCli';
-import { clearAiCliPreferences } from '../services/aiCliPreferences';
+import { listAiCliTools, type AiCliAccessMode, type AiCliTool } from '../services/aiCli';
+import { AI_CLI_IDLE_TIMEOUT_MINUTES, clearAiCliPreferences, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, loadAiCliModel, loadAiCliToolId, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes, saveAiCliModel, saveAiCliToolId } from '../services/aiCliPreferences';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryMessage, type ChatSummaryReason } from '../services/chatSessionSummaries';
 import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, getAiImageFilesFromClipboard, readAiImageAttachment, type AiImageAttachment } from '../services/aiImageInput';
 
@@ -123,6 +123,10 @@ export default function AiPage() {
   const [cliTools, setCliTools] = useState<Array<AiCliTool>>(Array());
   const [cliToolsLoading, setCliToolsLoading] = useState(false);
   const [cliToolsError, setCliToolsError] = useState('');
+  const [selectedCliToolId, setSelectedCliToolId] = useState(() => loadAiCliToolId());
+  const [selectedCliModel, setSelectedCliModel] = useState(() => loadAiCliModel(loadAiCliToolId()));
+  const [cliAccessMode, setCliAccessMode] = useState<AiCliAccessMode>(() => loadAiCliAccessMode());
+  const [cliIdleTimeoutMinutes, setCliIdleTimeoutMinutes] = useState(() => loadAiCliIdleTimeoutMinutes());
   const [configNotice, setConfigNotice] = useState('');
   const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary('assistant'));
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -406,6 +410,12 @@ export default function AiPage() {
     try {
       const result = await listAiCliTools();
       setCliTools(result.tools);
+      setSelectedCliToolId(current => {
+        const selected = result.tools.some(tool => tool.id === current && tool.available) ? current : result.tools.find(tool => tool.available)?.id ?? '';
+        if (selected && selected !== current) saveAiCliToolId(selected);
+        setSelectedCliModel(loadAiCliModel(selected));
+        return selected;
+      });
     } catch (reason) {
       setCliTools(Array());
       setCliToolsError(reason instanceof Error ? reason.message : String(reason));
@@ -750,11 +760,21 @@ export default function AiPage() {
               ) : cliToolsError ? (
                 <div className="mt-3 rounded border border-yellow-500/30 bg-yellow-500/10 p-2 text-xs text-yellow-300"><p>CLI 扫描不可用：{cliToolsError}</p><p className="mt-1 text-[10px] text-gray-500">请确认 Local Agent 已启动并更新到当前版本，然后重试。</p></div>
               ) : cliTools.length ? (
-                <div className="mt-3 space-y-1.5">{cliTools.map(tool => <div key={tool.id} className="flex items-center justify-between rounded border border-[#30363d] bg-[#0d1117] px-2 py-1.5 text-xs"><span className="text-gray-300">{tool.name}</span><span className={tool.available ? 'text-green-400' : 'text-gray-600'}>{tool.available ? tool.version || '已检测' : '未安装'}</span></div>)}</div>
+                <div className="mt-3 space-y-1.5" role="radiogroup" aria-label="选择本机 AI CLI">{cliTools.map(tool => {
+                  const selected = tool.id === selectedCliToolId;
+                  return <button key={tool.id} type="button" role="radio" aria-checked={selected} disabled={!tool.available} onClick={() => { setSelectedCliToolId(tool.id); saveAiCliToolId(tool.id); setSelectedCliModel(loadAiCliModel(tool.id)); }} className={`flex w-full items-center justify-between rounded border px-2 py-2 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-purple-500 bg-purple-500/15' : 'border-[#30363d] bg-[#0d1117] hover:border-purple-500/40'}`}><span className={selected ? 'text-purple-200' : 'text-gray-300'}>{tool.name}</span><span className={tool.available ? 'text-green-400' : 'text-gray-600'}>{tool.available ? tool.version || '已检测' : '未安装'}</span></button>;
+                })}</div>
               ) : (
                 <p className="mt-3 text-xs text-yellow-300">未检测到 Codex、Claude Code 或 OpenCode CLI。</p>
               )}
-              <button type="button" onClick={() => { clearAiCliPreferences(); setCliToolsError(''); }} className="mt-3 w-full rounded border border-red-500/30 px-2 py-1.5 text-xs text-red-300 hover:bg-red-500/10">删除 AI CLI 本地配置（工具、模型、权限和超时）</button>
+              {selectedCliToolId && <div className="mt-3 space-y-3 rounded border border-purple-500/20 bg-[#0d1117] p-3" aria-label="所选 AI CLI 配置">
+                <div><span className="text-[10px] text-gray-500">当前选择</span><b className="mt-0.5 block text-xs text-purple-200">{cliTools.find(tool => tool.id === selectedCliToolId)?.name ?? selectedCliToolId}</b></div>
+                <label className="block text-xs text-gray-400">模型 ID（留空使用 CLI 默认）<input aria-label="所选 AI CLI 模型 ID" value={selectedCliModel} onChange={event => setSelectedCliModel(event.target.value)} onBlur={() => { try { setSelectedCliModel(saveAiCliModel(selectedCliToolId, selectedCliModel)); setCliToolsError(''); } catch (reason) { setCliToolsError(reason instanceof Error ? reason.message : String(reason)); } }} placeholder="由 CLI 账户或本机配置决定" className="field mt-1 text-xs" /></label>
+                <label className="block text-xs text-gray-400">执行权限<select aria-label="所选 AI CLI 执行权限" value={cliAccessMode} onChange={event => { const value = event.target.value as AiCliAccessMode; setCliAccessMode(value); saveAiCliAccessMode(value); }} className="field mt-1 text-xs"><option value="elevated">完整本机权限（含 .git）</option><option value="workspace-write">仅当前工程可写</option><option value="read-only">只读分析</option></select></label>
+                <label className="block text-xs text-gray-400">无输出超时（分钟）<input aria-label="所选 AI CLI 无输出超时（分钟）" type="number" min={AI_CLI_IDLE_TIMEOUT_MINUTES.min} max={AI_CLI_IDLE_TIMEOUT_MINUTES.max} value={cliIdleTimeoutMinutes} onChange={event => { const value = Number(event.target.value); if (!Number.isInteger(value) || value < AI_CLI_IDLE_TIMEOUT_MINUTES.min || value > AI_CLI_IDLE_TIMEOUT_MINUTES.max) return; setCliIdleTimeoutMinutes(value); saveAiCliIdleTimeoutMinutes(value); }} className="field mt-1 text-xs" /></label>
+                <p className="text-[10px] leading-4 text-yellow-300/80">API Key 或账号令牌由所选 CLI 自身的登录命令和本机凭据存储管理，EmbedKit 不读取、不展示也不复制这些密钥。这里保存的仅是工具选择、模型、权限和超时。</p>
+              </div>}
+              <button type="button" onClick={() => { clearAiCliPreferences(); setSelectedCliToolId(''); setSelectedCliModel(''); setCliAccessMode('elevated'); setCliIdleTimeoutMinutes(AI_CLI_IDLE_TIMEOUT_MINUTES.default); setCliToolsError(''); }} className="mt-3 w-full rounded border border-red-500/30 px-2 py-1.5 text-xs text-red-300 hover:bg-red-500/10">删除 AI CLI 本地配置（工具、模型、权限和超时）</button>
             </section>
 
             {/* Provider Selection */}
