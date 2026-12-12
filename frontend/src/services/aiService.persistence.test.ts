@@ -45,6 +45,17 @@ describe('AI service configuration persistence', () => {
     expect(loadStoredAiConfig()).toMatchObject({ apiKey: '', customApiKey: '', localProfiles: { [endpoint]: { apiKey: '' } } });
   });
 
+  it('retains local model, endpoint and key after a browser-session restart by default', () => {
+    const endpoint = 'http://localhost:8001/v1/chat/completions';
+    persistAiConfig({ schemaVersion: 3, provider: 'local', model: 'model-a', apiKey: '', customEndpoint: endpoint, customApiKey: 'local-key', localProfiles: {
+      [endpoint]: { model: 'model-a', apiKey: 'local-key' },
+    } });
+    sessionStorage.clear();
+    expect(loadStoredAiConfig()).toMatchObject({ provider: 'local', model: 'model-a', customEndpoint: endpoint, customApiKey: 'local-key', persistSecrets: true, localProfiles: {
+      [endpoint]: { model: 'model-a', apiKey: 'local-key' },
+    } });
+  });
+
   it('retains the sixteen most recently updated profiles at the documented boundary', () => {
     const profiles = Object.fromEntries(Array.from({ length: 17 }, (_, index) => [`http://localhost:${8000 + index}/v1/chat/completions`, { model: `model-${index}`, apiKey: '', updatedAt: new Date(2026, 0, index + 1).toISOString() }]));
     persistAiConfig({ schemaVersion: 3, provider: 'local', model: 'model-16', apiKey: '', localProfiles: profiles });

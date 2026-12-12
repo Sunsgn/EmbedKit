@@ -53,7 +53,7 @@ const LOCAL_DISCOVERY_MAX_ATTEMPTS = 6;
 const LOCAL_DISCOVERY_INITIAL_DELAY_MS = 400;
 const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = ['openrouter', 'gemini', 'custom', 'local', 'huggingface'];
-const defaultAiConfig = (): AiConfig => ({ schemaVersion: 3, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '', localProfiles: {}, persistSecrets: false });
+const defaultAiConfig = (): AiConfig => ({ schemaVersion: 3, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '', localProfiles: {}, persistSecrets: true });
 const NO_LOCAL_MODELS_MESSAGE = 'Ollama 服务已启动，但本机没有可用模型。请先运行 ollama pull qwen2.5:7b，完成后在 AI 设置中点击“刷新”。';
 const maskedApiKey = (value: string) => value ? `••••${value.slice(-4)}` : '未配置';
 const localProfile = (model: string, apiKey: string) => ({ model, apiKey, updatedAt: new Date().toISOString() });
@@ -957,7 +957,7 @@ export default function AiPage() {
                   </div>}
                   <label className="mt-3 flex items-start gap-2 rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-gray-300">
                     <input type="checkbox" checked={config.persistSecrets ?? true} onChange={event => setConfig(prev => ({ ...prev, persistSecrets: event.target.checked }))} className="mt-0.5" />
-                    <span><b className="block font-medium">在此浏览器中记住 API Key</b><small className="mt-0.5 block text-[10px] leading-4 text-gray-500">关闭时 Key 只保留到当前浏览器会话，模型与端点仍会保存；旧配置保持原有策略，直到你修改此选项。</small></span>
+                    <span><b className="block font-medium">在此浏览器中记住 API Key</b><small className="mt-0.5 block text-[10px] leading-4 text-gray-500">默认开启，本地模型、端点和 Key 会在刷新或重启后恢复；关闭后 Key 只保留到当前浏览器会话。</small></span>
                   </label>
                   <p className="mt-2 text-[10px] text-gray-600">最多保留 16 个本地服务配置；超出时按最近更新时间保留最新配置。</p>
                 </div>
