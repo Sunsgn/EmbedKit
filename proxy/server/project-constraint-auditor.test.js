@@ -137,7 +137,11 @@ test('reports case-equivalent package roots as conflicts where the filesystem pe
   if (!names.includes('.AI-engineering')) return t.skip('Filesystem does not preserve case-equivalent sibling directories')
   const probe = '.embedkit-case-probe'
   await writeFile(join(project, '.AI-engineering', probe), 'probe')
-  if ((await readdir(join(project, '.ai-engineering'))).includes(probe)) return t.skip('Filesystem does not preserve case-equivalent sibling directories')
+  try {
+    if ((await readdir(join(project, '.ai-engineering'))).includes(probe)) return t.skip('Filesystem does not preserve case-equivalent sibling directories')
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error
+  }
   const result = await auditor.audit({ selectionId: 'authorized-project' })
   assert.ok(result.items.some(item => item.issueCodes.includes('case-collision') && item.governanceStatus === 'conflict'))
 })
