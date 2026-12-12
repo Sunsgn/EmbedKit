@@ -129,9 +129,17 @@ const windowsCandidates = {
   claude: directory => [join(directory, 'node_modules', '@anthropic-ai', 'claude-code', 'bin', 'claude.exe')],
   opencode: directory => [
     join(directory, 'node_modules', 'opencode-ai', 'bin', 'opencode.exe'),
+    join(directory, 'node_modules', 'opencode-ai', 'bin', 'opencode.cmd'),
     join(directory, 'opencode.exe'),
+    join(directory, 'opencode.cmd'),
+    join(directory, 'opencode.bat'),
   ],
 };
+
+const isWindowsCommandShim = (executable, platform = process.platform) => platform === 'win32' && /\.(?:cmd|bat)$/i.test(executable);
+const spawnCli = (processSpawner, executable, args, options = {}, platform = process.platform) => isWindowsCommandShim(executable, platform)
+  ? processSpawner(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', executable, ...args], { ...options, shell: false })
+  : processSpawner(executable, args, options);
 
 async function firstExecutable(candidates) {
   for (const candidate of candidates) try { await access(candidate); return candidate; } catch { /* continue */ }
@@ -242,7 +250,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       const executable = await adapter.resolve(platform);
       if (!executable) return { id: adapter.id, name: adapter.name, available: false, version: '' };
       const detected = await new Promise(resolve => {
-        const child = processSpawner(executable, adapter.versionArgs, { windowsHide: true, shell: false }); let output = '', settled = false;
+        const child = spawnCli(processSpawner, executable, adapter.versionArgs, { windowsHide: true, shell: false }, platform); let output = '', settled = false;
         const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '' }); };
         const append = chunk => { output += chunk.toString().slice(0, 500 - output.length); };
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
@@ -296,7 +304,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
     return await new Promise((resolve, reject) => {
       let child;
-      try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
+      try { child = spawnCli(processSpawner, session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }, platform); }
       catch (error) { void imageAttachments.cleanup(); reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const startedAt = new Date(now()).toISOString();
       const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };

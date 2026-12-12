@@ -256,7 +256,7 @@ test('reports local agent version and capabilities', async () => {
   const response = await fetch(`${agentBaseUrl}/api/agent/status`);
   assert.equal(response.status, 200);
   const result = await response.json();
-  assert.equal(result.version, '1.2.2');
+  assert.equal(result.version, '1.2.3');
   assert.equal(result.protocolVersion, 1);
   assert.ok(result.capabilities.includes('session-restore'));
   assert.ok(result.capabilities.includes('network-session-restore'));

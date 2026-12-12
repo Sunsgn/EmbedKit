@@ -50,6 +50,32 @@ test('finds the OpenCode npm executable from a Windows PATH directory', async ()
   }
 });
 
+test('finds and invokes the Windows npm command shim for OpenCode', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-opencode-shim-'));
+  const executable = join(directory, 'opencode.cmd');
+  const originalPath = process.env.PATH;
+  const calls = [];
+  try {
+    await writeFile(executable, '@echo off\r\n');
+    process.env.PATH = directory;
+    const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+    const processSpawner = (command, args, options) => {
+      const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => child.emit('close', 1);
+      calls.push({ command, args, options });
+      queueMicrotask(() => { child.stdout.write('OpenCode 1.2.3'); child.emit('close', 0); });
+      return child;
+    };
+    const service = createAiCliService({ adapters: [adapter], processSpawner, platform: 'win32' });
+    assert.deepEqual((await service.detectTools()).tools, [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: 'OpenCode 1.2.3' }]);
+    assert.equal(calls[0].command, process.env.ComSpec || 'cmd.exe');
+    assert.deepEqual(calls[0].args.slice(0, 4), ['/d', '/s', '/c', executable]);
+    assert.equal(calls[0].options.shell, false);
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('maps OpenCode model, resume and explicit elevated access to verified CLI arguments', () => {
   const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
   const session = { cwd: 'D:\\project', vendorSessionId: 'session-1', accessMode: 'workspace-write', model: 'provider/model-1' };
