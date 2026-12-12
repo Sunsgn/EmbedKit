@@ -152,7 +152,8 @@ async function firstExecutable(candidates) {
 export const defaultAiCliAdapters = [
   {
     id: 'codex', name: 'Codex CLI', versionArgs: ['--version'],
-    credentialProviders: [providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY')],
+    authStatusArgs: ['login', 'status'],
+    authLoginArgs: ['login'],
     outputFormat: 'jsonl',
     retainOutputEvent: event => event?.type === 'thread.started'
       || event?.type === 'error'
@@ -173,7 +174,8 @@ export const defaultAiCliAdapters = [
   },
   {
     id: 'claude', name: 'Claude Code CLI', versionArgs: ['--version'],
-    credentialProviders: [providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY')],
+    authStatusArgs: ['auth', 'status', '--text'],
+    authLoginArgs: ['auth', 'login'],
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
@@ -273,7 +275,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       if (!executable) return { id: adapter.id, name: adapter.name, available: false, version: '', credential: credentialStatus(adapter) };
       const detected = await new Promise(resolve => {
         const child = spawnCli(processSpawner, executable, adapter.versionArgs, { windowsHide: true, shell: false }, platform); let output = '', settled = false;
-        const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '', credential: credentialStatus(adapter) }); };
+        const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '', ...(Array.isArray(adapter.authStatusArgs) && Array.isArray(adapter.authLoginArgs) ? { officialAuth: true } : {}), credential: credentialStatus(adapter) }); };
         const append = chunk => { output += chunk.toString().slice(0, 500 - output.length); };
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
@@ -321,8 +323,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       const finish = (error, code) => {
         if (settled) return; settled = true; clearTimeout(timer);
         if (error) { reject(error); return; }
-        if (code !== 0) { reject(new AiCliRequestError(`官方认证状态指令退出码 ${code}${stderr.trim() ? `：${stderr.trim().slice(0, 1000)}` : ''}`, { code: 'AI_CLI_AUTH_STATUS_FAILED', statusCode: 502 })); return; }
-        resolve({ schemaVersion: AI_CLI_API_VERSION, toolId, command: adapter.authStatusArgs.join(' '), stdout: visibleOfficialOutput(stdout), executedAt: new Date(now()).toISOString() });
+        resolve({ schemaVersion: AI_CLI_API_VERSION, toolId, command: adapter.authStatusArgs.join(' '), stdout: visibleOfficialOutput(stdout || stderr), exitCode: code, executedAt: new Date(now()).toISOString() });
       };
       const timer = setTimeout(() => { child.kill(); finish(new AiCliRequestError('官方认证状态指令执行超时', { code: 'AI_CLI_AUTH_STATUS_TIMEOUT', statusCode: 504 })); }, TOOL_PROBE_TIMEOUT_MS);
       child.stdout.on('data', chunk => { stdout = append(stdout, chunk); }); child.stderr.on('data', chunk => { stderr = append(stderr, chunk); });
@@ -336,7 +337,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     if (!tool || !adapter) throw new AiCliRequestError('AI CLI 工具不可用', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
     if (!Array.isArray(adapter.authLoginArgs)) throw new AiCliRequestError(`${adapter.name} 未提供官方登录指令`, { code: 'AI_CLI_AUTH_UNSUPPORTED', statusCode: 400 });
     let child;
-    if (platform === 'win32') child = processSpawner(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', 'OpenCode official login', process.env.ComSpec || 'cmd.exe', '/k', tool.executable, ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
+    if (platform === 'win32') child = processSpawner(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', `${adapter.name} official login`, process.env.ComSpec || 'cmd.exe', '/k', tool.executable, ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
     else if (platform === 'darwin') child = processSpawner('open', ['-a', 'Terminal', tool.executable, '--args', ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
     else child = processSpawner('x-terminal-emulator', ['-e', tool.executable, ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
     child.unref?.();

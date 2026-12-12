@@ -66,7 +66,7 @@ test('finds and invokes the Windows npm command shim for OpenCode', async () => 
       return child;
     };
     const service = createAiCliService({ adapters: [adapter], processSpawner, platform: 'win32' });
-    assert.deepEqual((await service.detectTools()).tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: 'OpenCode 1.2.3' }]);
+    assert.deepEqual((await service.detectTools()).tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: 'OpenCode 1.2.3', officialAuth: true }]);
     assert.equal(calls[0].command, process.env.ComSpec || 'cmd.exe');
     assert.deepEqual(calls[0].args.slice(0, 4), ['/d', '/s', '/c', executable]);
     assert.equal(calls[0].options.shell, false);
@@ -129,7 +129,7 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   try {
     const tools = await service.detectTools();
-    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0' }]);
+    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0', officialAuth: true }]);
     const discovery = await service.discoverModels('opencode');
     assert.deepEqual(discovery.models, ['provider/model-1', 'ebest-qwen/qwen3.6-35b-a3b']);
     assert.equal(discovery.command, 'models');
@@ -163,6 +163,7 @@ test('uses OpenCode official auth status and launches the official login termina
   try {
     const status = await service.inspectOfficialAuth('opencode');
     assert.equal(status.command, 'auth list');
+    assert.equal(status.exitCode, 0);
     assert.match(status.stdout, /OPENAI_API_KEY/);
     assert.equal(status.stdout.includes('\u001b'), false);
     const launched = await service.launchOfficialAuth('opencode');
@@ -172,6 +173,15 @@ test('uses OpenCode official auth status and launches the official login termina
     assert.equal(calls.at(-1).options.windowsHide, false);
     assert.equal(calls.at(-1).child.unrefCalled, true);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('registers each bundled AI CLI official authentication commands', () => {
+  assert.deepEqual(defaultAiCliAdapters.map(adapter => ({ id: adapter.id, status: adapter.authStatusArgs, login: adapter.authLoginArgs })), [
+    { id: 'codex', status: ['login', 'status'], login: ['login'] },
+    { id: 'claude', status: ['auth', 'status', '--text'], login: ['auth', 'login'] },
+    { id: 'opencode', status: ['auth', 'list'], login: ['auth', 'login'] },
+  ]);
+  assert.equal(defaultAiCliAdapters.some(adapter => (adapter.credentialProviders || Array()).length), false);
 });
 
 test('maps explicit workspace write access to each supported CLI without disabling sandbox boundaries', () => {

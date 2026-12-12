@@ -6,9 +6,9 @@ export { AI_CLI_PROMPT_MAX_CHARS };
 
 export interface AiCliCredentialProvider { id: string; name: string; environmentVariable: string; state: 'configured' | 'missing'; source: string; fingerprint?: string }
 export interface AiCliCredentialStatus { state: 'configured' | 'cli-managed' | 'missing' | 'unknown'; method: 'api-key' | 'login' | 'unknown'; source: string; account?: string; fingerprint?: string; configurable: boolean; environmentVariable?: string; providers?: Array<AiCliCredentialProvider> }
-export interface AiCliTool { id: string; name: string; available: boolean; version: string; configuredModel?: string; availableModels?: Array<string>; credential?: AiCliCredentialStatus }
+export interface AiCliTool { id: string; name: string; available: boolean; version: string; officialAuth?: boolean; configuredModel?: string; availableModels?: Array<string>; credential?: AiCliCredentialStatus }
 export interface AiCliModelDiscovery { schemaVersion: 1; toolId: string; command: string; models: Array<string>; stdout: string; executedAt: string; truncated: boolean }
-export interface AiCliAuthStatus { schemaVersion: 1; toolId: string; command: string; stdout: string; executedAt: string }
+export interface AiCliAuthStatus { schemaVersion: 1; toolId: string; command: string; stdout: string; exitCode: number; executedAt: string }
 export interface AiCliAuthLaunch { schemaVersion: 1; toolId: string; command: string; launchedAt: string }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';
 export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number; preview?: string }

@@ -58,6 +58,7 @@ describe("AiPage local Ollama availability", () => {
           id: "opencode",
           name: "OpenCode CLI",
           available: true,
+          officialAuth: true,
           version: "1.2.3",
         },
       ],
@@ -71,7 +72,7 @@ describe("AiPage local Ollama availability", () => {
       executedAt: "2026-12-12T10:00:00.000Z",
       truncated: false,
     });
-    vi.mocked(inspectAiCliAuth).mockResolvedValue({ schemaVersion: 1, toolId: "opencode", command: "auth list", stdout: "Credentials\n0 credentials\nEnvironment\nOpenAI OPENAI_API_KEY\n", executedAt: "2026-12-12T10:00:00.000Z" });
+    vi.mocked(inspectAiCliAuth).mockResolvedValue({ schemaVersion: 1, toolId: "opencode", command: "auth list", stdout: "Credentials\n0 credentials\nEnvironment\nOpenAI OPENAI_API_KEY\n", exitCode: 0, executedAt: "2026-12-12T10:00:00.000Z" });
     vi.mocked(launchAiCliAuth).mockResolvedValue({ schemaVersion: 1, toolId: "opencode", command: "auth login", launchedAt: "2026-12-12T10:00:00.000Z" });
     vi.mocked(detectLocalServers).mockResolvedValue([
       {
@@ -182,6 +183,7 @@ describe("AiPage local Ollama availability", () => {
           id: "opencode",
           name: "OpenCode CLI",
           available: true,
+          officialAuth: true,
           version: "1.19.0",
         },
       ],
@@ -213,7 +215,7 @@ describe("AiPage local Ollama availability", () => {
     expect(await screen.findByLabelText("OpenCode 官方模型原始输出")).toHaveTextContent("ebest-qwen/qwen3.6-35b-a3b");
     expect(discoverAiCliModels).toHaveBeenCalledWith("opencode");
     fireEvent.click(screen.getByRole("button", { name: "刷新官方认证状态" }));
-    expect(await screen.findByLabelText("OpenCode 官方认证原始输出")).toHaveTextContent("OPENAI_API_KEY");
+    expect(await screen.findByLabelText("AI CLI 官方认证原始输出")).toHaveTextContent("OPENAI_API_KEY");
     expect(inspectAiCliAuth).toHaveBeenCalledWith("opencode");
     fireEvent.click(screen.getByRole("button", { name: "打开官方登录" }));
     await waitFor(() => expect(launchAiCliAuth).toHaveBeenCalledWith("opencode"));

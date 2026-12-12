@@ -1410,15 +1410,15 @@ export default function AiPage() {
                       );
                     })()}
                   </label>
-                  {selectedCliToolId === "opencode" && (
-                    <section aria-label="OpenCode 官方认证" className="rounded border border-green-500/20 bg-green-500/5 p-3">
-                      <b className="text-[10px] text-green-200">OpenCode 官方认证流程</b>
-                      <p className="mt-1 text-[9px] leading-4 text-gray-500">EmbedKit 不保存或注入 OpenCode Key。登录由官方交互终端完成，状态由官方 `opencode auth list` 返回。</p>
+                  {selectedCliTool?.officialAuth && (
+                    <section aria-label="AI CLI 官方认证" className="rounded border border-green-500/20 bg-green-500/5 p-3">
+                      <b className="text-[10px] text-green-200">{selectedCliTool.name} 官方认证流程</b>
+                      <p className="mt-1 text-[9px] leading-4 text-gray-500">EmbedKit 不保存或注入此 CLI 的 Key。登录由官方交互终端完成，状态由官方 CLI 指令返回。</p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" onClick={() => void launchOfficialAuth()} disabled={cliAuthLoading} className="rounded border border-green-500/30 px-2 py-1 text-[10px] text-green-200 disabled:opacity-40">打开官方登录</button>
                         <button type="button" onClick={() => void inspectOfficialAuth()} disabled={cliAuthLoading} className="rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-300 disabled:opacity-40">{cliAuthLoading ? "执行中…" : "刷新官方认证状态"}</button>
                       </div>
-                      {cliAuthStatus && <div className="mt-2 text-[9px] text-gray-500"><p>命令：<code className="text-green-200">opencode {cliAuthStatus.command}</code> · {new Date(cliAuthStatus.executedAt).toLocaleString()}</p><pre aria-label="OpenCode 官方认证原始输出" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 text-gray-300 scrollbar-thin">{cliAuthStatus.stdout || "（官方指令没有返回 stdout）"}</pre></div>}
+                      {cliAuthStatus && <div className="mt-2 text-[9px] text-gray-500"><p>命令：<code className="text-green-200">{selectedCliTool.id} {cliAuthStatus.command}</code> · 退出码 {cliAuthStatus.exitCode} · {new Date(cliAuthStatus.executedAt).toLocaleString()}</p><pre aria-label="AI CLI 官方认证原始输出" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 text-gray-300 scrollbar-thin">{cliAuthStatus.stdout || "（官方指令没有返回输出）"}</pre></div>}
                     </section>
                   )}
                   <label className="block text-xs text-gray-400">
@@ -1460,7 +1460,7 @@ export default function AiPage() {
                       className="field mt-1 text-xs"
                     />
                   </label>
-                  {selectedCliTool?.credential && selectedCliToolId !== "opencode" && (
+                  {selectedCliTool?.credential && !selectedCliTool.officialAuth && (
                     <section
                       aria-label="所选 AI CLI 凭据"
                       className="rounded border border-[#30363d] p-3"
