@@ -74,7 +74,7 @@ export function createProjectConstraintAuditor({ sourceRoot, getSelection, now =
         targets.set(relativePath, { path: relativePath, owner, semanticRole, governanceStatus: 'unsupported', kind: 'indirect-path', byteLength: 0, issueCodes: [...new Set([...extraIssues, 'unsafe-parent-path'])] })
         return
       }
-      if (!stat) { targets.set(relativePath, { path: relativePath, owner, semanticRole, governanceStatus: 'missing', kind: 'missing', byteLength: 0, issueCodes: extraIssues }); return }
+      if (!stat) { targets.set(relativePath, { path: relativePath, owner, semanticRole, governanceStatus: extraIssues.length ? 'conflict' : 'missing', kind: 'missing', byteLength: 0, issueCodes: extraIssues }); return }
       if (stat.isSymbolicLink()) { targets.set(relativePath, { path: relativePath, owner, semanticRole, governanceStatus: 'unsupported', kind: 'symbolic-link', byteLength: 0, issueCodes: [...extraIssues, 'symbolic-link'] }); return }
       if (!stat.isFile()) { targets.set(relativePath, { path: relativePath, owner, semanticRole, governanceStatus: 'unsupported', kind: stat.isDirectory() ? 'directory' : 'special', byteLength: 0, issueCodes: [...extraIssues, 'not-a-file'] }); return }
       if (stat.size > maxFileBytes) { targets.set(relativePath, { path: relativePath, owner, semanticRole, governanceStatus: 'unsupported', kind: 'file', byteLength: stat.size, issueCodes: [...extraIssues, 'file-size-limit'] }); return }
