@@ -1,4 +1,4 @@
-import { randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { access, lstat, mkdir, realpath, rm, stat, writeFile } from 'fs/promises';
 import { delimiter, join } from 'path';
@@ -19,6 +19,7 @@ export const MAX_AI_CLI_IDLE_TIMEOUT_MS = 60 * 60 * 1000;
 const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS === undefined ? DEFAULT_AI_CLI_IDLE_TIMEOUT_MS : Number(process.env.EMBEDKIT_AI_CLI_IDLE_TIMEOUT_MS);
 const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write', 'elevated']);
 const AI_CLI_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
+const AI_CLI_API_KEY_MAX_CHARS = 4096;
 const MERGED_CONSTRAINT_MAX_BYTES = 1024 * 1024;
 const MAX_AI_CLI_IMAGES = 4;
 const MAX_AI_CLI_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -149,6 +150,7 @@ async function firstExecutable(candidates) {
 export const defaultAiCliAdapters = [
   {
     id: 'codex', name: 'Codex CLI', versionArgs: ['--version'],
+    credentialEnvironmentVariable: 'OPENAI_API_KEY',
     outputFormat: 'jsonl',
     retainOutputEvent: event => event?.type === 'thread.started'
       || event?.type === 'error'
@@ -169,6 +171,7 @@ export const defaultAiCliAdapters = [
   },
   {
     id: 'claude', name: 'Claude Code CLI', versionArgs: ['--version'],
+    credentialEnvironmentVariable: 'ANTHROPIC_API_KEY',
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
@@ -230,8 +233,15 @@ export const resolveAiCliArgs = (adapter, session, prompt = '') => {
 
 export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, idleTimeoutMs = configuredDefaultIdleTimeoutMs(), scheduleTimeout = setTimeout, cancelTimeout = clearTimeout } = {}) {
   if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || idleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
-  const sessions = new Map(), running = new Map();
+  const sessions = new Map(), running = new Map(), runtimeCredentials = new Map();
   let detectedTools = null;
+  const credentialStatus = adapter => {
+    const variable = adapter.credentialEnvironmentVariable;
+    if (!variable) return { state: 'unknown', method: 'unknown', source: 'CLI 多供应商配置', configurable: false };
+    const value = runtimeCredentials.get(adapter.id) || process.env[variable] || '';
+    if (value) return { state: 'configured', method: 'api-key', source: runtimeCredentials.has(adapter.id) ? 'EmbedKit Agent 内存' : `环境变量 ${variable}`, fingerprint: `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}`, configurable: true, environmentVariable: variable };
+    return { state: 'unknown', method: 'unknown', source: `未发现环境变量 ${variable}；CLI 登录状态未安全暴露`, configurable: true, environmentVariable: variable };
+  };
   const publicSession = session => {
     const execution = running.get(session.id);
     return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, actualModel: session.actualModel || undefined, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, additionalDirectoryCount: session.additionalCwds.length, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
@@ -248,10 +258,10 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   const detectTools = async () => {
     const results = await Promise.all(adapters.map(async adapter => {
       const executable = await adapter.resolve(platform);
-      if (!executable) return { id: adapter.id, name: adapter.name, available: false, version: '' };
+      if (!executable) return { id: adapter.id, name: adapter.name, available: false, version: '', credential: credentialStatus(adapter) };
       const detected = await new Promise(resolve => {
         const child = spawnCli(processSpawner, executable, adapter.versionArgs, { windowsHide: true, shell: false }, platform); let output = '', settled = false;
-        const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '' }); };
+        const finish = available => { if (settled) return; settled = true; clearTimeout(timer); resolve({ id: adapter.id, name: adapter.name, available, version: available ? output.trim().slice(0, 200) : '', executable: available ? executable : '', credential: credentialStatus(adapter) }); };
         const append = chunk => { output += chunk.toString().slice(0, 500 - output.length); };
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
@@ -259,6 +269,16 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       return configuredModel ? { ...detected, configuredModel } : detected;
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
+  };
+  const configureCredential = async (toolId, input) => {
+    const adapter = adapters.find(item => item.id === toolId);
+    if (!adapter) throw new AiCliRequestError('AI CLI 工具不存在', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
+    if (!adapter.credentialEnvironmentVariable) throw new AiCliRequestError('此 CLI 使用多供应商或 CLI 自有认证，请在对应 CLI 中配置', { code: 'AI_CLI_CREDENTIAL_UNSUPPORTED', statusCode: 400 });
+    const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
+    if (apiKey.length > AI_CLI_API_KEY_MAX_CHARS || /[\0\r\n]/.test(apiKey)) throw new AiCliRequestError('API Key 格式无效或超过 4096 字符', { code: 'AI_CLI_CREDENTIAL_INVALID', statusCode: 400 });
+    if (apiKey) runtimeCredentials.set(toolId, apiKey); else runtimeCredentials.delete(toolId);
+    detectedTools = null;
+    return { schemaVersion: AI_CLI_API_VERSION, toolId, credential: credentialStatus(adapter) };
   };
   const createSession = async ({ toolId, directorySelectionId, projectBindingId, additionalProjectBindingIds, sourceSessionId, model: requestedModel }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
@@ -304,7 +324,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
     return await new Promise((resolve, reject) => {
       let child;
-      try { child = spawnCli(processSpawner, session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }, platform); }
+      try { const variable = session.adapter.credentialEnvironmentVariable, credential = runtimeCredentials.get(session.toolId); child = spawnCli(processSpawner, session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: variable && credential ? { ...process.env, [variable]: credential } : process.env }, platform); }
       catch (error) { void imageAttachments.cleanup(); reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const startedAt = new Date(now()).toISOString();
       const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };
@@ -353,5 +373,5 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       if (session.adapter.promptTransport === 'argument') child.stdin.end(); else child.stdin.end(effectivePrompt, 'utf8');
     });
   };
-  return { detectTools, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
+  return { detectTools, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
 }

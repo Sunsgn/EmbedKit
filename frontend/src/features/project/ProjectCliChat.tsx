@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEv
 import { Bot, FolderPlus, History, ImagePlus, Loader2, Send, Settings, Square, Terminal, Trash2, Unlink, X } from 'lucide-react';
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
-import { AI_CLI_PROMPT_MAX_CHARS, cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
+import { AI_CLI_PROMPT_MAX_CHARS, cancelAiCliMessage, closeAiCliSession, configureAiCliCredential, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
 import { clearProjectCliAuthorization, clearStoredSession, getProjectCliAuthorization, loadStoredSession, saveProjectCliAuthorization, saveStoredSession } from '../../services/projectCliAuthorization';
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
@@ -49,6 +49,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const [linkingPath, setLinkingPath] = useState(false), [linkBrowserOpen, setLinkBrowserOpen] = useState(false);
   const [restoreChecked, setRestoreChecked] = useState(false);
   const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
+  const [credentialInput, setCredentialInput] = useState(''), [credentialSaving, setCredentialSaving] = useState(false);
   const settingsPanelId = useId();
   const historyPanelId = useId();
   const autoConnectAi = binding?.autoConnectAi !== false;
@@ -59,6 +60,14 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   ], [project.id, relatedProjects, linkedPaths]);
   const additionalProjectBindingIds = useMemo(() => eligibleRelatedProjects.filter(item => selectedRelatedProjectIds.includes(item.id)).slice(0, MAX_AI_RELATED_PROJECTS).map(item => item.bindingId), [eligibleRelatedProjects, selectedRelatedProjectIds]);
   const actualModel = session?.actualModel || '';
+  const selectedTool = tools.find(item => item.id === (session?.toolId || toolId));
+  const saveCredential = async () => {
+    if (!selectedTool?.credential?.configurable) return;
+    setCredentialSaving(true); setError('');
+    try { await configureAiCliCredential(selectedTool.id, credentialInput); setCredentialInput(''); const result = await listAiCliTools(); setTools(result.tools); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setCredentialSaving(false); }
+  };
   useEffect(() => {
     onObservedModel?.(project.id, session?.toolId || '', actualModel);
   }, [actualModel, onObservedModel, project.id, session?.toolId]);
@@ -345,7 +354,12 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       {settingsOpen && <div id={settingsPanelId} role="dialog" aria-label="AI CLI 会话设置" className="absolute right-3 top-[calc(100%+0.5rem)] z-30 max-h-[min(80vh,42rem)] w-[min(23rem,calc(100vw-3rem))] overflow-y-auto rounded-xl border border-purple-500/30 bg-[#161b22] p-4 shadow-2xl scrollbar-thin">
         <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><h4 className="text-sm font-semibold text-purple-100">会话设置</h4><p className="mt-1 text-[10px] leading-5 text-gray-500">配置只影响本机 AI CLI；运行中的任务结束后才能修改。</p></div><button type="button" aria-label="关闭 AI CLI 设置" onClick={() => setSettingsOpen(false)} className="rounded p-1 text-gray-500 hover:bg-white/5 hover:text-gray-200"><X size={14} /></button></div>
         <div className="mt-3 space-y-3">
-          <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2"><span className="block text-[9px] text-gray-600">当前模型</span><b aria-label="当前 AI 模型" className="mt-1 block truncate text-xs text-gray-200" title={session?.model || preferredModel || 'CLI 系统默认（具体版本由账户或本机配置决定）'}>{session?.model || preferredModel || 'CLI 系统默认'}</b></div>
+          <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2"><span className="block text-[9px] text-gray-600">当前生效模型</span><b aria-label="当前 AI 模型" className="mt-1 block truncate text-xs text-gray-200" title={session?.actualModel || session?.model || preferredModel || selectedTool?.configuredModel || 'CLI 系统默认（具体版本由账户或本机配置决定）'}>{session?.actualModel || session?.model || preferredModel || selectedTool?.configuredModel || 'CLI 系统默认（尚未获得实际模型证据）'}</b>{session?.actualModel && <small className="mt-1 block text-[8px] text-green-300">已由最近一次 CLI 运行验证</small>}</div>
+          <section aria-label="AI CLI 认证" className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3">
+            <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[9px]"><span className="text-gray-600">认证状态</span><b className="truncate text-gray-300">{selectedTool?.credential?.state === 'configured' ? 'API Key 已配置' : selectedTool?.credential?.state === 'cli-managed' ? 'CLI 登录或本机配置' : '未能验证'}</b><span className="text-gray-600">来源</span><span className="truncate text-gray-400" title={selectedTool?.credential?.source}>{selectedTool?.credential?.source || '未探测'}</span><span className="text-gray-600">Key 指纹</span><code className="text-gray-400">{selectedTool?.credential?.fingerprint || '不回显完整 Key'}</code><span className="text-gray-600">账号</span><span className="text-gray-400">{selectedTool?.credential?.account || 'CLI 未安全暴露'}</span></div>
+            {selectedTool?.credential?.configurable && <div className="mt-3 flex gap-2"><input type="password" autoComplete="off" aria-label="AI CLI API Key" value={credentialInput} onChange={event => setCredentialInput(event.target.value)} maxLength={4096} placeholder={`输入新 Key（${selectedTool.credential.environmentVariable}）`} className="field min-w-0 flex-1 text-xs" /><button type="button" disabled={credentialSaving || running} onClick={() => void saveCredential()} className="rounded border border-purple-500/30 px-2 text-[10px] text-purple-300 disabled:opacity-40">{credentialSaving ? '应用中…' : credentialInput ? '仅本次 Agent 运行使用' : '清除临时 Key'}</button></div>}
+            <p className="mt-2 text-[8px] leading-4 text-yellow-300/70">密码与完整 Key 永不回显；此处输入仅保存在 Local Agent 内存，Agent 重启后清除。已有 CLI 登录凭据仍由对应 CLI 管理。</p>
+          </section>
           <section aria-label="其他项目路径" className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3">
             <div className="flex items-start justify-between gap-2"><div><b className="block text-[10px] text-gray-300">其他项目路径</b><p className="mt-1 text-[9px] leading-4 text-gray-600">可选系统项目或直接链接本地目录；最多 {MAX_AI_RELATED_PROJECTS} 个，主工作目录不变。</p></div><span className="shrink-0 text-[9px] text-blue-300">当前会话 {session?.additionalDirectoryCount ?? 0} 个</span></div>
             <div className="mt-2 max-h-36 space-y-1 overflow-y-auto scrollbar-thin">

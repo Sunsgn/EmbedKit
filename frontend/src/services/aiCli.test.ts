@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
-import { createAiCliSession, getAiCliSession, sendAiCliMessage } from './aiCli';
+import { configureAiCliCredential, createAiCliSession, getAiCliSession, sendAiCliMessage } from './aiCli';
 import { agentRequest, requestAgentRoute } from './agentClient';
 
 vi.mock('./agentClient', () => ({ agentRequest: vi.fn(), requestAgentRoute: vi.fn() }));
@@ -30,5 +30,10 @@ describe('AI CLI agent service', () => {
     vi.mocked(agentRequest).mockResolvedValue({ id: 'session-1', state: 'running', activity: { phase: 'AI 正在分析任务', startedAt: '', lastOutputAt: '', outputBytes: 12 } });
     await getAiCliSession('session-1');
     expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/sessions/session-1');
+  });
+
+  it('sends a CLI API key only to the credential route', async () => {
+    await configureAiCliCredential('codex', 'secret-key');
+    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/tools/codex/credential', expect.objectContaining({ method: 'POST', body: JSON.stringify({ apiKey: 'secret-key' }) }));
   });
 });

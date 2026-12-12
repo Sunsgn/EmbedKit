@@ -90,6 +90,7 @@ export const AGENT_ROUTES = Object.freeze({
   projectConstraintRecovery: route('projects.constraint-recovery', 'GET', '/api/projects/constraints/recovery', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_RECOVERY),
   projectConstraintRecoveryResolve: route('projects.constraint-recovery-resolve', 'POST', '/api/projects/constraints/recovery/:operationId/resolve', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_RECOVERY, { timeoutMs: 120_000 }),
   aiCliTools: route('ai-cli.tools', 'GET', '/api/ai-cli/tools', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 10_000 }),
+  aiCliCredential: route('ai-cli.credential', 'POST', '/api/ai-cli/tools/:toolId/credential', AGENT_CAPABILITIES.AI_CLI),
   aiCliSessions: route('ai-cli.sessions', 'POST', '/api/ai-cli/sessions', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 20_000 }),
   aiCliSession: route('ai-cli.session', 'GET', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),
   aiCliSessionClose: route('ai-cli.session-close', 'DELETE', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),

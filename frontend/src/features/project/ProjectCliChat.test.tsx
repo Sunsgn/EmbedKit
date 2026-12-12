@@ -1,11 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import ProjectCliChat from './ProjectCliChat';
-import { closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
+import { closeAiCliSession, configureAiCliCredential, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage } from '../../services/aiCli';
 import { saveProjectCliAuthorization } from '../../services/projectCliAuthorization';
 import { createProjectBinding, revokeProjectBinding } from '../../services/projectScan';
 
-vi.mock('../../services/aiCli', () => ({ AI_CLI_PROMPT_MAX_CHARS: 16_000, listAiCliTools: vi.fn(), createAiCliSession: vi.fn(), getAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
+vi.mock('../../services/aiCli', () => ({ AI_CLI_PROMPT_MAX_CHARS: 16_000, listAiCliTools: vi.fn(), configureAiCliCredential: vi.fn(), createAiCliSession: vi.fn(), getAiCliSession: vi.fn(), sendAiCliMessage: vi.fn(), cancelAiCliMessage: vi.fn(), closeAiCliSession: vi.fn(() => Promise.resolve({ closed: true })) }));
 vi.mock('../../services/localFiles', () => ({ revokeLocalPath: vi.fn(() => Promise.resolve({ revoked: true })) }));
 vi.mock('../../services/projectScan', () => ({ createProjectBinding: vi.fn(), revokeProjectBinding: vi.fn(() => Promise.resolve({ revoked: true })) }));
 vi.mock('../../components/LocalDirectoryBrowser', () => ({ default: ({ onSelect }: { onSelect: (selection: object) => void }) => <><span>目录重新授权</span><button onClick={() => onSelect({ cancelled: false, kind: 'directory', path: 'D:\\external\\shared-hal', name: 'shared-hal', selectionId: 'selection-external', expiresAt: '2026-12-10T01:00:00.000Z' })}>选择未建档目录</button></> }));
@@ -28,6 +28,18 @@ describe('ProjectCliChat', () => {
     expect(await screen.findByText('只读分析完成')).toBeVisible();
     expect(createAiCliSession).toHaveBeenCalledWith('codex', 'selection-1', '', '', '', Array());
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'elevated');
+  });
+
+  it('shows credential provenance and configures a temporary API key without echoing it', async () => {
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1', credential: { state: 'unknown', method: 'unknown', source: '未发现环境变量 OPENAI_API_KEY；CLI 登录状态未安全暴露', configurable: true, environmentVariable: 'OPENAI_API_KEY' } }] });
+    vi.mocked(configureAiCliCredential).mockResolvedValue({ schemaVersion: 1, toolId: 'codex', credential: { state: 'configured', method: 'api-key', source: 'EmbedKit Agent 内存', configurable: true, fingerprint: 'sha256:123456789abc' } });
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    fireEvent.click(await screen.findByRole('button', { name: '打开 AI CLI 设置' }));
+    expect(screen.getByText('未发现环境变量 OPENAI_API_KEY；CLI 登录状态未安全暴露')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('AI CLI API Key'), { target: { value: 'secret-key' } });
+    fireEvent.click(screen.getByRole('button', { name: '仅本次 Agent 运行使用' }));
+    await waitFor(() => expect(configureAiCliCredential).toHaveBeenCalledWith('codex', 'secret-key'));
+    expect(screen.queryByDisplayValue('secret-key')).not.toBeInTheDocument();
   });
 
   it('sends a selected project image as a local CLI attachment', async () => {
