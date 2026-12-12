@@ -12,12 +12,13 @@ export interface AiImageAttachment {
 }
 
 /** Browsers may expose OS screenshots through clipboard.items instead of files. */
-export function getAiImageFilesFromClipboard(data: DataTransfer): Array<File> {
+export function getAiImageFilesFromClipboard(data: DataTransfer | null | undefined): Array<File> {
+  if (!data) return Array();
   const itemFiles = Array.from(data.items || [])
     .filter(item => item.kind === 'file')
     .map(item => item.getAsFile())
     .filter((file): file is File => Boolean(file));
-  return itemFiles.length > 0 ? itemFiles : Array.from(data.files);
+  return itemFiles.length > 0 ? itemFiles : data?.files ? Array.from(data.files) : Array<File>();
 }
 
 export function detectAiImageMime(bytes: Uint8Array): AiImageAttachment['mimeType'] | null {
