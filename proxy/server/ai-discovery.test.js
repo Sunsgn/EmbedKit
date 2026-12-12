@@ -36,3 +36,27 @@ test('default probes preserve empty Ollama as an available server without invent
   assert.deepEqual(servers[0].models, []);
   assert.ok(calls.some(url => url.includes('/v1/models')));
 });
+
+test('OpenCode discovery exposes provider-qualified models and server metadata', async () => {
+  const discovery = createAiDiscovery({
+    getJson: async url => {
+      if (url.endsWith('/global/health')) return { healthy: true, version: '1.2.3' };
+      if (url.endsWith('/provider')) return {
+        all: {
+          openai: { id: 'openai', models: { 'gpt-4o': { name: 'GPT-4o' } } },
+          local: { id: 'local', models: { qwen: { displayName: 'Qwen' } } },
+        },
+      };
+      throw new Error('not running');
+    },
+  });
+  const server = (await discovery.detectServers()).find(item => item.name === 'OpenCode');
+  assert.deepEqual(server, {
+    name: 'OpenCode', kind: 'opencode', url: 'http://localhost:3123', chatUrl: 'http://localhost:3123/message',
+    models: [
+      { id: 'openai/gpt-4o', name: 'GPT-4o', provider: 'openai' },
+      { id: 'local/qwen', name: 'Qwen', provider: 'local' },
+    ],
+    version: '1.2.3',
+  });
+});

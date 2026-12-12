@@ -204,6 +204,10 @@ export default function AiPage() {
 
   const providerInfo = AI_PROVIDERS[config.provider];
   const detectedLocalModels = detectedServers.flatMap(server => server.models);
+  const selectedLocalServer = config.provider === 'local'
+    ? detectedServers.find(server => config.customEndpoint?.includes(server.chatUrl))
+    : undefined;
+  const localServerNeedsKey = Boolean(selectedLocalServer?.requiresKey || selectedLocalServer?.kind === 'opencode');
   const localServiceWithoutModels = config.provider === 'local' && !serverLoading && detectedServers.length > 0 && detectedLocalModels.length === 0;
   const detectedLocalModelSelected = detectedLocalModels.some(model => model.id === config.model);
   const hasManualLocalConfig = Boolean(config.customEndpoint && config.customEndpoint !== DEFAULT_LOCAL_ENDPOINT && config.model.trim());
@@ -765,7 +769,7 @@ export default function AiPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-sm text-gray-400 mb-2">API Key（可选）</label>
+                  <label className="block text-sm text-gray-400 mb-2">API Key{localServerNeedsKey ? '' : '（可选）'}</label>
                   <input
                     type="password"
                     value={config.customApiKey}
@@ -826,7 +830,8 @@ export default function AiPage() {
                             <span className="text-sm text-white font-medium">{server.name}</span>
                             <span className="text-xs text-gray-500">{server.models.length} 个模型</span>
                           </div>
-                          <div className="text-xs text-gray-400 mt-1">{server.url}</div>
+                          <div className="text-xs text-gray-400 mt-1">{server.url}{server.version ? ` · v${server.version}` : ''}</div>
+                          {server.kind === 'opencode' && <div className="mt-1.5 text-xs text-blue-300">OpenCode 本地服务 · 可填 API Key · 支持在下方切换模型</div>}
                           {!server.models.length && <div className="mt-1.5 text-xs text-yellow-300">服务已启动，但尚未安装模型。运行：<code className="rounded bg-yellow-500/20 px-1">ollama pull qwen2.5:7b</code></div>}
                           <div className="flex flex-wrap gap-1 mt-1.5">
                             {server.models.slice(0, 3).map(m => (
@@ -869,7 +874,7 @@ export default function AiPage() {
                     type="password"
                     value={config.customApiKey || ''}
                     onChange={(e) => setConfig(prev => ({ ...prev, customApiKey: e.target.value }))}
-                    placeholder="Ollama 不需要 API Key"
+                    placeholder={localServerNeedsKey ? `${selectedLocalServer?.name || '本地服务器'} API Key` : 'Ollama 不需要 API Key'}
                     className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 outline-none focus:border-blue-500"
                   />
                 </div>
@@ -902,7 +907,11 @@ export default function AiPage() {
                 id="ai-model-select"
                 value={config.model}
                 disabled={localServiceWithoutModels}
-                onChange={(e) => setConfig(prev => ({ ...prev, model: e.target.value }))}
+                onChange={(e) => {
+                  const nextModel = e.target.value;
+                  const owner = detectedServers.find(server => server.models.some(model => model.id === nextModel));
+                  setConfig(prev => ({ ...prev, model: nextModel, ...(owner ? { customEndpoint: localProxyUrl(owner.chatUrl) } : {}) }));
+                }}
                 className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
               >
                 {localServiceWithoutModels && <option value={config.model}>请先安装 Ollama 模型</option>}

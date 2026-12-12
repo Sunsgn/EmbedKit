@@ -42,9 +42,12 @@ export function clearStoredAiConfig(): void {
 
 export interface LocalServer {
   name: string;
+  kind?: 'ollama' | 'lm-studio' | 'opencode' | 'openai-compatible' | string;
   url: string;
   chatUrl: string;
-  models: Array<{ id: string; name: string; size?: string }>;
+  version?: string;
+  requiresKey?: boolean;
+  models: Array<{ id: string; name: string; size?: string; provider?: string }>;
 }
 
 export interface AiRequestImage {
@@ -89,7 +92,7 @@ export function toGeminiContents(messages: Array<AiRequestMessage>) {
   }));
 }
 
-export async function detectLocalServers(): Promise<LocalServer[]> {
+export async function detectLocalServers(): Promise<Array<LocalServer>> {
   try {
     const res = await fetch(`${LOCAL_PROXY_BASE}${agentPaths.aiServers}`);
     if (!res.ok) return [];

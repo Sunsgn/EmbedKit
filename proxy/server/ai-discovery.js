@@ -99,14 +99,17 @@ const openCodeProbe = {
           : providerData?.all && typeof providerData.all === 'object' ? Object.values(providerData.all) : [];
         const models = [], seen = new Set();
         for (const provider of providers) {
-          const providerModels = provider?.models && typeof provider.models === 'object' ? Object.values(provider.models) : [];
-          for (const model of providerModels) {
-            if (!model?.id || seen.has(model.id)) continue;
-            seen.add(model.id);
-            models.push({ id: model.id, name: model.name || model.id, provider: provider.id || provider.name || 'unknown' });
+          for (const [modelKey, modelValue] of Object.entries(provider?.models || {})) {
+            const model = modelValue && typeof modelValue === 'object' ? modelValue : {};
+            const providerId = provider.id || provider.name || 'unknown';
+            const modelId = model.id || `${providerId}/${modelKey}`;
+            const id = modelId.includes('/') ? modelId : `${providerId}/${modelId}`;
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            models.push({ id, name: model.name || model.displayName || id, provider: providerId });
           }
         }
-        return [{ name: 'OpenCode', url: baseUrl, chatUrl: `${baseUrl}/message`, models, version: health.version || 'unknown' }];
+        return [{ name: 'OpenCode', kind: 'opencode', url: baseUrl, chatUrl: `${baseUrl}/message`, models, version: health.version || 'unknown' }];
       } catch { /* Continue probing the bounded local target registry. */ }
     }
     return [];
@@ -114,7 +117,7 @@ const openCodeProbe = {
 };
 
 export const defaultAiDiscoveryProbes = Object.freeze([
-  ollamaProbe, lmStudioProbe, openAiCompatibleProbe, openCodeProbe,
+  ollamaProbe, lmStudioProbe, openCodeProbe, openAiCompatibleProbe,
 ]);
 
 export function createAiDiscovery({ getJson = fetchJson, probes = defaultAiDiscoveryProbes } = {}) {
