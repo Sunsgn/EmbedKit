@@ -125,6 +125,9 @@ const LOCAL_DISCOVERY_INITIAL_DELAY_MS = 400;
 const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = [
   "openrouter",
+  "zhipu",
+  "dashscope",
+  "deepseek",
   "gemini",
   "custom",
   "local",
