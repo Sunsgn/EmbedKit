@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AiPage from './AiPage';
-import { detectLocalServers, loadStoredAiConfig, streamAiResponse } from '../services/aiService';
+import { detectLocalServers, loadStoredAiConfig, persistAiConfig, streamAiResponse } from '../services/aiService';
 import { listAiCliTools } from '../services/aiCli';
 import { clearAiCliPreferences } from '../services/aiCliPreferences';
 
@@ -94,6 +94,31 @@ describe('AiPage local Ollama availability', () => {
 
     expect(await screen.findByText(/Ollama: qwen2.5:7b/)).toBeVisible();
     expect(detectLocalServers).toHaveBeenCalledTimes(2);
+  });
+
+  it('selects among multiple local services and restores each model and key', async () => {
+    const alpha = { name: 'Alpha Local', kind: 'openai-compatible', url: 'http://localhost:8001', chatUrl: 'http://localhost:8001/v1/chat/completions', requiresKey: true, models: [{ id: 'alpha-small', name: 'Alpha Small' }, { id: 'alpha-large', name: 'Alpha Large' }] };
+    const beta = { name: 'Beta Local', kind: 'openai-compatible', url: 'http://localhost:8002', chatUrl: 'http://localhost:8002/v1/chat/completions', requiresKey: true, models: [{ id: 'beta-main', name: 'Beta Main' }] };
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 3, provider: 'local', model: 'alpha-small', apiKey: '', customEndpoint: 'http://127.0.0.1:9999/proxy/http://localhost:8001/v1/chat/completions', customApiKey: '', localProfiles: {} });
+    vi.mocked(detectLocalServers).mockResolvedValue([alpha, beta]);
+    render(<AiPage />);
+    fireEvent.click(screen.getByTitle('AI 设置'));
+
+    const modelSelect = await waitFor(() => document.querySelector('#ai-model-select') as HTMLSelectElement);
+    await waitFor(() => expect(modelSelect).toHaveValue('alpha-small'));
+    fireEvent.change(modelSelect, { target: { value: 'alpha-large' } });
+    fireEvent.change(screen.getByPlaceholderText('Alpha Local API Key'), { target: { value: 'alpha-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: /Beta Local/ }));
+    expect(modelSelect).toHaveValue('beta-main');
+    fireEvent.change(screen.getByPlaceholderText('Beta Local API Key'), { target: { value: 'beta-secret' } });
+    fireEvent.click(screen.getByRole('button', { name: /Alpha Local/ }));
+
+    expect(modelSelect).toHaveValue('alpha-large');
+    expect(screen.getByPlaceholderText('Alpha Local API Key')).toHaveValue('alpha-secret');
+    await waitFor(() => expect(vi.mocked(persistAiConfig).mock.calls.at(-1)?.[0].localProfiles).toMatchObject({
+      [alpha.chatUrl]: { model: 'alpha-large', apiKey: 'alpha-secret' },
+      [beta.chatUrl]: { model: 'beta-main', apiKey: 'beta-secret' },
+    }));
   });
 
   it('uploads an image-only prompt without persisting image bytes', async () => {

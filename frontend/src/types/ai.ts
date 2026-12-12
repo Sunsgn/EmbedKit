@@ -77,10 +77,11 @@ export interface ChatMessage {
 }
 
 export interface AiConfig {
-  schemaVersion?: 2;
+  schemaVersion?: 2 | 3;
   provider: ProviderKey;
   model: string;
   apiKey: string;
   customEndpoint?: string;
   customApiKey?: string;
+  localProfiles?: Record<string, { model: string; apiKey: string }>;
 }

@@ -53,7 +53,7 @@ const LOCAL_DISCOVERY_MAX_ATTEMPTS = 6;
 const LOCAL_DISCOVERY_INITIAL_DELAY_MS = 400;
 const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = ['openrouter', 'gemini', 'custom', 'local', 'huggingface'];
-const defaultAiConfig = (): AiConfig => ({ schemaVersion: 2, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '' });
+const defaultAiConfig = (): AiConfig => ({ schemaVersion: 3, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '', localProfiles: {} });
 const NO_LOCAL_MODELS_MESSAGE = 'Ollama 服务已启动，但本机没有可用模型。请先运行 ollama pull qwen2.5:7b，完成后在 AI 设置中点击“刷新”。';
 
 const waitForLocalDiscoveryRetry = (delayMs: number, signal: AbortSignal) => new Promise<void>((resolve) => {
@@ -135,7 +135,7 @@ export default function AiPage() {
           || (parsed.provider === 'local' && parsed.model === 'qwen2.5:7b' && parsed.customEndpoint === DEFAULT_LOCAL_ENDPOINT)
         );
         if (legacyDefault) return defaultAiConfig();
-        return { ...parsed, schemaVersion: 2 };
+        return { ...parsed, schemaVersion: 3 };
       }
     } catch { /* ignore */ }
     return defaultAiConfig();
@@ -171,11 +171,16 @@ export default function AiPage() {
     }
     setError(current => current === NO_LOCAL_MODELS_MESSAGE ? null : current);
     setConfig(previous => {
-      const selected = available.find(item => item.model.id === previous.model) ?? available[0];
+      const selectedServer = servers.find(server => previous.customEndpoint?.includes(server.chatUrl));
+      const storedProfile = selectedServer ? previous.localProfiles?.[selectedServer.chatUrl] ?? previous.localProfiles?.[previous.customEndpoint ?? ''] : undefined;
+      const selectedModel = selectedServer?.models.find(model => model.id === storedProfile?.model || model.id === previous.model);
+      const selected = selectedServer && selectedModel ? { server: selectedServer, model: selectedModel } : available[0];
       const endpoint = localProxyUrl(selected.server.chatUrl);
-      return previous.model === selected.model.id && previous.customEndpoint === endpoint
+      const apiKey = storedProfile?.apiKey ?? previous.customApiKey ?? '';
+      const localProfiles = storedProfile ? { ...previous.localProfiles, [selected.server.chatUrl]: storedProfile } : previous.localProfiles;
+      return previous.model === selected.model.id && previous.customEndpoint === endpoint && previous.customApiKey === apiKey
         ? previous
-        : { ...previous, model: selected.model.id, customEndpoint: endpoint };
+        : { ...previous, model: selected.model.id, customEndpoint: endpoint, customApiKey: apiKey, localProfiles };
     });
   }, []);
 
@@ -208,16 +213,16 @@ export default function AiPage() {
   }, [messages]);
 
   const providerInfo = AI_PROVIDERS[config.provider];
-  const detectedLocalModels = detectedServers.flatMap(server => server.models);
   const selectedLocalServer = config.provider === 'local'
     ? detectedServers.find(server => config.customEndpoint?.includes(server.chatUrl))
     : undefined;
+  const detectedLocalModels = selectedLocalServer?.models ?? Array();
   const localServerNeedsKey = Boolean(selectedLocalServer?.requiresKey || selectedLocalServer?.kind === 'opencode');
   const localServiceWithoutModels = config.provider === 'local' && !serverLoading && detectedServers.length > 0 && detectedLocalModels.length === 0;
   const detectedLocalModelSelected = detectedLocalModels.some(model => model.id === config.model);
   const hasManualLocalConfig = Boolean(config.customEndpoint && config.customEndpoint !== DEFAULT_LOCAL_ENDPOINT && config.model.trim());
   const isConfigured = config.provider === 'local'
-    ? !serverLoading && !localServiceWithoutModels && (detectedLocalModelSelected || hasManualLocalConfig)
+    ? !serverLoading && !localServiceWithoutModels && (detectedLocalModelSelected || hasManualLocalConfig) && (!localServerNeedsKey || Boolean(config.customApiKey))
     : config.provider === 'custom'
       ? (config.customEndpoint?.length || 0) > 5
       : providerInfo.requiresKey
@@ -382,7 +387,7 @@ export default function AiPage() {
   };
 
   const handleClearApiKeys = () => {
-    setConfig(previous => ({ ...previous, apiKey: '', customApiKey: '' }));
+    setConfig(previous => ({ ...previous, apiKey: '', customApiKey: '', localProfiles: Object.fromEntries(Object.entries(previous.localProfiles ?? {}).map(([endpoint, profile]) => [endpoint, { ...profile, apiKey: '' }])) }));
     clearStoredAiApiKeys();
   };
 
@@ -861,7 +866,7 @@ export default function AiPage() {
                     <div className="space-y-2">
                       {detectedServers.map(server => (
                         <button
-                          key={server.name}
+                          key={server.chatUrl}
                           type="button"
                           disabled={!server.models.length}
                           onClick={() => {
@@ -869,8 +874,9 @@ export default function AiPage() {
                             if (firstModel) {
                               setConfig(prev => ({
                                 ...prev,
-                                model: firstModel.id,
+                                model: prev.localProfiles?.[server.chatUrl]?.model && server.models.some(model => model.id === prev.localProfiles?.[server.chatUrl]?.model) ? prev.localProfiles[server.chatUrl].model : firstModel.id,
                                 customEndpoint: localProxyUrl(server.chatUrl),
+                                customApiKey: prev.localProfiles?.[server.chatUrl]?.apiKey ?? '',
                               }));
                             }
                           }}
@@ -923,7 +929,11 @@ export default function AiPage() {
                   <input
                     type="password"
                     value={config.customApiKey || ''}
-                    onChange={(e) => setConfig(prev => ({ ...prev, customApiKey: e.target.value }))}
+                    onChange={(e) => setConfig(prev => ({
+                      ...prev,
+                      customApiKey: e.target.value,
+                      ...(selectedLocalServer ? { localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: { model: prev.model, apiKey: e.target.value } } } : {}),
+                    }))}
                     placeholder={localServerNeedsKey ? `${selectedLocalServer?.name || '本地服务器'} API Key` : 'Ollama 不需要 API Key'}
                     className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 outline-none focus:border-blue-500"
                   />
@@ -959,8 +969,11 @@ export default function AiPage() {
                 disabled={localServiceWithoutModels}
                 onChange={(e) => {
                   const nextModel = e.target.value;
-                  const owner = detectedServers.find(server => server.models.some(model => model.id === nextModel));
-                  setConfig(prev => ({ ...prev, model: nextModel, ...(owner ? { customEndpoint: localProxyUrl(owner.chatUrl) } : {}) }));
+                  setConfig(prev => ({
+                    ...prev,
+                    model: nextModel,
+                    ...(selectedLocalServer ? { localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: { model: nextModel, apiKey: prev.customApiKey ?? '' } } } : {}),
+                  }));
                 }}
                 className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white outline-none focus:border-blue-500"
               >

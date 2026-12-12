@@ -41,7 +41,7 @@ export const STORAGE_REGISTRY = [
   { id: 'project-ai-related-projects', engine: 'localStorage', location: 'embedkit.project-ai-related-projects', schemaVersion: 2, owner: 'project-ai', backup: 'excluded', maxBytes: 256 * 1024, maxRecords: 500, shape: 'object', healthCheck: true, exclusionReason: '包含本机绝对路径和 Local Agent 目录授权标识，换机后必须重新选择' },
   { id: 'debug-routing-history', engine: 'localStorage', location: 'embedkit.debug-routing.history.v1', schemaVersion: 1, owner: 'ai-debug-routing', backup: 'excluded', maxBytes: 2 * MIB, maxRecords: 50, shape: 'object', healthCheck: true, exclusionReason: '可能包含本机绝对路径和外部调试证据位置，仅通过调试任务/结果执行显式导出' },
 
-  { id: 'ai-config', engine: 'localStorage', location: 'embedkit-ai-config', schemaVersion: 1, owner: 'ai-assistant', backup: 'excluded', exclusionReason: 'AI 端点配置可能包含敏感信息' },
+  { id: 'ai-config', engine: 'localStorage', location: 'embedkit-ai-config', schemaVersion: 3, owner: 'ai-assistant', backup: 'excluded', exclusionReason: 'AI 端点配置可能包含敏感信息' },
   { id: 'project-local-bindings', engine: 'localStorage', location: 'embedkit.project-local-bindings', schemaVersion: 1, owner: 'project-analysis', backup: 'excluded', exclusionReason: '包含本机绝对路径' },
   { id: 'project-build-config', engine: 'localStorage', location: 'embedkit.project-build-config', schemaVersion: 1, owner: 'build-integration', backup: 'excluded', exclusionReason: '包含本机工具和工程路径' },
   { id: 'project-build-last-job', engine: 'localStorage', location: 'embedkit.project-build-last-job', schemaVersion: 1, owner: 'build-integration', backup: 'excluded', exclusionReason: 'Local Agent 临时任务标识不可跨环境恢复' },
