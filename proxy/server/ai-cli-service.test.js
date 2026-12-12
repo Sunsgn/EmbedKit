@@ -148,6 +148,8 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
 
 test('uses OpenCode official auth status and launches the official login terminal', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-opencode-auth-'));
+  const executable = join(directory, 'opencode.cmd');
+  const originalPath = process.env.PATH;
   const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
   const calls = Array();
   const processSpawner = (command, args, options) => {
@@ -161,6 +163,8 @@ test('uses OpenCode official auth status and launches the official login termina
   };
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'win32' });
   try {
+    await writeFile(executable, '@echo off\r\n');
+    process.env.PATH = directory;
     const status = await service.inspectOfficialAuth('opencode');
     assert.equal(status.command, 'auth list');
     assert.equal(status.exitCode, 0);
@@ -172,7 +176,10 @@ test('uses OpenCode official auth status and launches the official login termina
     assert.equal(calls.at(-1).options.shell, false);
     assert.equal(calls.at(-1).options.windowsHide, false);
     assert.equal(calls.at(-1).child.unrefCalled, true);
-  } finally { await rm(directory, { recursive: true, force: true }); }
+  } finally {
+    process.env.PATH = originalPath;
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test('registers each bundled AI CLI official authentication commands and UI-selectable credentials', () => {
