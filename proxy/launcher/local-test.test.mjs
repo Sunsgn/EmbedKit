@@ -1,7 +1,19 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { test } from 'node:test';
-import { detectCompatibleAgent, detectRunningEmbedKit } from './local-test.mjs';
+import { detectCompatibleAgent, detectRunningEmbedKit, resolveLaunchLayout } from './local-test.mjs';
+
+test('resolves repository source mode to the latest built frontend and Agent', () => {
+  const sourceRoot = new URL('../..', import.meta.url).pathname.replace(/^\/(.:)/, '$1');
+  const layout = resolveLaunchLayout({ sourceRoot });
+  assert.equal(layout.mode, 'source');
+  assert.match(layout.frontendRoot.replaceAll('\\', '/'), /\/frontend\/dist$/);
+  assert.match(layout.agentEntry.replaceAll('\\', '/'), /\/proxy\/proxy\.js$/);
+});
+
+test('rejects an invalid repository source root', () => {
+  assert.throws(() => resolveLaunchLayout({ sourceRoot: 'Z:/not-an-embedkit-checkout' }), /does not contain/);
+});
 
 test('reuses only an available protocol-compatible Local Agent', async t => {
   let protocolVersion = 1;

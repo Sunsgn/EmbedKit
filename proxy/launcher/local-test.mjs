@@ -2,13 +2,33 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createStaticHandler } from './local-static-server.mjs';
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const packagedAgentEntry = join(packageRoot, 'proxy', 'proxy.js');
-const { startServer: startAgent } = await import(existsSync(packagedAgentEntry) ? '../proxy/proxy.js' : '../proxy.js');
-const frontendRoot = join(packageRoot, 'frontend');
+
+export function resolveLaunchLayout({ bundledRoot = packageRoot, sourceRoot = process.env.EMBEDKIT_SOURCE_ROOT } = {}) {
+  if (sourceRoot) {
+    const root = resolve(sourceRoot);
+    const agentEntry = join(root, 'proxy', 'proxy.js');
+    const sourceFrontendRoot = join(root, 'frontend', 'dist');
+    if (!existsSync(join(root, 'frontend', 'package.json')) || !existsSync(agentEntry)) {
+      throw new Error('EMBEDKIT_SOURCE_ROOT does not contain an EmbedKit source checkout.');
+    }
+    return { mode: 'source', agentEntry, frontendRoot: sourceFrontendRoot };
+  }
+  const root = resolve(bundledRoot);
+  const packagedAgentEntry = join(root, 'proxy', 'proxy.js');
+  return {
+    mode: 'packaged',
+    agentEntry: existsSync(packagedAgentEntry) ? packagedAgentEntry : join(root, 'proxy.js'),
+    frontendRoot: join(root, 'frontend'),
+  };
+}
+
+const launchLayout = resolveLaunchLayout();
+const { startServer: startAgent } = await import(pathToFileURL(launchLayout.agentEntry).href);
+const frontendRoot = launchLayout.frontendRoot;
 const frontendHost = '127.0.0.1';
 const frontendPort = Number.parseInt(process.env.EMBEDKIT_FRONTEND_PORT || '3000', 10);
 const frontendUrl = `http://${frontendHost}:${frontendPort}/EmbedKit/`;
@@ -126,6 +146,7 @@ async function main() {
   }
 
   console.log(`\n[EmbedKit] Local test system is ready: ${frontendUrl}`);
+  console.log(`[EmbedKit] Runtime mode: ${launchLayout.mode === 'source' ? 'latest repository source' : 'packaged release'}.`);
   if (existingAgent) console.log(`[EmbedKit] Reusing compatible Local Agent ${existingAgent.version || 'unknown'} already running on port 9999.`);
   console.log('[EmbedKit] Keep this window open. Press Ctrl+C or close it to stop.');
   webServer.on('error', error => console.error(`[EmbedKit] Web server error: ${error.message}`));
