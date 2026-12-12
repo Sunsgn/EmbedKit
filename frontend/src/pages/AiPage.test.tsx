@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AiPage from './AiPage';
 import { detectLocalServers, loadStoredAiConfig, persistAiConfig, streamAiResponse } from '../services/aiService';
@@ -108,8 +108,14 @@ describe('AiPage local Ollama availability', () => {
     await waitFor(() => expect(modelSelect).toHaveValue('alpha-small'));
     fireEvent.change(modelSelect, { target: { value: 'alpha-large' } });
     fireEvent.change(screen.getByPlaceholderText('Alpha Local API Key'), { target: { value: 'alpha-secret' } });
+    const alphaConfig = screen.getByLabelText('Alpha Local 当前配置');
+    expect(within(alphaConfig).getByText('alpha-large')).toBeVisible();
+    expect(within(alphaConfig).getByText('••••cret')).toBeVisible();
+    expect(screen.queryByText('alpha-secret')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Beta Local/ }));
     expect(modelSelect).toHaveValue('beta-main');
+    expect(screen.queryByLabelText('Alpha Local 当前配置')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Beta Local 当前配置')).toHaveTextContent('API Key未配置');
     fireEvent.change(screen.getByPlaceholderText('Beta Local API Key'), { target: { value: 'beta-secret' } });
     fireEvent.click(screen.getByRole('button', { name: /Alpha Local/ }));
 

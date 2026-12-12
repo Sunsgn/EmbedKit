@@ -55,6 +55,7 @@ const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = ['openrouter', 'gemini', 'custom', 'local', 'huggingface'];
 const defaultAiConfig = (): AiConfig => ({ schemaVersion: 3, provider: DEFAULT_PROVIDER, model: DEFAULT_MODEL, apiKey: '', localProfiles: {} });
 const NO_LOCAL_MODELS_MESSAGE = 'Ollama 服务已启动，但本机没有可用模型。请先运行 ollama pull qwen2.5:7b，完成后在 AI 设置中点击“刷新”。';
+const maskedApiKey = (value: string) => value ? `••••${value.slice(-4)}` : '未配置';
 
 const waitForLocalDiscoveryRetry = (delayMs: number, signal: AbortSignal) => new Promise<void>((resolve) => {
   if (signal.aborted) {
@@ -889,6 +890,10 @@ export default function AiPage() {
                           <div className="text-xs text-gray-400 mt-1">{server.url}{server.version ? ` · v${server.version}` : ''}</div>
                           {server.kind === 'opencode' && <div className="mt-1.5 text-xs text-blue-300">OpenCode 本地服务 · 可填 API Key · 支持在下方切换模型</div>}
                           {!server.models.length && <div className="mt-1.5 text-xs text-yellow-300">服务已启动，但尚未安装模型。运行：<code className="rounded bg-yellow-500/20 px-1">ollama pull qwen2.5:7b</code></div>}
+                          {config.customEndpoint?.includes(server.chatUrl) && <dl aria-label={`${server.name} 当前配置`} className="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 rounded border border-blue-500/20 bg-black/20 px-2 py-1.5 text-[10px]">
+                            <dt className="text-gray-500">当前模型</dt><dd className="truncate text-blue-200" title={config.model}>{config.model}</dd>
+                            <dt className="text-gray-500">API Key</dt><dd className={config.customApiKey ? 'font-mono text-green-300' : 'text-yellow-300'}>{maskedApiKey(config.customApiKey ?? '')}</dd>
+                          </dl>}
                           <div className="flex flex-wrap gap-1 mt-1.5">
                             {server.models.slice(0, 3).map(m => (
                               <span key={m.id} className={`text-[10px] px-1.5 py-0.5 rounded ${config.model === m.id ? 'bg-blue-500/30 text-blue-300' : 'bg-gray-700 text-gray-400'}`}>
