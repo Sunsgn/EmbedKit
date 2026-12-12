@@ -23,21 +23,28 @@ export function loadStoredAiConfig(): AiConfig | null {
     if (!saved) return null;
     const config = JSON.parse(saved) as AiConfig;
     const secrets = JSON.parse(sessionStorage.getItem(AI_SECRETS_KEY) || '{}') as Partial<AiConfig>;
-    return { ...config, apiKey: secrets.apiKey || config.apiKey || '', customApiKey: secrets.customApiKey || config.customApiKey || '' };
+    const merged = { ...config, apiKey: config.apiKey || secrets.apiKey || '', customApiKey: config.customApiKey || secrets.customApiKey || '' };
+    if (merged.apiKey !== config.apiKey || merged.customApiKey !== config.customApiKey) persistAiConfig(merged);
+    return merged;
   } catch {
     return null;
   }
 }
 
 export function persistAiConfig(config: AiConfig): void {
-  const { apiKey, customApiKey, ...persistentConfig } = config;
-  localStorage.setItem(AI_CONFIG_KEY, JSON.stringify({ ...persistentConfig, apiKey: '', customApiKey: '' }));
-  sessionStorage.setItem(AI_SECRETS_KEY, JSON.stringify({ apiKey, customApiKey }));
+  localStorage.setItem(AI_CONFIG_KEY, JSON.stringify(config));
+  sessionStorage.removeItem(AI_SECRETS_KEY);
 }
 
 export function clearStoredAiConfig(): void {
   localStorage.removeItem(AI_CONFIG_KEY);
   sessionStorage.removeItem(AI_SECRETS_KEY);
+}
+
+export function clearStoredAiApiKeys(): void {
+  const current = loadStoredAiConfig();
+  if (!current) return;
+  persistAiConfig({ ...current, apiKey: '', customApiKey: '' });
 }
 
 export interface LocalServer {

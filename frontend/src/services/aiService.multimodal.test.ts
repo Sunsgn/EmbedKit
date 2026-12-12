@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { streamAiResponse, toGeminiContents, toOpenAiMessages, type AiRequestMessage } from './aiService';
+import { clearStoredAiApiKeys, loadStoredAiConfig, persistAiConfig, streamAiResponse, toGeminiContents, toOpenAiMessages, type AiRequestMessage } from './aiService';
 
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  localStorage.clear();
+  sessionStorage.clear();
 });
 
 const messages: Array<AiRequestMessage> = [
@@ -12,6 +14,21 @@ const messages: Array<AiRequestMessage> = [
 ];
 
 describe('AI multimodal request conversion', () => {
+  it('persists API configuration locally and supports deleting keys', () => {
+    persistAiConfig({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-test', customApiKey: '' });
+    expect(JSON.parse(localStorage.getItem('embedkit-ai-config') || '{}')).toMatchObject({ apiKey: 'sk-test' });
+    expect(loadStoredAiConfig()?.apiKey).toBe('sk-test');
+    clearStoredAiApiKeys();
+    expect(loadStoredAiConfig()?.apiKey).toBe('');
+  });
+
+  it('migrates the previous session-only API key into local configuration', () => {
+    localStorage.setItem('embedkit-ai-config', JSON.stringify({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: '' }));
+    sessionStorage.setItem('embedkit-ai-secrets', JSON.stringify({ apiKey: 'sk-legacy' }));
+    expect(loadStoredAiConfig()?.apiKey).toBe('sk-legacy');
+    expect(JSON.parse(localStorage.getItem('embedkit-ai-config') || '{}').apiKey).toBe('sk-legacy');
+  });
+
   it('uses OpenAI-compatible image_url content without changing text-only history', () => {
     expect(toOpenAiMessages(messages)).toEqual([
       { role: 'assistant', content: 'ready' },

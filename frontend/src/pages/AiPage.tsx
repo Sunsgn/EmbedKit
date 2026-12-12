@@ -24,7 +24,7 @@ import CodeEditor from '../components/CodeEditor';
 import StructuredMarkdown from '../components/StructuredMarkdown';
 import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
-import { clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
+import { clearStoredAiApiKeys, clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryMessage, type ChatSummaryReason } from '../services/chatSessionSummaries';
 import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, getAiImageFilesFromClipboard, readAiImageAttachment, type AiImageAttachment } from '../services/aiImageInput';
 
@@ -374,6 +374,11 @@ export default function AiPage() {
   const handleClearConfig = () => {
     setConfig(defaultAiConfig());
     clearStoredAiConfig();
+  };
+
+  const handleClearApiKeys = () => {
+    setConfig(previous => ({ ...previous, apiKey: '', customApiKey: '' }));
+    clearStoredAiApiKeys();
   };
 
   const activateFreeCloud = () => {
@@ -927,6 +932,14 @@ export default function AiPage() {
                 {isConfigured ? '✓ 已配置' : localServiceWithoutModels ? '缺少本地模型' : '未配置'}
               </div>
               <div className="flex gap-2">
+                {(config.apiKey || config.customApiKey) && (
+                  <button
+                    onClick={handleClearApiKeys}
+                    className="text-xs text-yellow-400 hover:text-yellow-300 px-2 py-1"
+                  >
+                    删除 API Key
+                  </button>
+                )}
                 {isConfigured && (
                   <button
                     onClick={handleClearConfig}

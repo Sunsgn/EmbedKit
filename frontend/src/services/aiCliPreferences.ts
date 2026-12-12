@@ -9,6 +9,10 @@ const validAccessMode = (value: unknown): value is AiCliAccessMode => value === 
 const readCurrent = () => { try { const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null'); return value?.schemaVersion === 4 ? value : null; } catch { return null; } };
 const writeCurrent = (patch: Record<string, unknown>) => { const current = readCurrent(); localStorage.setItem(STORAGE_KEY, JSON.stringify({ schemaVersion: 4, idleTimeoutMinutes: current && validMinutes(current.idleTimeoutMinutes) ? current.idleTimeoutMinutes : loadAiCliIdleTimeoutMinutes(), accessMode: current && validAccessMode(current.accessMode) ? current.accessMode : loadAiCliAccessMode(), toolId: typeof current?.toolId === 'string' && TOOL_ID_PATTERN.test(current.toolId) ? current.toolId : '', models: current?.models && typeof current.models === 'object' ? current.models : {}, ...patch })); };
 
+export function clearAiCliPreferences(): void {
+  for (const key of [STORAGE_KEY, PREVIOUS_STORAGE_KEY, LEGACY_STORAGE_KEY, OLDEST_STORAGE_KEY]) localStorage.removeItem(key);
+}
+
 export function loadAiCliIdleTimeoutMinutes() {
   try {
     const value = JSON.parse(localStorage.getItem(STORAGE_KEY) || localStorage.getItem(PREVIOUS_STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY) || localStorage.getItem(OLDEST_STORAGE_KEY) || 'null');

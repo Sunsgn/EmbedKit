@@ -6,7 +6,7 @@ import { AI_CLI_PROMPT_MAX_CHARS, cancelAiCliMessage, closeAiCliSession, createA
 import { clearProjectCliAuthorization, clearStoredSession, getProjectCliAuthorization, loadStoredSession, saveProjectCliAuthorization, saveStoredSession } from '../../services/projectCliAuthorization';
 import { revokeLocalPath, type LocalPathSelection } from '../../services/localFiles';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, listChatSessionSummaries, saveChatSessionSummary, type ChatSummaryReason } from '../../services/chatSessionSummaries';
-import { AI_CLI_IDLE_TIMEOUT_MINUTES, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
+import { AI_CLI_IDLE_TIMEOUT_MINUTES, clearAiCliPreferences, loadAiCliAccessMode, loadAiCliIdleTimeoutMinutes, saveAiCliAccessMode, saveAiCliIdleTimeoutMinutes } from '../../services/aiCliPreferences';
 import { deleteProjectAiLinkedPath, loadProjectAiLinkedPaths, loadProjectAiRelatedProjectIds, MAX_AI_RELATED_PROJECTS, saveProjectAiLinkedPath, saveProjectAiRelatedProjectIds } from '../../services/projectAiRelatedProjects';
 import { createProjectBinding, revokeProjectBinding } from '../../services/projectScan';
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
@@ -361,6 +361,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
           <p className="text-[10px] leading-5 text-yellow-300/80">默认使用完整本机权限（含 .git 和工程外路径）；可随时降为当前工程可写或只读。</p>
           <label className="block text-[10px] text-gray-400" title="CLI 有 stdout 或 stderr 输出时会自动重新计时">无输出超时<span className="mt-1 flex items-center gap-2"><input aria-label="AI CLI 无输出超时（分钟）" type="number" min={AI_CLI_IDLE_TIMEOUT_MINUTES.min} max={AI_CLI_IDLE_TIMEOUT_MINUTES.max} step={1} value={idleTimeoutMinutes} disabled={running} onChange={event => { const value = Number(event.target.value); if (!Number.isInteger(value) || value < AI_CLI_IDLE_TIMEOUT_MINUTES.min || value > AI_CLI_IDLE_TIMEOUT_MINUTES.max) return; setIdleTimeoutMinutes(value); saveAiCliIdleTimeoutMinutes(value); }} className="field w-24 text-xs disabled:opacity-50" /><span className="text-xs text-gray-500">分钟</span></span></label>
           <p className="text-[9px] leading-4 text-gray-600">检测到 stdout 或 stderr 输出时重新计时；设置会保存在当前浏览器中。</p>
+          <button type="button" disabled={running || connecting} onClick={() => { clearAiCliPreferences(); setToolId(''); setAccessMode('elevated'); setIdleTimeoutMinutes(AI_CLI_IDLE_TIMEOUT_MINUTES.default); setSettingsOpen(false); }} className="w-full rounded border border-red-500/30 px-2 py-1.5 text-[10px] text-red-300 hover:bg-red-500/10 disabled:opacity-40">删除 AI CLI 本地配置（含 Codex 模型选择）</button>
         </div>
       </div>}
     </header>
