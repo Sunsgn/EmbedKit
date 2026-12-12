@@ -110,12 +110,7 @@ export default function EngineeringWorkspaceChrome(props: Props) {
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={props.onOpenAiSettings}
-            title="在 AI 助手中管理工具、模型、权限和超时"
-            className="flex items-center gap-2 rounded-lg border border-[#30363d] bg-[#111820] px-3 py-2 text-[10px] text-gray-500 hover:border-purple-500/40"
-          >
+          <div role="status" aria-label="工程中心当前 AI 配置" className="flex items-center gap-1 rounded-lg border border-[#30363d] bg-[#111820] px-2 py-1 text-[10px] text-gray-500">
             <Bot size={13} className="text-purple-300" />
             <span>使用</span>
             <b className="max-w-48 truncate text-xs text-gray-200">
@@ -127,8 +122,16 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                 configuredModel ||
                 "CLI 默认模型"}
             </b>
-            <span className="text-purple-300">去 AI 助手设置</span>
-          </button>
+            <button
+              type="button"
+              onClick={props.onOpenAiSettings}
+              aria-label="去 AI 助手设置"
+              title="在 AI 助手中管理工具、模型、权限和超时"
+              className="rounded px-1.5 py-1 text-purple-300 hover:bg-purple-500/10"
+            >
+              设置
+            </button>
+          </div>
           <div className="relative">
             <button
               aria-label="工程中心菜单"

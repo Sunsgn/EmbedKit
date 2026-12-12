@@ -169,6 +169,7 @@ describe("AiPage local Ollama availability", () => {
           name: "OpenCode CLI",
           available: true,
           version: "1.19.0",
+          availableModels: ["ebest-qwen/qwen3.6-35b-a3b", "openai/gpt-5.4"],
         },
       ],
     });
@@ -193,6 +194,13 @@ describe("AiPage local Ollama availability", () => {
     expect(
       screen.getByText(/工程中心只读取这里保存的工具、模型、权限和超时/),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: /OpenCode CLI/ }));
+    fireEvent.change(screen.getByLabelText("所选 AI CLI 模型 ID"), {
+      target: { value: "ebest-qwen/qwen3.6-35b-a3b" },
+    });
+    expect(screen.getByLabelText("所选 AI CLI 模型 ID")).toHaveValue(
+      "ebest-qwen/qwen3.6-35b-a3b",
+    );
   });
 
   it("owns CLI credential configuration in AI Assistant settings", async () => {

@@ -1304,6 +1304,25 @@ export default function AiPage() {
                   </div>
                   <label className="block text-xs text-gray-400">
                     模型 ID（留空使用 CLI 默认）
+                    {(() => {
+                      const selectedTool = cliTools.find((tool) => tool.id === selectedCliToolId);
+                      const availableModels = selectedTool?.availableModels ?? [];
+                      return availableModels.length ? (
+                        <select
+                          aria-label="所选 AI CLI 模型 ID"
+                          value={selectedCliModel}
+                          onChange={(event) => {
+                            const value = saveAiCliModel(selectedCliToolId, event.target.value);
+                            setSelectedCliModel(value);
+                            setCliToolsError("");
+                          }}
+                          className="field mt-1 text-xs"
+                        >
+                          <option value="">CLI 默认（实际模型待运行验证）</option>
+                          {!availableModels.includes(selectedCliModel) && selectedCliModel && <option value={selectedCliModel}>{selectedCliModel}（已保存，当前未发现）</option>}
+                          {availableModels.map((model) => <option key={model} value={model}>{model}</option>)}
+                        </select>
+                      ) : (
                     <input
                       aria-label="所选 AI CLI 模型 ID"
                       value={selectedCliModel}
@@ -1327,6 +1346,8 @@ export default function AiPage() {
                       placeholder="由 CLI 账户或本机配置决定"
                       className="field mt-1 text-xs"
                     />
+                      );
+                    })()}
                   </label>
                   <label className="block text-xs text-gray-400">
                     执行权限

@@ -375,8 +375,11 @@ describe("EngineeringProjectsPage", () => {
     ).not.toBeVisible();
     expect(screen.queryByLabelText("AI CLI 认证")).not.toBeVisible();
     expect(
-      await screen.findByRole("button", { name: /去 AI 助手设置/ }),
+      await screen.findByRole("status", { name: "工程中心当前 AI 配置" }),
     ).toHaveTextContent("Codex CLI");
+    expect(
+      screen.getByRole("button", { name: "去 AI 助手设置" }),
+    ).toHaveTextContent("设置");
     expect(listAiCliTools).toHaveBeenCalledTimes(1);
   });
 

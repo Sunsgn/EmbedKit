@@ -96,6 +96,15 @@ test('parses OpenCode 1.19 JSON events and retains the vendor session ID', () =>
   assert.deepEqual(adapter.parse(output), { vendorSessionId: 'ses-1', content: 'first result\n\nsecond result' });
 });
 
+test('records the actual OpenCode provider-qualified model from run evidence', () => {
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const output = [
+    JSON.stringify({ type: 'step_start', sessionID: 'ses-qwen', part: { type: 'step-start', providerID: 'ebest-qwen', modelID: 'qwen3.6-35b-a3b' } }),
+    JSON.stringify({ type: 'text', sessionID: 'ses-qwen', part: { type: 'text', text: 'result' } }),
+  ].join('\n');
+  assert.deepEqual(adapter.parse(output), { vendorSessionId: 'ses-qwen', content: 'result', actualModel: 'ebest-qwen/qwen3.6-35b-a3b' });
+});
+
 test('runs OpenCode with a parameterized prompt, JSON output and shell disabled', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-opencode-run-'));
   const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
@@ -108,6 +117,7 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
     calls.push({ executable, args, options, child, input: () => input });
     queueMicrotask(() => {
       if (invocation++ === 0) child.stdout.write('1.19.0');
+      else if (args[0] === 'models') child.stdout.write('provider/model-1\nebest-qwen/qwen3.6-35b-a3b\n');
       else {
         child.stdout.write(`${JSON.stringify({ type: 'step_start', sessionID: 'ses-live', part: { type: 'step-start' } })}\n`);
         child.stdout.write(`${JSON.stringify({ type: 'text', sessionID: 'ses-live', part: { type: 'text', text: 'OpenCode result' } })}\n`);
@@ -119,16 +129,16 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   try {
     const tools = await service.detectTools();
-    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0' }]);
+    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0', availableModels: ['provider/model-1', 'ebest-qwen/qwen3.6-35b-a3b'] }]);
     const session = await service.createSession({ toolId: 'opencode', directorySelectionId: 'selection-1', model: 'provider/model-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
     assert.equal(result.message.content, 'OpenCode result');
     assert.equal(service.getSession(session.id).vendorSessionId, 'ses-live');
-    assert.deepEqual(calls[1].args.slice(0, 5), ['run', '--format', 'json', '--model', 'provider/model-1']);
-    assert.equal(calls[1].args.at(-2), directory);
-    assert.match(calls[1].args.at(-1), /^inspect this project/);
-    assert.equal(calls[1].options.shell, false);
-    assert.equal(calls[1].input(), '');
+    assert.deepEqual(calls[2].args.slice(0, 5), ['run', '--format', 'json', '--model', 'provider/model-1']);
+    assert.equal(calls[2].args.at(-2), directory);
+    assert.match(calls[2].args.at(-1), /^inspect this project/);
+    assert.equal(calls[2].options.shell, false);
+    assert.equal(calls[2].input(), '');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

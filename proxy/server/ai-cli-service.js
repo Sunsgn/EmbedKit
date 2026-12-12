@@ -184,6 +184,7 @@ export const defaultAiCliAdapters = [
   },
   {
     id: 'opencode', name: 'OpenCode CLI', versionArgs: ['--version'],
+    modelArgs: ['models'],
     credentialProviders: [
       providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY'),
       providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY'),
@@ -207,14 +208,19 @@ export const defaultAiCliAdapters = [
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.opencode)) : Promise.resolve('opencode'),
     args: (session, prompt = '') => ['run', '--format', 'json', ...(session.model ? ['--model', session.model] : []), ...(session.vendorSessionId ? ['--session', session.vendorSessionId] : []), '--dir', session.cwd, prompt],
     parse(output) {
-      let vendorSessionId = '';
+      let vendorSessionId = '', actualModel = '';
       const content = [];
       for (const line of output.split(/\r?\n/)) try {
         const event = JSON.parse(line);
         vendorSessionId ||= event.sessionID || '';
+        const providerId = event.providerID || event.providerId || event.part?.providerID || event.part?.providerId || '';
+        const modelId = event.modelID || event.modelId || event.part?.modelID || event.part?.modelId || '';
+        const reported = typeof event.model === 'string' ? event.model : typeof event.part?.model === 'string' ? event.part.model : '';
+        if (providerId && modelId) actualModel = `${providerId}/${modelId}`;
+        else if (reported.includes('/')) actualModel = reported;
         if (event.type === 'text' && typeof event.part?.text === 'string' && event.part.text.trim()) content.push(event.part.text.trim());
       } catch { /* ignore non-JSON diagnostics */ }
-      return { vendorSessionId, content: content.join('\n\n') };
+      return { vendorSessionId, content: content.join('\n\n'), ...(actualModel ? { actualModel } : {}) };
     },
   },
 ];
@@ -278,7 +284,19 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
       const configuredModel = detected.available ? reportedModel(await adapter.readConfiguredModel?.()) : '';
-      return configuredModel ? { ...detected, configuredModel } : detected;
+      let availableModels = [];
+      if (detected.available && Array.isArray(adapter.modelArgs)) {
+        availableModels = await new Promise(resolve => {
+          const child = spawnCli(processSpawner, detected.executable, adapter.modelArgs, { windowsHide: true, shell: false }, platform);
+          let output = '', settled = false;
+          const finish = models => { if (settled) return; settled = true; clearTimeout(timer); resolve(models); };
+          const append = chunk => { if (output.length < 256 * 1024) output += chunk.toString().slice(0, 256 * 1024 - output.length); };
+          const timer = setTimeout(() => { child.kill(); finish([]); }, TOOL_PROBE_TIMEOUT_MS);
+          child.stdout.on('data', append); child.on('error', () => finish([]));
+          child.on('close', code => finish(code === 0 ? [...new Set(output.split(/\r?\n/).map(value => reportedModel(value.trim())).filter(Boolean))].slice(0, 2048) : []));
+        });
+      }
+      return { ...detected, ...(configuredModel ? { configuredModel } : {}), ...(availableModels.length ? { availableModels } : {}) };
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };

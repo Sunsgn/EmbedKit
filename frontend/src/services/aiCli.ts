@@ -6,7 +6,7 @@ export { AI_CLI_PROMPT_MAX_CHARS };
 
 export interface AiCliCredentialProvider { id: string; name: string; environmentVariable: string; state: 'configured' | 'missing'; source: string; fingerprint?: string }
 export interface AiCliCredentialStatus { state: 'configured' | 'cli-managed' | 'missing' | 'unknown'; method: 'api-key' | 'login' | 'unknown'; source: string; account?: string; fingerprint?: string; configurable: boolean; environmentVariable?: string; providers?: Array<AiCliCredentialProvider> }
-export interface AiCliTool { id: string; name: string; available: boolean; version: string; configuredModel?: string; credential?: AiCliCredentialStatus }
+export interface AiCliTool { id: string; name: string; available: boolean; version: string; configuredModel?: string; availableModels?: Array<string>; credential?: AiCliCredentialStatus }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';
 export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number; preview?: string }
 export interface AiCliSession { id: string; toolId: string; toolName: string; model?: string; actualModel?: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; additionalDirectoryCount?: number; activity?: AiCliActivity; lastMessage?: { role: 'assistant'; content: string } }
