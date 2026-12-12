@@ -573,7 +573,7 @@ test('creates and retrieves a bounded read-only constraint integration plan', as
 });
 
 test('reads selected files only through bounded revocable selection tokens', async () => {
-  const selectedPath = resolve(process.cwd(), 'package.json');
+  const selectedPath = resolve(import.meta.dirname, 'package.json');
   configureFilePickerAdapter({ select: async () => ({ path: selectedPath }) });
   try {
     const selectedResponse = await fetch(`${agentBaseUrl}/api/files/select`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'file' }) });
