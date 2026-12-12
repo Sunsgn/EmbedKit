@@ -179,6 +179,15 @@ EmbedKit 必须作为可持续演进的完整产品系统开发，禁止以互�
 7. `main` 分支部署前必须在 GitHub Actions 中完成锁定依赖安装、代码检查和生产构建；构建运行时版本必须满足当前 Vite 的 `engines` 要求。
 8. 部署改动验收至少包括：生产构建成功、生成资源使用 `/EmbedKit/` 前缀、哈希路由可进入功能页面，以及 Local Agent 离线时具有明确降级状态。
 
+## 跨平台与在线部署回归约束
+
+1. 后续源码修改必须同时保持以下三种运行环境兼容：Windows 本地开发与 Local Agent、GitHub Actions 的 Linux runner，以及 GitHub Pages 的 `/EmbedKit/` 静态部署；不得以其中一个环境通过作为另外两个环境兼容的替代证明。
+2. 路径、临时目录、进程参数和文件系统测试必须使用跨平台 API 或经过校验的路径工具，不得依赖 `process.cwd()`、平台默认路径分隔符、固定大小写目录名或仅某一操作系统具备的文件系统行为。涉及大小写、权限或目录能力时，必须按实际文件系统能力探测并安全降级，不能只依据 `process.platform` 推断。
+3. 每次影响 Local Agent、工程分析、构建产物、前端资源或部署流程的修改，至少执行受影响的 Windows 定向测试、前端生产构建和 `npm run verify:pages`；涉及跨平台文件系统或 CI 行为时，还必须在 Linux CI 或等价环境执行对应回归测试。失败路径、未知格式、取消/恢复和路径边界应纳入验证。
+4. GitHub Pages 发布验收必须记录可复核证据：提交 SHA、GitHub Actions Run、构建/部署结果、线上 `version.json` 返回的版本，以及线上 URL。成功部署记录只能证明对应提交和环境已验证成功，不得据此跳过后续修改的回归测试。
+5. 已验证的部署基线（用于后续兼容性对照）如下：提交 `fcc9ce31d9d3673017663a8b10206c47a72ca528`；Actions Run `48922831076` 的 build/deploy 均成功；线上 `https://sunsgn.github.io/EmbedKit/version.json?verify=fcc9ce3` 返回该提交 SHA；该提交的 Local Agent 测试为 `245 passed, 1 skipped, 0 failed`，前端为 `908 passed, 2 skipped`，生产构建和 `npm run verify:pages` 均通过。相关修复链为 `922658d`、`027f3b9`、`38bf5b7`、`fcc9ce3`。
+6. 提交前必须检查 `git diff --check`、确认只暂存本次相关源码/约束文件，并排除 `dist`、日志、缓存、抓取文件、临时目录和其他未授权改动；验证命令、失败日志、原始数据位置和剩余未知项应写入交付说明或对应测试证据。
+
 ## 功能模块独立使用约束
 
 1. 通信调试、工程分析、集成测试、嵌入式工具箱、资料中心和学习中心必须保留可独立进入、独立操作的入口，不得强制用户先完成其他模块的业务流程。
