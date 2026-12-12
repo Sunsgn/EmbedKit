@@ -43,6 +43,7 @@ import { registerSerialSessionRoutes } from './routes/serial-sessions.js';
 import { registerSerialSystemRoutes } from './routes/serial-system.js';
 import { registerConstraintHubRoutes } from './routes/constraint-hub.js';
 import { createAiCliService } from './server/ai-cli-service.js';
+import { createAiCliCredentialStore } from './server/ai-cli-credential-store.js';
 import { registerAiCliRoutes } from './routes/ai-cli.js';
 import { registerProjectInspectionRoutes } from './routes/project-inspections.js';
 
@@ -217,7 +218,8 @@ const fileSelectionService = createFileSelectionService({
   ttlMs: FILE_SELECTION_TTL_MS,
 });
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE, legacyStateFiles: [LEGACY_PROJECT_BINDING_STATE_FILE] });
-const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection, resolveProjectBinding: projectBindingService.resolve });
+const aiCliCredentialStore = createAiCliCredentialStore({ stateRoot: join(AGENT_DATA_ROOT, 'ai-cli-credentials') });
+const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection, resolveProjectBinding: projectBindingService.resolve, credentialStore: aiCliCredentialStore });
 const inspectionAiSessions = new Map();
 const projectInspectionService = createProjectInspectionService({
   stateFile: PROJECT_INSPECTION_STATE_FILE,

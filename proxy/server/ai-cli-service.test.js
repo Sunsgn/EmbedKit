@@ -287,6 +287,26 @@ test('injects an OpenCode provider key while discovering that provider models', 
   assert.equal(calls.find(call => call.args[0] === 'models').options.env.ZHIPU_API_KEY, 'zhipu-secret');
 });
 
+test('restores persisted provider credentials in a new Local Agent service instance', async () => {
+  let persisted = new Map();
+  const credentialStore = {
+    load: async () => new Map(persisted),
+    save: async credentials => { persisted = new Map(credentials); },
+  };
+  const adapter = {
+    id: 'persistent-cli', name: 'Persistent CLI', versionArgs: ['--version'],
+    credentialProviders: [{ id: 'zhipuai', name: '智谱 AI', environmentVariable: 'ZHIPU_API_KEY' }],
+    resolve: async () => '', args: () => ['run'], parse: output => ({ content: output }),
+  };
+  const first = createAiCliService({ adapters: [adapter], credentialStore, platform: 'test' });
+  await first.configureCredential('persistent-cli', { providerId: 'zhipuai', apiKey: 'persistent-secret' });
+  const restarted = createAiCliService({ adapters: [adapter], credentialStore, platform: 'test' });
+  const status = (await restarted.detectTools()).tools[0].credential;
+  assert.equal(status.providers[0].state, 'configured');
+  assert.equal(status.providers[0].source, 'Local Agent 本机加密存储');
+  assert.equal(JSON.stringify(status).includes('persistent-secret'), false);
+});
+
 test('loads the merged project rule for every task and exposes it on the session', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-constraints-'));
   await mkdir(join(directory, '.ai'));

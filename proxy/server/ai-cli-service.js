@@ -264,10 +264,17 @@ export const resolveAiCliArgs = (adapter, session, prompt = '') => {
   return args;
 };
 
-export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, idleTimeoutMs = configuredDefaultIdleTimeoutMs(), scheduleTimeout = setTimeout, cancelTimeout = clearTimeout } = {}) {
+export function createAiCliService({ getDirectorySelection, resolveProjectBinding, adapters = defaultAiCliAdapters, processSpawner = spawn, platform = process.platform, now = Date.now, idleTimeoutMs = configuredDefaultIdleTimeoutMs(), scheduleTimeout = setTimeout, cancelTimeout = clearTimeout, credentialStore } = {}) {
   if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || idleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
   const sessions = new Map(), running = new Map(), runtimeCredentials = new Map();
   let detectedTools = null;
+  let credentialsLoaded = false;
+  const ensureCredentialsLoaded = async () => {
+    if (credentialsLoaded || !credentialStore) return;
+    const stored = await credentialStore.load();
+    for (const [key, value] of stored) runtimeCredentials.set(key, value);
+    credentialsLoaded = true;
+  };
   const credentialEnvironment = adapter => {
     const environment = { ...process.env };
     for (const provider of adapter.credentialProviders ?? Array()) {
@@ -279,7 +286,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   const credentialStatus = adapter => {
     const providers = (adapter.credentialProviders || []).map(provider => {
       const runtimeKey = `${adapter.id}:${provider.id}`, value = runtimeCredentials.get(runtimeKey) || process.env[provider.environmentVariable] || '';
-      return { ...provider, state: value ? 'configured' : 'missing', source: value ? (runtimeCredentials.has(runtimeKey) ? 'EmbedKit Agent 内存' : `环境变量 ${provider.environmentVariable}`) : `未发现环境变量 ${provider.environmentVariable}`, ...(value ? { fingerprint: `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}` } : {}) };
+      return { ...provider, state: value ? 'configured' : 'missing', source: value ? (runtimeCredentials.has(runtimeKey) ? (credentialStore ? 'Local Agent 本机加密存储' : 'EmbedKit Agent 内存') : `环境变量 ${provider.environmentVariable}`) : `未发现环境变量 ${provider.environmentVariable}`, ...(value ? { fingerprint: `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}` } : {}) };
     });
     if (!providers.length) return { state: 'unknown', method: 'unknown', source: 'CLI 未声明可配置凭据', configurable: false, providers };
     const configured = providers.filter(item => item.state === 'configured');
@@ -299,6 +306,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     }
   };
   const detectTools = async () => {
+    await ensureCredentialsLoaded();
     const results = await Promise.all(adapters.map(async adapter => {
       const executable = await adapter.resolve(platform);
       if (!executable) return { id: adapter.id, name: adapter.name, available: false, version: '', credential: credentialStatus(adapter) };
@@ -373,6 +381,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     return { schemaVersion: AI_CLI_API_VERSION, toolId, command: adapter.authLoginArgs.join(' '), launchedAt: new Date(now()).toISOString() };
   };
   const configureCredential = async (toolId, input) => {
+    await ensureCredentialsLoaded();
     const adapter = adapters.find(item => item.id === toolId);
     if (!adapter) throw new AiCliRequestError('AI CLI 工具不存在', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
     const providers = adapter.credentialProviders || [], providerId = typeof input?.providerId === 'string' ? input.providerId : providers.length === 1 ? providers[0]?.id : '';
@@ -382,6 +391,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     if (apiKey.length > AI_CLI_API_KEY_MAX_CHARS || /[\0\r\n]/.test(apiKey)) throw new AiCliRequestError('API Key 格式无效或超过 4096 字符', { code: 'AI_CLI_CREDENTIAL_INVALID', statusCode: 400 });
     const runtimeKey = `${toolId}:${provider.id}`;
     if (apiKey) runtimeCredentials.set(runtimeKey, apiKey); else runtimeCredentials.delete(runtimeKey);
+    await credentialStore?.save(runtimeCredentials);
     detectedTools = null;
     return { schemaVersion: AI_CLI_API_VERSION, toolId, providerId: provider.id, credential: credentialStatus(adapter) };
   };

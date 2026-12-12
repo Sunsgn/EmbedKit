@@ -1610,9 +1610,9 @@ export default function AiPage() {
                           </label>
                         )}
                       <p className="mt-2 text-[9px] leading-4 text-yellow-300/70">
-                        完整 Key 永不回显；临时凭据仅保存在 Local Agent
-                        内存，Agent 重启后清除。已有 CLI 登录凭据仍由对应 CLI
-                        管理。
+                        完整 Key 永不回显；凭据由 Local Agent 在本机加密持久化，
+                        不写入浏览器、工程档案或导出文件。点击“清除”可单独删除当前供应商凭据；
+                        已有 CLI 登录凭据仍由对应 CLI 管理。
                       </p>
                     </section>
                   )}
