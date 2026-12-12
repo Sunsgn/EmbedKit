@@ -284,21 +284,36 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
       const configuredModel = detected.available ? reportedModel(await adapter.readConfiguredModel?.()) : '';
-      let availableModels = [];
-      if (detected.available && Array.isArray(adapter.modelArgs)) {
-        availableModels = await new Promise(resolve => {
-          const child = spawnCli(processSpawner, detected.executable, adapter.modelArgs, { windowsHide: true, shell: false }, platform);
-          let output = '', settled = false;
-          const finish = models => { if (settled) return; settled = true; clearTimeout(timer); resolve(models); };
-          const append = chunk => { if (output.length < 256 * 1024) output += chunk.toString().slice(0, 256 * 1024 - output.length); };
-          const timer = setTimeout(() => { child.kill(); finish([]); }, TOOL_PROBE_TIMEOUT_MS);
-          child.stdout.on('data', append); child.on('error', () => finish([]));
-          child.on('close', code => finish(code === 0 ? [...new Set(output.split(/\r?\n/).map(value => reportedModel(value.trim())).filter(Boolean))].slice(0, 2048) : []));
-        });
-      }
-      return { ...detected, ...(configuredModel ? { configuredModel } : {}), ...(availableModels.length ? { availableModels } : {}) };
+      return { ...detected, ...(configuredModel ? { configuredModel } : {}) };
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
+  };
+  const discoverModels = async toolId => {
+    if (!detectedTools) await detectTools();
+    const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
+    if (!tool || !adapter) throw new AiCliRequestError('AI CLI 工具不可用', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
+    if (!Array.isArray(adapter.modelArgs)) throw new AiCliRequestError(`${adapter.name} 未提供官方模型清单指令`, { code: 'AI_CLI_MODEL_DISCOVERY_UNSUPPORTED', statusCode: 400 });
+    return await new Promise((resolve, reject) => {
+      const child = spawnCli(processSpawner, tool.executable, adapter.modelArgs, { windowsHide: true, shell: false }, platform);
+      let stdout = '', stderr = '', truncated = false, settled = false;
+      const append = (current, chunk) => {
+        const text = chunk.toString(), remaining = 256 * 1024 - current.length;
+        if (text.length > remaining) truncated = true;
+        return remaining > 0 ? current + text.slice(0, remaining) : current;
+      };
+      const finish = (error, code) => {
+        if (settled) return; settled = true; clearTimeout(timer);
+        if (error) { reject(error); return; }
+        if (code !== 0) { reject(new AiCliRequestError(`官方指令退出码 ${code}${stderr.trim() ? `：${stderr.trim().slice(0, 1000)}` : ''}`, { code: 'AI_CLI_MODEL_DISCOVERY_FAILED', statusCode: 502 })); return; }
+        const models = [...new Set(stdout.split(/\r?\n/).map(value => reportedModel(value.trim())).filter(Boolean))].slice(0, 2048);
+        resolve({ schemaVersion: AI_CLI_API_VERSION, toolId, command: adapter.modelArgs.join(' '), models, stdout, executedAt: new Date(now()).toISOString(), truncated });
+      };
+      const timer = setTimeout(() => { child.kill(); finish(new AiCliRequestError('官方模型清单指令执行超时', { code: 'AI_CLI_MODEL_DISCOVERY_TIMEOUT', statusCode: 504 })); }, TOOL_PROBE_TIMEOUT_MS);
+      child.stdout.on('data', chunk => { stdout = append(stdout, chunk); });
+      child.stderr.on('data', chunk => { stderr = append(stderr, chunk); });
+      child.on('error', error => finish(new AiCliRequestError(`官方模型清单指令无法启动：${error.message}`, { code: 'AI_CLI_MODEL_DISCOVERY_START_FAILED', statusCode: 502 })));
+      child.on('close', code => finish(null, code));
+    });
   };
   const configureCredential = async (toolId, input) => {
     const adapter = adapters.find(item => item.id === toolId);
@@ -406,5 +421,5 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       if (session.adapter.promptTransport === 'argument') child.stdin.end(); else child.stdin.end(effectivePrompt, 'utf8');
     });
   };
-  return { detectTools, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
+  return { detectTools, discoverModels, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
 }

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
-import { configureAiCliCredential, createAiCliSession, getAiCliSession, sendAiCliMessage } from './aiCli';
+import { configureAiCliCredential, createAiCliSession, discoverAiCliModels, getAiCliSession, sendAiCliMessage } from './aiCli';
 import { agentRequest, requestAgentRoute } from './agentClient';
 
 vi.mock('./agentClient', () => ({ agentRequest: vi.fn(), requestAgentRoute: vi.fn() }));
@@ -35,5 +35,11 @@ describe('AI CLI agent service', () => {
   it('sends a CLI API key only to the credential route', async () => {
     await configureAiCliCredential('codex', 'openai', 'secret-key');
     expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/tools/codex/credential', expect.objectContaining({ method: 'POST', body: JSON.stringify({ providerId: 'openai', apiKey: 'secret-key' }) }));
+  });
+
+  it('invokes the official model discovery route only on demand', async () => {
+    await discoverAiCliModels('opencode');
+    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/tools/opencode/models', { method: 'POST' });
+    expect(AGENT_ROUTES.aiCliModels.timeoutMs).toBe(10_000);
   });
 });

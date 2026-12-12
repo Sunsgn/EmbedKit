@@ -34,6 +34,7 @@ export const agentPaths = Object.freeze({
   projectConstraintRecovery: AGENT_ROUTES.projectConstraintRecovery.path,
   projectConstraintRecoveryResolve: (id: string) => AGENT_ROUTES.projectConstraintRecoveryResolve.path.replace(':operationId', segment(id)),
   aiCliTools: AGENT_ROUTES.aiCliTools.path,
+  aiCliModels: (id: string) => AGENT_ROUTES.aiCliModels.path.replace(':toolId', segment(id)),
   aiCliCredential: (id: string) => AGENT_ROUTES.aiCliCredential.path.replace(':toolId', segment(id)),
   aiCliSessions: AGENT_ROUTES.aiCliSessions.path,
   aiCliSession: (id: string) => AGENT_ROUTES.aiCliSession.path.replace(':sessionId', segment(id)),

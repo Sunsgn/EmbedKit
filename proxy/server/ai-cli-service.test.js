@@ -129,7 +129,11 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   try {
     const tools = await service.detectTools();
-    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0', availableModels: ['provider/model-1', 'ebest-qwen/qwen3.6-35b-a3b'] }]);
+    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0' }]);
+    const discovery = await service.discoverModels('opencode');
+    assert.deepEqual(discovery.models, ['provider/model-1', 'ebest-qwen/qwen3.6-35b-a3b']);
+    assert.equal(discovery.command, 'models');
+    assert.match(discovery.stdout, /ebest-qwen\/qwen3\.6-35b-a3b/);
     const session = await service.createSession({ toolId: 'opencode', directorySelectionId: 'selection-1', model: 'provider/model-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
     assert.equal(result.message.content, 'OpenCode result');

@@ -44,8 +44,10 @@ import {
 } from "../services/aiService";
 import {
   configureAiCliCredential,
+  discoverAiCliModels,
   listAiCliTools,
   type AiCliAccessMode,
+  type AiCliModelDiscovery,
   type AiCliTool,
 } from "../services/aiCli";
 import {
@@ -230,6 +232,8 @@ export default function AiPage() {
   const [cliTools, setCliTools] = useState<Array<AiCliTool>>(Array());
   const [cliToolsLoading, setCliToolsLoading] = useState(false);
   const [cliToolsError, setCliToolsError] = useState("");
+  const [cliModelsLoading, setCliModelsLoading] = useState(false);
+  const [cliModelDiscovery, setCliModelDiscovery] = useState<AiCliModelDiscovery | null>(null);
   const [selectedCliToolId, setSelectedCliToolId] = useState(() =>
     loadAiCliToolId(),
   );
@@ -702,6 +706,21 @@ export default function AiPage() {
   const selectedCliTool = cliTools.find(
     (tool) => tool.id === selectedCliToolId,
   );
+  const runOfficialModelDiscovery = async () => {
+    if (!selectedCliToolId) return;
+    setCliModelsLoading(true);
+    setCliToolsError("");
+    setCliModelDiscovery(null);
+    try {
+      const result = await discoverAiCliModels(selectedCliToolId);
+      setCliModelDiscovery(result);
+      setCliTools((current) => current.map((tool) => tool.id === result.toolId ? { ...tool, availableModels: result.models } : tool));
+    } catch (reason) {
+      setCliToolsError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setCliModelsLoading(false);
+    }
+  };
   const cliCredentialProviders = selectedCliTool?.credential?.providers ?? [];
   const selectedCliCredentialProvider =
     cliCredentialProviders.find(
@@ -1264,6 +1283,7 @@ export default function AiPage() {
                           setSelectedCliToolId(tool.id);
                           saveAiCliToolId(tool.id);
                           setSelectedCliModel(loadAiCliModel(tool.id));
+                          setCliModelDiscovery(null);
                         }}
                         className={`flex w-full items-center justify-between rounded border px-2 py-2 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-purple-500 bg-purple-500/15" : "border-[#30363d] bg-[#0d1117] hover:border-purple-500/40"}`}
                       >
@@ -1302,6 +1322,25 @@ export default function AiPage() {
                         ?.name ?? selectedCliToolId}
                     </b>
                   </div>
+                  {selectedCliToolId === "opencode" && (
+                    <section aria-label="OpenCode 官方模型发现" className="rounded border border-blue-500/20 bg-blue-500/5 p-2">
+                      <div className="flex items-center justify-between gap-3">
+                        <div>
+                          <b className="block text-[10px] text-blue-200">官方模型流程</b>
+                          <span className="text-[9px] text-gray-500">点击后由 Local Agent 参数化执行 `opencode models`</span>
+                        </div>
+                        <button type="button" onClick={() => void runOfficialModelDiscovery()} disabled={cliModelsLoading} className="rounded border border-blue-500/30 px-2 py-1 text-[10px] text-blue-200 disabled:opacity-40">
+                          {cliModelsLoading ? "执行中…" : "调用官方指令"}
+                        </button>
+                      </div>
+                      {cliModelDiscovery && (
+                        <div className="mt-2 space-y-1 text-[9px] text-gray-500">
+                          <p>命令：<code className="text-blue-200">opencode {cliModelDiscovery.command}</code> · {new Date(cliModelDiscovery.executedAt).toLocaleString()} · {cliModelDiscovery.models.length} 个模型{cliModelDiscovery.truncated ? " · 输出已截断" : ""}</p>
+                          <pre aria-label="OpenCode 官方模型原始输出" className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 text-[9px] text-gray-300 scrollbar-thin">{cliModelDiscovery.stdout || "（官方指令没有返回 stdout）"}</pre>
+                        </div>
+                      )}
+                    </section>
+                  )}
                   <label className="block text-xs text-gray-400">
                     模型 ID（留空使用 CLI 默认）
                     {(() => {
