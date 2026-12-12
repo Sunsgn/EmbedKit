@@ -68,8 +68,8 @@ describe("AiPage local Ollama availability", () => {
       schemaVersion: 1,
       toolId: "opencode",
       command: "models",
-      models: ["ebest-qwen/qwen3.6-35b-a3b", "openai/gpt-5.4"],
-      stdout: "ebest-qwen/qwen3.6-35b-a3b\nopenai/gpt-5.4\n",
+      models: ["ebest-qwen/qwen3.6-35b-a3b", "openai/gpt-5.4", "zhipuai/glm-4.5", "zhipuai/glm-4.5-air", "alibaba-cn/qwen-plus"],
+      stdout: "ebest-qwen/qwen3.6-35b-a3b\nopenai/gpt-5.4\nzhipuai/glm-4.5\nzhipuai/glm-4.5-air\nalibaba-cn/qwen-plus\n",
       executedAt: "2026-12-12T10:00:00.000Z",
       truncated: false,
     });
@@ -186,6 +186,17 @@ describe("AiPage local Ollama availability", () => {
           available: true,
           officialAuth: true,
           version: "1.19.0",
+          credential: {
+            state: "unknown",
+            method: "unknown",
+            source: "未发现凭据",
+            configurable: true,
+            providers: [
+              { id: "openai", name: "OpenAI", environmentVariable: "OPENAI_API_KEY", state: "missing", source: "未配置" },
+              { id: "zhipuai", name: "智谱 AI", environmentVariable: "ZHIPU_API_KEY", state: "missing", source: "未配置" },
+              { id: "alibaba-cn", name: "通义千问（中国）", environmentVariable: "DASHSCOPE_API_KEY", state: "missing", source: "未配置" },
+            ],
+          },
         },
       ],
     });
@@ -211,7 +222,7 @@ describe("AiPage local Ollama availability", () => {
       screen.getByText(/工程中心只读取这里保存的工具、模型、权限和超时/),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: /OpenCode CLI/ }));
-    expect(screen.queryByLabelText("所选 AI CLI API Key")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("所选 AI CLI API Key")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "调用官方指令" }));
     expect(await screen.findByLabelText("OpenCode 官方模型原始输出")).toHaveTextContent("ebest-qwen/qwen3.6-35b-a3b");
     expect(discoverAiCliModels).toHaveBeenCalledWith("opencode");
@@ -220,12 +231,15 @@ describe("AiPage local Ollama availability", () => {
     expect(inspectAiCliAuth).toHaveBeenCalledWith("opencode");
     fireEvent.click(screen.getByRole("button", { name: "打开官方登录" }));
     await waitFor(() => expect(launchAiCliAuth).toHaveBeenCalledWith("opencode"));
-    fireEvent.change(screen.getByLabelText("所选 AI CLI 模型 ID"), {
-      target: { value: "ebest-qwen/qwen3.6-35b-a3b" },
+    fireEvent.change(screen.getByLabelText("所选 AI CLI 凭据供应商"), {
+      target: { value: "zhipuai" },
     });
-    expect(screen.getByLabelText("所选 AI CLI 模型 ID")).toHaveValue(
-      "ebest-qwen/qwen3.6-35b-a3b",
-    );
+    const modelSelector = screen.getByLabelText("所选 OpenCode 供应商模型");
+    expect(within(modelSelector).getAllByRole("option")).toHaveLength(3);
+    expect(within(modelSelector).queryByText("openai/gpt-5.4")).not.toBeInTheDocument();
+    fireEvent.change(modelSelector, { target: { value: "zhipuai/glm-4.5-air" } });
+    expect(modelSelector).toHaveValue("zhipuai/glm-4.5-air");
+    expect(JSON.parse(localStorage.getItem("embedkit.ai-cli.preferences.v4") || "{}")).toMatchObject({ models: { opencode: "zhipuai/glm-4.5-air" } });
   });
 
   it("owns CLI credential configuration in AI Assistant settings", async () => {

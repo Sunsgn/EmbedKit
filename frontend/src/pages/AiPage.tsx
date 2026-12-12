@@ -758,6 +758,11 @@ export default function AiPage() {
     cliCredentialProviders.find(
       (provider) => provider.id === cliCredentialProviderId,
     ) ?? cliCredentialProviders[0];
+  const selectedProviderModels = selectedCliCredentialProvider
+    ? (selectedCliTool?.availableModels ?? Array()).filter((model) =>
+        model.startsWith(`${selectedCliCredentialProvider.id}/`),
+      )
+    : Array<string>();
   const saveCliCredential = async () => {
     if (
       !selectedCliTool?.credential?.configurable ||
@@ -1375,7 +1380,7 @@ export default function AiPage() {
                       )}
                     </section>
                   )}
-                  <label className="block text-xs text-gray-400">
+                  {selectedCliToolId !== "opencode" && <label className="block text-xs text-gray-400">
                     模型 ID（留空使用 CLI 默认）
                     {(() => {
                       const selectedTool = cliTools.find((tool) => tool.id === selectedCliToolId);
@@ -1421,7 +1426,7 @@ export default function AiPage() {
                     />
                       );
                     })()}
-                  </label>
+                  </label>}
                   {selectedCliTool?.officialAuth && (
                     <section aria-label="AI CLI 官方认证" className="rounded border border-green-500/20 bg-green-500/5 p-3">
                       <b className="text-[10px] text-green-200">{selectedCliTool.name} 官方认证流程</b>
@@ -1524,6 +1529,13 @@ export default function AiPage() {
                               onChange={(event) => {
                                 setCliCredentialProviderId(event.target.value);
                                 setCliCredentialInput("");
+                                if (
+                                  selectedCliModel &&
+                                  !selectedCliModel.startsWith(`${event.target.value}/`)
+                                ) {
+                                  setSelectedCliModel("");
+                                  saveAiCliModel(selectedCliToolId, "");
+                                }
                               }}
                               className="field text-xs"
                             >
@@ -1558,6 +1570,44 @@ export default function AiPage() {
                                   : "清除"}
                             </button>
                           </div>
+                        )}
+                      {selectedCliToolId === "opencode" &&
+                        selectedCliCredentialProvider && (
+                          <label className="mt-3 block text-xs text-gray-400">
+                            {selectedCliCredentialProvider.name} 模型
+                            <select
+                              aria-label="所选 OpenCode 供应商模型"
+                              value={
+                                selectedProviderModels.includes(selectedCliModel)
+                                  ? selectedCliModel
+                                  : ""
+                              }
+                              onChange={(event) => {
+                                const value = saveAiCliModel(
+                                  selectedCliToolId,
+                                  event.target.value,
+                                );
+                                setSelectedCliModel(value);
+                                setCliToolsError("");
+                              }}
+                              disabled={!selectedProviderModels.length}
+                              className="field mt-1 text-xs disabled:opacity-50"
+                            >
+                              <option value="">
+                                {selectedProviderModels.length
+                                  ? "请选择具体模型"
+                                  : "请先点击上方“调用官方指令”发现模型"}
+                              </option>
+                              {selectedProviderModels.map((model) => (
+                                <option key={model} value={model}>
+                                  {model}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="mt-1 block text-[9px] text-gray-500">
+                              仅显示 OpenCode 官方清单中属于当前供应商的模型；留空时使用 CLI 默认模型。
+                            </span>
+                          </label>
                         )}
                       <p className="mt-2 text-[9px] leading-4 text-yellow-300/70">
                         完整 Key 永不回显；临时凭据仅保存在 Local Agent

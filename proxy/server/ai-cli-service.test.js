@@ -267,6 +267,26 @@ test('keeps multiple provider API keys in Agent memory and injects only the sele
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('injects an OpenCode provider key while discovering that provider models', async () => {
+  const calls = Array();
+  const adapter = {
+    id: 'opencode-test', name: 'OpenCode Test', versionArgs: ['--version'], modelArgs: ['models'],
+    credentialProviders: [{ id: 'zhipuai', name: '智谱 AI', environmentVariable: 'ZHIPU_API_KEY' }],
+    resolve: async () => 'opencode-test', args: () => ['run'], parse: output => ({ content: output }),
+  };
+  const processSpawner = (_executable, args, options) => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => child.emit('close', 1);
+    calls.push({ args, options });
+    queueMicrotask(() => { child.stdout.write(args[0] === 'models' ? 'zhipuai/glm-4.5\n' : '1.0.0'); child.emit('close', 0); });
+    return child;
+  };
+  const service = createAiCliService({ adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
+  await service.configureCredential('opencode-test', { providerId: 'zhipuai', apiKey: 'zhipu-secret' });
+  const result = await service.discoverModels('opencode-test');
+  assert.deepEqual(result.models, ['zhipuai/glm-4.5']);
+  assert.equal(calls.find(call => call.args[0] === 'models').options.env.ZHIPU_API_KEY, 'zhipu-secret');
+});
+
 test('loads the merged project rule for every task and exposes it on the session', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-constraints-'));
   await mkdir(join(directory, '.ai'));

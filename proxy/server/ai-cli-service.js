@@ -268,6 +268,14 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   if (!Number.isInteger(idleTimeoutMs) || idleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || idleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
   const sessions = new Map(), running = new Map(), runtimeCredentials = new Map();
   let detectedTools = null;
+  const credentialEnvironment = adapter => {
+    const environment = { ...process.env };
+    for (const provider of adapter.credentialProviders ?? Array()) {
+      const credential = runtimeCredentials.get(`${adapter.id}:${provider.id}`);
+      if (credential) environment[provider.environmentVariable] = credential;
+    }
+    return environment;
+  };
   const credentialStatus = adapter => {
     const providers = (adapter.credentialProviders || []).map(provider => {
       const runtimeKey = `${adapter.id}:${provider.id}`, value = runtimeCredentials.get(runtimeKey) || process.env[provider.environmentVariable] || '';
@@ -311,7 +319,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     if (!tool || !adapter) throw new AiCliRequestError('AI CLI 工具不可用', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
     if (!Array.isArray(adapter.modelArgs)) throw new AiCliRequestError(`${adapter.name} 未提供官方模型清单指令`, { code: 'AI_CLI_MODEL_DISCOVERY_UNSUPPORTED', statusCode: 400 });
     return await new Promise((resolve, reject) => {
-      const child = spawnCli(processSpawner, tool.executable, adapter.modelArgs, { windowsHide: true, shell: false }, platform);
+      const child = spawnCli(processSpawner, tool.executable, adapter.modelArgs, { windowsHide: true, shell: false, env: credentialEnvironment(adapter) }, platform);
       let stdout = '', stderr = '', truncated = false, settled = false;
       const append = (current, chunk) => {
         const text = chunk.toString(), remaining = 256 * 1024 - current.length;
