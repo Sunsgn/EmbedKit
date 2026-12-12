@@ -114,23 +114,6 @@ describe("AiPage local Ollama availability", () => {
     expect(screen.getByRole("button", { name: "发送消息" })).toBeEnabled();
   });
 
-  it("offers Chinese cloud providers with their own model and API key settings", () => {
-    render(<AiPage />);
-    fireEvent.click(screen.getByTitle("AI 设置"));
-
-    fireEvent.click(screen.getByRole("button", { name: /智谱 AI/ }));
-    expect(screen.getByLabelText("模型")).toHaveValue("glm-4.5");
-    expect(screen.getByPlaceholderText("输入 智谱 AI API Key")).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: /通义千问/ }));
-    expect(screen.getByLabelText("模型")).toHaveValue("qwen-plus");
-    expect(screen.getByPlaceholderText("输入 通义千问 API Key")).toBeVisible();
-
-    fireEvent.click(screen.getByRole("button", { name: /DeepSeek/ }));
-    expect(screen.getByLabelText("模型")).toHaveValue("deepseek-chat");
-    expect(screen.getByPlaceholderText("输入 DeepSeek API Key")).toBeVisible();
-  });
-
   it("migrates the previous generated Ollama default to the web-first configuration", () => {
     vi.mocked(loadStoredAiConfig).mockReturnValue({
       provider: "local",

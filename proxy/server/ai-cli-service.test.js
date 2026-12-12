@@ -179,7 +179,7 @@ test('registers each bundled AI CLI official authentication commands and UI-sele
   assert.deepEqual(defaultAiCliAdapters.map(adapter => ({ id: adapter.id, status: adapter.authStatusArgs, login: adapter.authLoginArgs, providers: adapter.credentialProviders.map(provider => provider.id) })), [
     { id: 'codex', status: ['login', 'status'], login: ['login'], providers: ['openai'] },
     { id: 'claude', status: ['auth', 'status', '--text'], login: ['auth', 'login'], providers: ['anthropic'] },
-    { id: 'opencode', status: ['auth', 'list'], login: ['auth', 'login'], providers: ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'mistral', 'xai'] },
+    { id: 'opencode', status: ['auth', 'list'], login: ['auth', 'login'], providers: ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'mistral', 'xai', 'zhipuai', 'alibaba-cn', 'deepseek', 'moonshotai-cn', 'siliconflow-cn', 'minimax-cn', 'volcengine', 'stepfun', 'modelscope', 'xiaomi'] },
   ]);
 });
 
