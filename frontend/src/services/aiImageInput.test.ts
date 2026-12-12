@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AI_IMAGE_MAX_FILE_BYTES, detectAiImageMime, readAiImageAttachment } from './aiImageInput';
+import { AI_IMAGE_MAX_FILE_BYTES, detectAiImageMime, getAiImageFilesFromClipboard, readAiImageAttachment } from './aiImageInput';
 
 describe('AI image input', () => {
   it('detects supported image signatures instead of trusting the extension', () => {
@@ -13,5 +13,14 @@ describe('AI image input', () => {
     await expect(readAiImageAttachment(new File(Array(), 'empty.png', { type: 'image/png' }))).rejects.toThrow('空文件');
     await expect(readAiImageAttachment(new File([new Uint8Array(AI_IMAGE_MAX_FILE_BYTES + 1)], 'large.png', { type: 'image/png' }))).rejects.toThrow('5 MiB');
     await expect(readAiImageAttachment(new File(['not an image'], 'fake.png', { type: 'image/png' }))).rejects.toThrow('不是有效');
+  });
+  it('reads screenshots exposed through clipboard items when files is empty', () => {
+    const screenshot = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'screenshot.png', { type: 'image/png' });
+    const data = {
+      items: [{ kind: 'file', getAsFile: () => screenshot }],
+      files: [],
+    } as unknown as DataTransfer;
+
+    expect(getAiImageFilesFromClipboard(data)).toEqual([screenshot]);
   });
 });

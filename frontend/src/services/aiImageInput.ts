@@ -11,6 +11,15 @@ export interface AiImageAttachment {
   dataUrl: string;
 }
 
+/** Browsers may expose OS screenshots through clipboard.items instead of files. */
+export function getAiImageFilesFromClipboard(data: DataTransfer): Array<File> {
+  const itemFiles = Array.from(data.items || [])
+    .filter(item => item.kind === 'file')
+    .map(item => item.getAsFile())
+    .filter((file): file is File => Boolean(file));
+  return itemFiles.length > 0 ? itemFiles : Array.from(data.files);
+}
+
 export function detectAiImageMime(bytes: Uint8Array): AiImageAttachment['mimeType'] | null {
   if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47
     && bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a) return 'image/png';

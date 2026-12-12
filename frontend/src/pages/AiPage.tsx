@@ -26,7 +26,7 @@ import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
 import { clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryMessage, type ChatSummaryReason } from '../services/chatSessionSummaries';
-import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, readAiImageAttachment, type AiImageAttachment } from '../services/aiImageInput';
+import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, getAiImageFilesFromClipboard, readAiImageAttachment, type AiImageAttachment } from '../services/aiImageInput';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -255,7 +255,7 @@ export default function AiPage() {
   };
 
   const handleImagePaste = (event: ClipboardEvent<HTMLInputElement>) => {
-    const files = Array.from(event.clipboardData.files);
+    const files = getAiImageFilesFromClipboard(event.clipboardData);
     if (files.length === 0) return;
     event.preventDefault();
     void addImageFiles(files);
