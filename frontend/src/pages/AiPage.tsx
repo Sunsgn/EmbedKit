@@ -45,9 +45,12 @@ import {
 import {
   configureAiCliCredential,
   discoverAiCliModels,
+  inspectAiCliAuth,
+  launchAiCliAuth,
   listAiCliTools,
   type AiCliAccessMode,
   type AiCliModelDiscovery,
+  type AiCliAuthStatus,
   type AiCliTool,
 } from "../services/aiCli";
 import {
@@ -234,6 +237,8 @@ export default function AiPage() {
   const [cliToolsError, setCliToolsError] = useState("");
   const [cliModelsLoading, setCliModelsLoading] = useState(false);
   const [cliModelDiscovery, setCliModelDiscovery] = useState<AiCliModelDiscovery | null>(null);
+  const [cliAuthStatus, setCliAuthStatus] = useState<AiCliAuthStatus | null>(null);
+  const [cliAuthLoading, setCliAuthLoading] = useState(false);
   const [selectedCliToolId, setSelectedCliToolId] = useState(() =>
     loadAiCliToolId(),
   );
@@ -720,6 +725,22 @@ export default function AiPage() {
     } finally {
       setCliModelsLoading(false);
     }
+  };
+  const inspectOfficialAuth = async () => {
+    if (!selectedCliToolId) return;
+    setCliAuthLoading(true); setCliToolsError("");
+    try { setCliAuthStatus(await inspectAiCliAuth(selectedCliToolId)); }
+    catch (reason) { setCliToolsError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setCliAuthLoading(false); }
+  };
+  const launchOfficialAuth = async () => {
+    if (!selectedCliToolId) return;
+    setCliAuthLoading(true); setCliToolsError("");
+    try {
+      await launchAiCliAuth(selectedCliToolId);
+      setConfigNotice("已打开 OpenCode 官方登录终端；完成认证后点击“刷新官方认证状态”核验");
+    } catch (reason) { setCliToolsError(reason instanceof Error ? reason.message : String(reason)); }
+    finally { setCliAuthLoading(false); }
   };
   const cliCredentialProviders = selectedCliTool?.credential?.providers ?? [];
   const selectedCliCredentialProvider =
@@ -1284,6 +1305,7 @@ export default function AiPage() {
                           saveAiCliToolId(tool.id);
                           setSelectedCliModel(loadAiCliModel(tool.id));
                           setCliModelDiscovery(null);
+                          setCliAuthStatus(null);
                         }}
                         className={`flex w-full items-center justify-between rounded border px-2 py-2 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-purple-500 bg-purple-500/15" : "border-[#30363d] bg-[#0d1117] hover:border-purple-500/40"}`}
                       >
@@ -1388,6 +1410,17 @@ export default function AiPage() {
                       );
                     })()}
                   </label>
+                  {selectedCliToolId === "opencode" && (
+                    <section aria-label="OpenCode 官方认证" className="rounded border border-green-500/20 bg-green-500/5 p-3">
+                      <b className="text-[10px] text-green-200">OpenCode 官方认证流程</b>
+                      <p className="mt-1 text-[9px] leading-4 text-gray-500">EmbedKit 不保存或注入 OpenCode Key。登录由官方交互终端完成，状态由官方 `opencode auth list` 返回。</p>
+                      <div className="mt-2 flex flex-wrap gap-2">
+                        <button type="button" onClick={() => void launchOfficialAuth()} disabled={cliAuthLoading} className="rounded border border-green-500/30 px-2 py-1 text-[10px] text-green-200 disabled:opacity-40">打开官方登录</button>
+                        <button type="button" onClick={() => void inspectOfficialAuth()} disabled={cliAuthLoading} className="rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-300 disabled:opacity-40">{cliAuthLoading ? "执行中…" : "刷新官方认证状态"}</button>
+                      </div>
+                      {cliAuthStatus && <div className="mt-2 text-[9px] text-gray-500"><p>命令：<code className="text-green-200">opencode {cliAuthStatus.command}</code> · {new Date(cliAuthStatus.executedAt).toLocaleString()}</p><pre aria-label="OpenCode 官方认证原始输出" className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-black/30 p-2 text-gray-300 scrollbar-thin">{cliAuthStatus.stdout || "（官方指令没有返回 stdout）"}</pre></div>}
+                    </section>
+                  )}
                   <label className="block text-xs text-gray-400">
                     执行权限
                     <select
@@ -1427,7 +1460,7 @@ export default function AiPage() {
                       className="field mt-1 text-xs"
                     />
                   </label>
-                  {selectedCliTool?.credential && (
+                  {selectedCliTool?.credential && selectedCliToolId !== "opencode" && (
                     <section
                       aria-label="所选 AI CLI 凭据"
                       className="rounded border border-[#30363d] p-3"

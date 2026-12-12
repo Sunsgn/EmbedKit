@@ -2,10 +2,14 @@ const sessionPath = /^\/api\/ai-cli\/sessions\/([0-9a-f-]+)$/i;
 const messagePath = /^\/api\/ai-cli\/sessions\/([0-9a-f-]+)\/messages$/i;
 const credentialPath = /^\/api\/ai-cli\/tools\/([^/]+)\/credential$/;
 const modelsPath = /^\/api\/ai-cli\/tools\/([^/]+)\/models$/;
+const authStatusPath = /^\/api\/ai-cli\/tools\/([^/]+)\/auth\/status$/;
+const authLoginPath = /^\/api\/ai-cli\/tools\/([^/]+)\/auth\/login$/;
 
 export function registerAiCliRoutes(router, { jsonResponse, readBody, service }) {
   router.register({ id: 'ai-cli.tools', method: 'GET', path: '/api/ai-cli/tools', handler: async ({ res }) => { try { jsonResponse(res, 200, await service.detectTools()); } catch (error) { jsonResponse(res, 500, { error: error.message }); } } });
   router.register({ id: 'ai-cli.models', method: 'POST', path: modelsPath, handler: async ({ res, match }) => { try { jsonResponse(res, 200, await service.discoverModels(decodeURIComponent(match[1]))); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); } } });
+  router.register({ id: 'ai-cli.auth-status', method: 'POST', path: authStatusPath, handler: async ({ res, match }) => { try { jsonResponse(res, 200, await service.inspectOfficialAuth(decodeURIComponent(match[1]))); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); } } });
+  router.register({ id: 'ai-cli.auth-login', method: 'POST', path: authLoginPath, handler: async ({ res, match }) => { try { jsonResponse(res, 202, await service.launchOfficialAuth(decodeURIComponent(match[1]))); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); } } });
   router.register({ id: 'ai-cli.credential', method: 'POST', path: credentialPath, handler: async ({ req, res, match }) => { try { jsonResponse(res, 200, await service.configureCredential(decodeURIComponent(match[1]), await readBody(req))); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); } } });
   router.register({ id: 'ai-cli.sessions', method: 'POST', path: '/api/ai-cli/sessions', handler: async ({ req, res }) => { try { jsonResponse(res, 201, await service.createSession(await readBody(req))); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}), ...(error.recoverable === undefined ? {} : { recoverable: error.recoverable }) }); } } });
   router.register({ id: 'ai-cli.session', method: 'GET', path: sessionPath, handler: async ({ res, match }) => { const session = service.getSession(match[1]); if (!session) { jsonResponse(res, 404, { error: 'AI CLI session not found' }); return; } jsonResponse(res, 200, service.publicSession(session)); } });

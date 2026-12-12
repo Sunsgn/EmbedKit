@@ -34,6 +34,7 @@ const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
 const reportedModel = value => typeof value === 'string' && AI_CLI_MODEL_PATTERN.test(value) ? value : '';
+const visibleOfficialOutput = value => value.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '');
 const normalizeAdditionalBindingIds = value => {
   if (value === undefined) return Array();
   if (!Array.isArray(value) || value.length > MAX_AI_CLI_ADDITIONAL_DIRECTORIES) throw new Error(`AI CLI additional project bindings must be an array with at most ${MAX_AI_CLI_ADDITIONAL_DIRECTORIES} entries`);
@@ -185,15 +186,8 @@ export const defaultAiCliAdapters = [
   {
     id: 'opencode', name: 'OpenCode CLI', versionArgs: ['--version'],
     modelArgs: ['models'],
-    credentialProviders: [
-      providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY'),
-      providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY'),
-      providerCredential('google', 'Google Gemini', 'GOOGLE_GENERATIVE_AI_API_KEY'),
-      providerCredential('openrouter', 'OpenRouter', 'OPENROUTER_API_KEY'),
-      providerCredential('groq', 'Groq', 'GROQ_API_KEY'),
-      providerCredential('mistral', 'Mistral', 'MISTRAL_API_KEY'),
-      providerCredential('xai', 'xAI', 'XAI_API_KEY'),
-    ],
+    authStatusArgs: ['auth', 'list'],
+    authLoginArgs: ['auth', 'login'],
     outputFormat: 'jsonl',
     promptTransport: 'argument',
     supportsAdditionalDirectories: false,
@@ -315,6 +309,39 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       child.on('close', code => finish(null, code));
     });
   };
+  const inspectOfficialAuth = async toolId => {
+    if (!detectedTools) await detectTools();
+    const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
+    if (!tool || !adapter) throw new AiCliRequestError('AI CLI 工具不可用', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
+    if (!Array.isArray(adapter.authStatusArgs)) throw new AiCliRequestError(`${adapter.name} 未提供官方认证状态指令`, { code: 'AI_CLI_AUTH_UNSUPPORTED', statusCode: 400 });
+    return await new Promise((resolve, reject) => {
+      const child = spawnCli(processSpawner, tool.executable, adapter.authStatusArgs, { windowsHide: true, shell: false, env: { ...process.env, NO_COLOR: '1' } }, platform);
+      let stdout = '', stderr = '', settled = false;
+      const append = (current, chunk) => `${current}${chunk.toString()}`.slice(0, 64 * 1024);
+      const finish = (error, code) => {
+        if (settled) return; settled = true; clearTimeout(timer);
+        if (error) { reject(error); return; }
+        if (code !== 0) { reject(new AiCliRequestError(`官方认证状态指令退出码 ${code}${stderr.trim() ? `：${stderr.trim().slice(0, 1000)}` : ''}`, { code: 'AI_CLI_AUTH_STATUS_FAILED', statusCode: 502 })); return; }
+        resolve({ schemaVersion: AI_CLI_API_VERSION, toolId, command: adapter.authStatusArgs.join(' '), stdout: visibleOfficialOutput(stdout), executedAt: new Date(now()).toISOString() });
+      };
+      const timer = setTimeout(() => { child.kill(); finish(new AiCliRequestError('官方认证状态指令执行超时', { code: 'AI_CLI_AUTH_STATUS_TIMEOUT', statusCode: 504 })); }, TOOL_PROBE_TIMEOUT_MS);
+      child.stdout.on('data', chunk => { stdout = append(stdout, chunk); }); child.stderr.on('data', chunk => { stderr = append(stderr, chunk); });
+      child.on('error', error => finish(new AiCliRequestError(`官方认证状态指令无法启动：${error.message}`, { code: 'AI_CLI_AUTH_STATUS_START_FAILED', statusCode: 502 })));
+      child.on('close', code => finish(null, code));
+    });
+  };
+  const launchOfficialAuth = async toolId => {
+    if (!detectedTools) await detectTools();
+    const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
+    if (!tool || !adapter) throw new AiCliRequestError('AI CLI 工具不可用', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
+    if (!Array.isArray(adapter.authLoginArgs)) throw new AiCliRequestError(`${adapter.name} 未提供官方登录指令`, { code: 'AI_CLI_AUTH_UNSUPPORTED', statusCode: 400 });
+    let child;
+    if (platform === 'win32') child = processSpawner(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'start', 'OpenCode official login', process.env.ComSpec || 'cmd.exe', '/k', tool.executable, ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
+    else if (platform === 'darwin') child = processSpawner('open', ['-a', 'Terminal', tool.executable, '--args', ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
+    else child = processSpawner('x-terminal-emulator', ['-e', tool.executable, ...adapter.authLoginArgs], { windowsHide: false, shell: false, detached: true, stdio: 'ignore' });
+    child.unref?.();
+    return { schemaVersion: AI_CLI_API_VERSION, toolId, command: adapter.authLoginArgs.join(' '), launchedAt: new Date(now()).toISOString() };
+  };
   const configureCredential = async (toolId, input) => {
     const adapter = adapters.find(item => item.id === toolId);
     if (!adapter) throw new AiCliRequestError('AI CLI 工具不存在', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
@@ -421,5 +448,5 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       if (session.adapter.promptTransport === 'argument') child.stdin.end(); else child.stdin.end(effectivePrompt, 'utf8');
     });
   };
-  return { detectTools, discoverModels, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
+  return { detectTools, discoverModels, inspectOfficialAuth, launchOfficialAuth, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
 }

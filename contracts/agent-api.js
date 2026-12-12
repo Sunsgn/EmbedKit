@@ -91,6 +91,8 @@ export const AGENT_ROUTES = Object.freeze({
   projectConstraintRecoveryResolve: route('projects.constraint-recovery-resolve', 'POST', '/api/projects/constraints/recovery/:operationId/resolve', AGENT_CAPABILITIES.PROJECT_CONSTRAINT_RECOVERY, { timeoutMs: 120_000 }),
   aiCliTools: route('ai-cli.tools', 'GET', '/api/ai-cli/tools', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 10_000 }),
   aiCliModels: route('ai-cli.models', 'POST', '/api/ai-cli/tools/:toolId/models', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 10_000 }),
+  aiCliAuthStatus: route('ai-cli.auth-status', 'POST', '/api/ai-cli/tools/:toolId/auth/status', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 10_000 }),
+  aiCliAuthLogin: route('ai-cli.auth-login', 'POST', '/api/ai-cli/tools/:toolId/auth/login', AGENT_CAPABILITIES.AI_CLI),
   aiCliCredential: route('ai-cli.credential', 'POST', '/api/ai-cli/tools/:toolId/credential', AGENT_CAPABILITIES.AI_CLI),
   aiCliSessions: route('ai-cli.sessions', 'POST', '/api/ai-cli/sessions', AGENT_CAPABILITIES.AI_CLI, { timeoutMs: 20_000 }),
   aiCliSession: route('ai-cli.session', 'GET', '/api/ai-cli/sessions/:sessionId', AGENT_CAPABILITIES.AI_CLI),

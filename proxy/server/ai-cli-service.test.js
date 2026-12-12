@@ -146,6 +146,34 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('uses OpenCode official auth status and launches the official login terminal', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-opencode-auth-'));
+  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const calls = Array();
+  const processSpawner = (command, args, options) => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => child.emit('close', 1); child.unref = () => { child.unrefCalled = true; };
+    calls.push({ command, args, options, child });
+    queueMicrotask(() => {
+      if (args.includes('--version')) { child.stdout.write('1.19.0'); child.emit('close', 0); }
+      else if (args.includes('list')) { child.stdout.write('Credentials \u001b[90mauth.json\u001b[0m\n0 credentials\nEnvironment\nOpenAI OPENAI_API_KEY\n'); child.emit('close', 0); }
+    });
+    return child;
+  };
+  const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'win32' });
+  try {
+    const status = await service.inspectOfficialAuth('opencode');
+    assert.equal(status.command, 'auth list');
+    assert.match(status.stdout, /OPENAI_API_KEY/);
+    assert.equal(status.stdout.includes('\u001b'), false);
+    const launched = await service.launchOfficialAuth('opencode');
+    assert.equal(launched.command, 'auth login');
+    assert.deepEqual(calls.at(-1).args.slice(-2), ['auth', 'login']);
+    assert.equal(calls.at(-1).options.shell, false);
+    assert.equal(calls.at(-1).options.windowsHide, false);
+    assert.equal(calls.at(-1).child.unrefCalled, true);
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
 test('maps explicit workspace write access to each supported CLI without disabling sandbox boundaries', () => {
   const session = { cwd: process.cwd(), vendorSessionId: '', accessMode: 'workspace-write' };
   const codexArgs = defaultAiCliAdapters.find(item => item.id === 'codex').args(session);

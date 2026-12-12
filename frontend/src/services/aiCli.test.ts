@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AGENT_ROUTES } from '../../../contracts/agent-api.js';
-import { configureAiCliCredential, createAiCliSession, discoverAiCliModels, getAiCliSession, sendAiCliMessage } from './aiCli';
+import { configureAiCliCredential, createAiCliSession, discoverAiCliModels, getAiCliSession, inspectAiCliAuth, launchAiCliAuth, sendAiCliMessage } from './aiCli';
 import { agentRequest, requestAgentRoute } from './agentClient';
 
 vi.mock('./agentClient', () => ({ agentRequest: vi.fn(), requestAgentRoute: vi.fn() }));
@@ -41,5 +41,12 @@ describe('AI CLI agent service', () => {
     await discoverAiCliModels('opencode');
     expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/tools/opencode/models', { method: 'POST' });
     expect(AGENT_ROUTES.aiCliModels.timeoutMs).toBe(10_000);
+  });
+
+  it('uses only official OpenCode authentication routes', async () => {
+    await inspectAiCliAuth('opencode');
+    expect(agentRequest).toHaveBeenLastCalledWith('/api/ai-cli/tools/opencode/auth/status', { method: 'POST' });
+    await launchAiCliAuth('opencode');
+    expect(agentRequest).toHaveBeenLastCalledWith('/api/ai-cli/tools/opencode/auth/login', { method: 'POST' });
   });
 });
