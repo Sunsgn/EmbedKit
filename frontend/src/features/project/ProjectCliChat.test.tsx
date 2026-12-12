@@ -31,15 +31,19 @@ describe('ProjectCliChat', () => {
   });
 
   it('shows credential provenance and configures a temporary API key without echoing it', async () => {
-    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1', credential: { state: 'unknown', method: 'unknown', source: '未发现环境变量；CLI 登录状态未安全暴露', configurable: true, providers: [{ id: 'openai', name: 'OpenAI', environmentVariable: 'OPENAI_API_KEY', state: 'missing', source: '未发现环境变量 OPENAI_API_KEY' }, { id: 'anthropic', name: 'Anthropic', environmentVariable: 'ANTHROPIC_API_KEY', state: 'missing', source: '未发现环境变量 ANTHROPIC_API_KEY' }] } }] });
-    vi.mocked(configureAiCliCredential).mockResolvedValue({ schemaVersion: 1, toolId: 'codex', providerId: 'anthropic', credential: { state: 'configured', method: 'api-key', source: '1 个供应商凭据已配置', configurable: true } });
+    const openCodeSession = { ...session, toolId: 'opencode', toolName: 'OpenCode CLI' };
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0', credential: { state: 'unknown', method: 'unknown', source: '未发现环境变量；CLI 登录状态未安全暴露', configurable: true, providers: [{ id: 'openai', name: 'OpenAI', environmentVariable: 'OPENAI_API_KEY', state: 'missing', source: '未发现环境变量 OPENAI_API_KEY' }, { id: 'anthropic', name: 'Anthropic', environmentVariable: 'ANTHROPIC_API_KEY', state: 'missing', source: '未发现环境变量 ANTHROPIC_API_KEY' }] } }] });
+    vi.mocked(createAiCliSession).mockResolvedValue(openCodeSession); vi.mocked(getAiCliSession).mockResolvedValue(openCodeSession);
+    vi.mocked(configureAiCliCredential).mockResolvedValue({ schemaVersion: 1, toolId: 'opencode', providerId: 'anthropic', credential: { state: 'configured', method: 'api-key', source: '1 个供应商凭据已配置', configurable: true } });
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     fireEvent.click(await screen.findByRole('button', { name: '打开 AI CLI 设置' }));
-    expect(screen.getByText('未配置 · OPENAI_API_KEY')).toBeVisible();
+    expect(screen.getByText('OpenCode 内置供应商')).toBeVisible();
+    expect(screen.getAllByText('未配置')).toHaveLength(2);
     fireEvent.change(screen.getByRole('combobox', { name: 'AI CLI 凭据供应商' }), { target: { value: 'anthropic' } });
+    expect(screen.getByPlaceholderText('输入 Anthropic API Key')).toBeVisible();
     fireEvent.change(screen.getByLabelText('AI CLI API Key'), { target: { value: 'secret-key' } });
     fireEvent.click(screen.getByRole('button', { name: '应用' }));
-    await waitFor(() => expect(configureAiCliCredential).toHaveBeenCalledWith('codex', 'anthropic', 'secret-key'));
+    await waitFor(() => expect(configureAiCliCredential).toHaveBeenCalledWith('opencode', 'anthropic', 'secret-key'));
     expect(screen.queryByDisplayValue('secret-key')).not.toBeInTheDocument();
   });
 
