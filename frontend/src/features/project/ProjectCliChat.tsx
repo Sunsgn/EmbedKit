@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Bot, FolderPlus, History, Loader2, Send, Settings, Square, Terminal, Trash2, Unlink, X } from 'lucide-react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type DragEvent } from 'react';
+import { Bot, FolderPlus, History, ImagePlus, Loader2, Send, Settings, Square, Terminal, Trash2, Unlink, X } from 'lucide-react';
 import type { EngineeringProject } from '../../types/product';
 import type { ProjectLocalBinding } from '../../services/projectLocalBindings';
 import { AI_CLI_PROMPT_MAX_CHARS, cancelAiCliMessage, closeAiCliSession, createAiCliSession, getAiCliSession, listAiCliTools, sendAiCliMessage, type AiCliAccessMode, type AiCliSession, type AiCliTool } from '../../services/aiCli';
@@ -11,8 +11,9 @@ import { deleteProjectAiLinkedPath, loadProjectAiLinkedPaths, loadProjectAiRelat
 import { createProjectBinding, revokeProjectBinding } from '../../services/projectScan';
 import LocalDirectoryBrowser from '../../components/LocalDirectoryBrowser';
 import StructuredMarkdown from '../../components/StructuredMarkdown';
+import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, getAiImageFilesFromClipboard, readAiImageAttachment, type AiImageAttachment } from '../../services/aiImageInput';
 
-type ChatMessage = { role: 'user' | 'assistant'; content: string; queueId?: string; queueState?: 'queued' | 'sending' | 'cancelled' };
+type ChatMessage = { role: 'user' | 'assistant'; content: string; images?: Array<AiImageAttachment>; queueId?: string; queueState?: 'queued' | 'sending' | 'cancelled' };
 type QueuedCorrection = { id: string; prompt: string };
 const CORRECTION_PROMPT_PREFIX = '请在不丢失已有工程证据的前提下，按以下修正方向调整后续方案：\n\n';
 const buildCorrectionPrompt = (prompt: string) => `${CORRECTION_PROMPT_PREFIX}${prompt}`;
@@ -35,6 +36,9 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const summaryScopeId = `project:${project.id}`;
   const [tools, setTools] = useState<AiCliTool[]>([]), [toolId, setToolId] = useState(''), [session, setSession] = useState<AiCliSession | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]), [input, setInput] = useState(''), [error, setError] = useState(''), [loading, setLoading] = useState(true), [connecting, setConnecting] = useState(false), [running, setRunning] = useState(false), [authorizing, setAuthorizing] = useState(false);
+  const [selectedImages, setSelectedImages] = useState<Array<AiImageAttachment>>(Array());
+  const [isReadingImages, setIsReadingImages] = useState(false), [isDraggingImages, setIsDraggingImages] = useState(false);
+  const imageInputRef = useRef<HTMLInputElement>(null);
   const [summaries, setSummaries] = useState(() => listChatSessionSummaries(summaryScopeId));
   const [idleTimeoutMinutes, setIdleTimeoutMinutes] = useState(loadAiCliIdleTimeoutMinutes);
   const [accessMode, setAccessMode] = useState<AiCliAccessMode>(loadAiCliAccessMode);
@@ -218,9 +222,48 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
     } catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setConnecting(false); }
   };
+  const addImageFiles = async (files: Array<File>) => {
+    if (isReadingImages || !files.length) return;
+    const availableSlots = AI_IMAGE_MAX_COUNT - selectedImages.length;
+    if (availableSlots <= 0) { setError(`每次最多上传 ${AI_IMAGE_MAX_COUNT} 张图片`); return; }
+    setIsReadingImages(true);
+    try {
+      const accepted: Array<AiImageAttachment> = Array();
+      const failures: Array<string> = Array();
+      let totalBytes = selectedImages.reduce((sum, image) => sum + image.size, 0);
+      for (const file of files.slice(0, availableSlots)) {
+        try {
+          const image = await readAiImageAttachment(file);
+          if (totalBytes + image.size > AI_IMAGE_MAX_TOTAL_BYTES) { failures.push(`${file.name} 会使图片合计超过 12 MiB 上限`); continue; }
+          totalBytes += image.size; accepted.push(image);
+        } catch (reason) { failures.push(reason instanceof Error ? reason.message : `${file.name} 读取失败`); }
+      }
+      if (accepted.length) { setSelectedImages(current => [...current, ...accepted]); setInput(current => current || '请分析附加图片中的工程内容，指出可核验细节、风险和不确定项。'); }
+      setError(failures.length ? failures.join('；') : '');
+    } finally { setIsReadingImages(false); }
+  };
+  const handleImageSelection = (event: ChangeEvent<HTMLInputElement>) => { const files = Array.from(event.target.files || Array<File>()); event.target.value = ''; void addImageFiles(files); };
+  const handleImageDrop = (event: DragEvent<HTMLDivElement>) => { event.preventDefault(); setIsDraggingImages(false); void addImageFiles(Array.from(event.dataTransfer.files)); };
+  // The handler intentionally follows the current attachment limits without re-registering on every render.
+  // oxlint-disable react-hooks/exhaustive-deps
+  useEffect(() => {
+    const handlePaste = (event: ClipboardEvent) => {
+      if (!(event.target instanceof HTMLTextAreaElement)) return;
+      const files = getAiImageFilesFromClipboard(event.clipboardData);
+      if (!files.length) return;
+      event.preventDefault();
+      void addImageFiles(files);
+    };
+    window.addEventListener('paste', handlePaste);
+    return () => window.removeEventListener('paste', handlePaste);
+  }, [selectedImages.length, isReadingImages]);
+  // oxlint-enable react-hooks/exhaustive-deps
   const send = async () => {
-    if (!session || !input.trim()) return;
-    const prompt = input.trim(); setError('');
+    if (!session || (!input.trim() && !selectedImages.length)) return;
+    const outgoingImages = selectedImages;
+    let requestImages = outgoingImages.map(image => ({ mimeType: image.mimeType, dataUrl: image.dataUrl }));
+    const prompt = input.trim() || '请分析附加图片中的工程内容，指出可核验细节、风险和不确定项。';
+    setError('');
     const outgoingPrompt = running ? buildCorrectionPrompt(prompt) : prompt;
     if (outgoingPrompt.length > AI_CLI_PROMPT_MAX_CHARS) { setError(`当前${running ? '修正方向' : '任务内容'}发送后为 ${outgoingPrompt.length} 个字符，超过 ${AI_CLI_PROMPT_MAX_CHARS} 字符上限；请删减或拆分后重试。`); return; }
     if (/\0/.test(outgoingPrompt)) { setError('任务内容包含不受支持的空字符，请移除后重试。'); return; }
@@ -235,14 +278,14 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       return;
     }
     setInput('');
-    const userMessage: ChatMessage = { role: 'user', content: prompt };
-    cancelRequestedRef.current = false; detachedRequestRef.current = false; appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]);
+    const userMessage: ChatMessage = { role: 'user', content: prompt, images: outgoingImages };
+    cancelRequestedRef.current = false; detachedRequestRef.current = false; appendSummaryMessage(userMessage); updateMessages(value => [...value, userMessage]); setSelectedImages(Array());
     if (finalizeSummary('active')) setSummaries(listChatSessionSummaries(summaryScopeId));
     setRunning(true);
     let activeSession = session, activePrompt = prompt;
     while (activePrompt && mountedRef.current && !cancelRequestedRef.current) {
       try {
-        const result = await sendAiCliMessage(activeSession.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
+        const result = requestImages.length ? await sendAiCliMessage(activeSession.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode, requestImages) : await sendAiCliMessage(activeSession.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
         if (!mountedRef.current) return;
         activeSession = result.session; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active'); setSummaries(listChatSessionSummaries(summaryScopeId));
       }
@@ -251,12 +294,13 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
         let failure = reason;
         let recovered = false;
         if ((reason as { code?: string })?.code === 'AI_CLI_SESSION_MISSING' && bindingId && !cancelRequestedRef.current) try {
-          const recreated = await createAiCliSession(activeSession.toolId, '', '', bindingId, activeSession.model ?? preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(recreated, additionalProjectBindingIds.length); const result = await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
+          const recreated = await createAiCliSession(activeSession.toolId, '', '', bindingId, activeSession.model ?? preferredModel, additionalProjectBindingIds); await requireAdditionalDirectories(recreated, additionalProjectBindingIds.length); const result = requestImages.length ? await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode, requestImages) : await sendAiCliMessage(recreated.id, activePrompt, idleTimeoutMinutes * 60_000, accessMode);
           if (!mountedRef.current) return;
           recovered = true; activeSession = result.session; summaryToolNameRef.current = recreated.toolName; saveStoredSession(project.id, result.session); setSession(result.session); appendSummaryMessage(result.message); updateMessages(value => [...value.map(message => message.queueState === 'sending' ? { ...message, queueState: undefined } : message), result.message]); finalizeSummary('active'); setSummaries(listChatSessionSummaries(summaryScopeId));
         } catch (retryReason) { failure = retryReason; }
         if (!recovered) { finalizeSummary('disconnect'); if (!cancelRequestedRef.current) setError(failure instanceof Error ? failure.message : String(failure)); break; }
       }
+      requestImages = Array();
       const next = correctionQueueRef.current.shift(); setQueuedCorrections([...correctionQueueRef.current]);
       if (!next) break;
       activePrompt = buildCorrectionPrompt(next.prompt);
@@ -321,6 +365,18 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
       </div>}
     </header>
     {!session ? <div className="min-h-0 flex-1 overflow-y-auto p-4">{loading || connecting ? <p className="flex h-full min-h-72 items-center justify-center gap-2 text-xs text-purple-300"><Loader2 size={14} className="animate-spin" />{loading ? '正在检测本机 AI…' : '正在连接当前工程，最长等待 20 秒…'}</p> : <><div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_auto]">{preferredToolId ? <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2 text-xs text-gray-400"><span className="text-[9px] text-gray-600">当前模型</span><b className="mt-1 block text-gray-200">{tools.find(tool => tool.id === toolId)?.name ?? '未检测到可用模型'}</b></div> : <label className="text-xs text-gray-400">命令行工具<select aria-label="命令行 AI 工具" value={toolId} onChange={event => setToolId(event.target.value)} className="field mt-1"><option value="">请选择可用工具</option>{tools.map(tool => <option key={tool.id} value={tool.id} disabled={!tool.available}>{tool.name}{tool.available ? ` · ${tool.version}` : ' · 未检测到'}</option>)}</select></label>}<button onClick={() => void connect(toolId)} disabled={!toolId || !bindingPath} className="self-end rounded-lg bg-purple-600 px-4 py-2.5 text-xs text-white disabled:opacity-40"><Terminal size={13} className="mr-1 inline" />连接项目目录</button></div>{!bindingPath && <p className="mt-3 text-xs text-yellow-300">当前工程未绑定本机目录，请先“定位并扫描”。</p>}{!tools.some(item => item.available) && <p className="mt-3 text-xs text-yellow-300">未检测到受支持的本机 AI 命令行工具。</p>}{authorizing && <div className="mt-4"><p className="mb-2 text-xs text-yellow-300">首次连接或 Agent 重启后需要确认一次项目目录；后续切换模型不再重复选择。</p><LocalDirectoryBrowser onSelect={acceptDirectory} onCancel={() => setAuthorizing(false)} /></div>}</>}</div> : <><div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-4">{messages.map((message, index) => <div key={message.queueId ?? index} className={`max-w-[88%] rounded-lg px-3 py-2 text-xs leading-5 ${message.role === 'user' ? 'ml-auto bg-blue-600 text-white' : 'border border-[#30363d] bg-[#0d1117] text-gray-300'}`}>{message.role === 'assistant' ? <StructuredMarkdown content={message.content} /> : <><p className="whitespace-pre-wrap">{message.content}</p>{message.queueState && <small className="mt-1 block text-[9px] text-blue-100/75">{message.queueState === 'queued' ? '修正方向已排队，不会暂停当前任务' : message.queueState === 'sending' ? '正在同一会话中应用修正方向' : '已随停止操作取消'}</small>}</>}</div>)}{running && <div aria-live="polite" className="rounded-lg border border-purple-500/20 bg-purple-500/5 px-3 py-2 text-xs text-purple-300"><div className="flex items-center gap-2"><Loader2 size={13} className="animate-spin" /><b className="font-medium">{session.activity?.phase ?? '请求已发送，等待 AI 首个输出'}</b><small className="ml-auto text-[10px] text-gray-500">{session.activity?.lastOutputAt ? `最近活动 ${new Date(session.activity.lastOutputAt).toLocaleTimeString()}` : '当前任务持续运行'}</small></div>{session.activity?.preview && <div aria-label="AI 实时输出" className="mt-3 border-t border-purple-500/15 pt-3"><StructuredMarkdown content={session.activity.preview} live /></div>}{queuedCorrections.length > 0 && <p className="mt-2 text-[10px] text-blue-200">已排队 {queuedCorrections.length} 条修正方向，将在当前轮结束后自动执行。</p>}</div>}</div><div className="flex shrink-0 gap-2 border-t border-[#30363d] p-3"><textarea aria-label="发送给命令行 AI" value={input} onChange={event => setInput(event.target.value)} onKeyDown={event => { if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return; event.preventDefault(); void send(); }} maxLength={16000} placeholder={running ? '当前任务继续运行；输入修正方向并发送，将自动排队' : '直接输入问题，例如：分析这个工程的启动流程'} className="field min-h-20 flex-1 resize-y" /><button aria-label={running ? '发送修正方向' : '发送给命令行 AI'} onClick={() => void send()} disabled={!input.trim()} className="rounded-lg bg-purple-600 px-4 text-white disabled:opacity-40"><Send size={15} /></button>{running && <button aria-label="停止当前 AI 任务" onClick={() => void cancel()} className="rounded-lg border border-red-500/30 px-4 text-red-300"><Square size={15} /></button>}</div></>}
+    <div
+      className={`flex shrink-0 flex-wrap items-center gap-2 border-t border-[#30363d] p-2 ${isDraggingImages ? 'bg-blue-500/10 ring-1 ring-blue-500/70' : 'bg-[#0d1117]'}`}
+      onDragEnter={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); setIsDraggingImages(true); } }}
+      onDragOver={event => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; } }}
+      onDragLeave={() => setIsDraggingImages(false)}
+      onDrop={handleImageDrop}
+    >
+      <input ref={imageInputRef} type="file" accept={AI_IMAGE_ACCEPT} multiple onChange={handleImageSelection} className="hidden" aria-label="选择工程图片" />
+      {selectedImages.map(image => <div key={image.id} className="relative h-12 w-12 overflow-hidden rounded border border-[#30363d]"><img src={image.dataUrl} alt={image.name} className="h-full w-full object-contain" /><button type="button" aria-label={`移除工程图片 ${image.name}`} onClick={() => setSelectedImages(current => current.filter(item => item.id !== image.id))} className="absolute right-0 top-0 rounded bg-black/70 p-0.5 text-gray-300"><X size={10} /></button></div>)}
+      <button type="button" onClick={() => imageInputRef.current?.click()} disabled={running || isReadingImages || selectedImages.length >= AI_IMAGE_MAX_COUNT} className="flex items-center gap-1 rounded border border-[#30363d] px-2 py-1.5 text-[10px] text-gray-400 hover:text-white disabled:opacity-40"><ImagePlus size={13} />图片</button>
+      <span className="text-[9px] text-gray-600">支持选择、粘贴或拖入；单张 5 MiB，合计 12 MiB</span>
+    </div>
     {error && <p className="border-t border-red-500/20 bg-red-500/5 p-3 text-xs text-red-300">{error}</p>}
   </section>;
 }

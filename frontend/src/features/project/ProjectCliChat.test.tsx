@@ -30,6 +30,17 @@ describe('ProjectCliChat', () => {
     expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', '分析启动流程', 1_800_000, 'elevated');
   });
 
+  it('sends a selected project image as a local CLI attachment', async () => {
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+    await screen.findByLabelText('选择工程图片');
+    const png = new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'board.png', { type: 'image/png' });
+    fireEvent.change(screen.getByLabelText('选择工程图片'), { target: { files: [png] } });
+    expect(await screen.findByAltText('board.png')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '发送给命令行 AI' }));
+    await screen.findByText('只读分析完成');
+    expect(sendAiCliMessage).toHaveBeenCalledWith('session-1', expect.stringContaining('附加图片'), 1_800_000, 'elevated', [{ mimeType: 'image/png', dataUrl: expect.stringContaining('data:image/png') }]);
+  });
+
   it('sends with Enter while preserving Shift+Enter and IME composition', async () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);

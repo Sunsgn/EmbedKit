@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { spawn } from 'child_process';
-import { access, lstat, realpath, stat } from 'fs/promises';
+import { access, lstat, mkdir, realpath, rm, stat, writeFile } from 'fs/promises';
 import { delimiter, join } from 'path';
 import { AI_CLI_PROMPT_MAX_CHARS } from '../../contracts/agent-api.js';
 import { readCodexConfiguredModel, readCodexTurnModel } from './codex-session-model.js';
@@ -20,6 +20,10 @@ const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TI
 const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write', 'elevated']);
 const AI_CLI_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const MERGED_CONSTRAINT_MAX_BYTES = 1024 * 1024;
+const MAX_AI_CLI_IMAGES = 4;
+const MAX_AI_CLI_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_AI_CLI_IMAGE_TOTAL_BYTES = 12 * 1024 * 1024;
+const AI_CLI_IMAGE_TYPES = new Map([['image/png', '.png'], ['image/jpeg', '.jpg'], ['image/webp', '.webp']]);
 const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
 1. 使用 Markdown 分节整理最终结果，并提供“结论”或“结论摘要”章节。
 2. 涉及两个及以上对象、方案或结果对比时，使用 Markdown 表格，列出对比项、差异、依据和建议。
@@ -59,6 +63,35 @@ const structuredCliDiagnostic = output => {
     if (message && !messages.includes(message)) messages.push(message);
   } catch { /* ignore non-JSON output */ }
   return messages.slice(-3).join(' | ').slice(0, 1000);
+};
+
+const prepareAiCliImages = async (cwd, value) => {
+  if (value === undefined) return { prompt: '', cleanup: async () => {} };
+  if (!Array.isArray(value) || value.length > MAX_AI_CLI_IMAGES) throw new AiCliRequestError(`AI 图片附件最多 ${MAX_AI_CLI_IMAGES} 张`, { code: 'AI_CLI_IMAGE_LIMIT', statusCode: 400 });
+  const root = join(cwd, '.embedkit-ai-attachments', randomUUID());
+  const paths = Array();
+  let totalBytes = 0;
+  try {
+    await mkdir(root, { recursive: true });
+    for (const image of value) {
+      const mimeType = typeof image?.mimeType === 'string' ? image.mimeType : '';
+      const match = typeof image?.dataUrl === 'string' ? image.dataUrl.match(/^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=\s]+)$/) : null;
+      if (!match || match[1] !== mimeType || !AI_CLI_IMAGE_TYPES.has(mimeType)) throw new AiCliRequestError('AI 图片附件格式无效，仅支持 PNG、JPEG 或 WebP', { code: 'AI_CLI_IMAGE_INVALID', statusCode: 400 });
+      const bytes = Buffer.from(match[2].replace(/\s/g, ''), 'base64');
+      if (!bytes.length || bytes.length > MAX_AI_CLI_IMAGE_BYTES || totalBytes + bytes.length > MAX_AI_CLI_IMAGE_TOTAL_BYTES) throw new AiCliRequestError('AI 图片附件超过单张 5 MiB 或合计 12 MiB 上限', { code: 'AI_CLI_IMAGE_LIMIT', statusCode: 400 });
+      totalBytes += bytes.length;
+      const filePath = join(root, `${paths.length + 1}${AI_CLI_IMAGE_TYPES.get(mimeType)}`);
+      await writeFile(filePath, bytes, { flag: 'wx' });
+      paths.push(filePath);
+    }
+    return {
+      prompt: paths.length ? `\n\n图片附件已保存到当前工程临时目录，请使用可用的图像工具读取并分析：\n${paths.map(path => `- ${path}`).join('\n')}` : '',
+      cleanup: () => rm(root, { recursive: true, force: true }),
+    };
+  } catch (error) {
+    await rm(root, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
 };
 
 const codexActivityPhase = event => {
@@ -248,22 +281,23 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     reserveSessionSlot();
     sessions.set(session.id, session); return publicSession(session);
   };
-  const sendMessage = async (id, promptValue, requestedIdleTimeoutMs, requestedAccessMode) => {
+  const sendMessage = async (id, promptValue, requestedIdleTimeoutMs, requestedAccessMode, imageValue) => {
     prune(); const session = sessions.get(id); if (!session) throw new AiCliRequestError('AI CLI session is missing or expired', { code: 'AI_CLI_SESSION_MISSING', statusCode: 404 }); if (running.has(id)) throw new Error('AI CLI session already has a running request');
     const prompt = typeof promptValue === 'string' ? promptValue.trim() : '';
     if (!prompt) throw new AiCliRequestError('请输入至少 1 个非空白字符', { code: 'AI_CLI_PROMPT_EMPTY', statusCode: 400 });
     if (prompt.length > AI_CLI_PROMPT_MAX_CHARS) throw new AiCliRequestError(`任务内容为 ${prompt.length} 个字符，超过 ${AI_CLI_PROMPT_MAX_CHARS} 字符上限；请删减或拆分后重试`, { code: 'AI_CLI_PROMPT_TOO_LARGE', statusCode: 400 });
     if (/\0/.test(prompt)) throw new AiCliRequestError('任务内容包含不受支持的空字符，请移除后重试', { code: 'AI_CLI_PROMPT_INVALID_CHARACTER', statusCode: 400 });
+    const imageAttachments = await prepareAiCliImages(session.cwd, imageValue);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
     for (const path of session.additionalCwds) await assertAdditionalDirectory(path);
-    const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
+    const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}${imageAttachments.prompt}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
     return await new Promise((resolve, reject) => {
       let child;
       try { child = processSpawner(session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: process.env }); }
-      catch (error) { reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
+      catch (error) { void imageAttachments.cleanup(); reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const startedAt = new Date(now()).toISOString();
       const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };
       running.set(id, execution); let stdout = '', stderr = '', outputBytes = 0, capturedOutputBytes = 0, settled = false, activityBuffer = '', discardingJsonlLine = false;
@@ -307,7 +341,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         if (!accepted) return;
         armIdleTimer();
       };
-      child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => finish(error)); child.on('close', (code, signal) => finish(null, code, signal)); armIdleTimer();
+      child.stdout.on('data', append('stdout')); child.stderr.on('data', append('stderr')); child.on('error', error => { void imageAttachments.cleanup(); void finish(error); }); child.on('close', (code, signal) => { void imageAttachments.cleanup(); void finish(null, code, signal); }); armIdleTimer();
       if (session.adapter.promptTransport === 'argument') child.stdin.end(); else child.stdin.end(effectivePrompt, 'utf8');
     });
   };
