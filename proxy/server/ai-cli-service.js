@@ -20,6 +20,7 @@ const configuredDefaultIdleTimeoutMs = () => process.env.EMBEDKIT_AI_CLI_IDLE_TI
 const AI_CLI_ACCESS_MODES = new Set(['read-only', 'workspace-write', 'elevated']);
 const AI_CLI_MODEL_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 const AI_CLI_API_KEY_MAX_CHARS = 4096;
+const providerCredential = (id, name, environmentVariable) => Object.freeze({ id, name, environmentVariable });
 const MERGED_CONSTRAINT_MAX_BYTES = 1024 * 1024;
 const MAX_AI_CLI_IMAGES = 4;
 const MAX_AI_CLI_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -150,7 +151,7 @@ async function firstExecutable(candidates) {
 export const defaultAiCliAdapters = [
   {
     id: 'codex', name: 'Codex CLI', versionArgs: ['--version'],
-    credentialEnvironmentVariable: 'OPENAI_API_KEY',
+    credentialProviders: [providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY')],
     outputFormat: 'jsonl',
     retainOutputEvent: event => event?.type === 'thread.started'
       || event?.type === 'error'
@@ -171,7 +172,7 @@ export const defaultAiCliAdapters = [
   },
   {
     id: 'claude', name: 'Claude Code CLI', versionArgs: ['--version'],
-    credentialEnvironmentVariable: 'ANTHROPIC_API_KEY',
+    credentialProviders: [providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY')],
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
@@ -183,6 +184,15 @@ export const defaultAiCliAdapters = [
   },
   {
     id: 'opencode', name: 'OpenCode CLI', versionArgs: ['--version'],
+    credentialProviders: [
+      providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY'),
+      providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY'),
+      providerCredential('google', 'Google Gemini', 'GOOGLE_GENERATIVE_AI_API_KEY'),
+      providerCredential('openrouter', 'OpenRouter', 'OPENROUTER_API_KEY'),
+      providerCredential('groq', 'Groq', 'GROQ_API_KEY'),
+      providerCredential('mistral', 'Mistral', 'MISTRAL_API_KEY'),
+      providerCredential('xai', 'xAI', 'XAI_API_KEY'),
+    ],
     outputFormat: 'jsonl',
     promptTransport: 'argument',
     supportsAdditionalDirectories: false,
@@ -236,11 +246,13 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   const sessions = new Map(), running = new Map(), runtimeCredentials = new Map();
   let detectedTools = null;
   const credentialStatus = adapter => {
-    const variable = adapter.credentialEnvironmentVariable;
-    if (!variable) return { state: 'unknown', method: 'unknown', source: 'CLI 多供应商配置', configurable: false };
-    const value = runtimeCredentials.get(adapter.id) || process.env[variable] || '';
-    if (value) return { state: 'configured', method: 'api-key', source: runtimeCredentials.has(adapter.id) ? 'EmbedKit Agent 内存' : `环境变量 ${variable}`, fingerprint: `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}`, configurable: true, environmentVariable: variable };
-    return { state: 'unknown', method: 'unknown', source: `未发现环境变量 ${variable}；CLI 登录状态未安全暴露`, configurable: true, environmentVariable: variable };
+    const providers = (adapter.credentialProviders || []).map(provider => {
+      const runtimeKey = `${adapter.id}:${provider.id}`, value = runtimeCredentials.get(runtimeKey) || process.env[provider.environmentVariable] || '';
+      return { ...provider, state: value ? 'configured' : 'missing', source: value ? (runtimeCredentials.has(runtimeKey) ? 'EmbedKit Agent 内存' : `环境变量 ${provider.environmentVariable}`) : `未发现环境变量 ${provider.environmentVariable}`, ...(value ? { fingerprint: `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}` } : {}) };
+    });
+    if (!providers.length) return { state: 'unknown', method: 'unknown', source: 'CLI 未声明可配置凭据', configurable: false, providers };
+    const configured = providers.filter(item => item.state === 'configured');
+    return { state: configured.length ? 'configured' : 'unknown', method: configured.length ? 'api-key' : 'unknown', source: configured.length ? `${configured.length} 个供应商凭据已配置` : '未发现环境变量；CLI 登录状态未安全暴露', configurable: true, providers };
   };
   const publicSession = session => {
     const execution = running.get(session.id);
@@ -273,12 +285,15 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   const configureCredential = async (toolId, input) => {
     const adapter = adapters.find(item => item.id === toolId);
     if (!adapter) throw new AiCliRequestError('AI CLI 工具不存在', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
-    if (!adapter.credentialEnvironmentVariable) throw new AiCliRequestError('此 CLI 使用多供应商或 CLI 自有认证，请在对应 CLI 中配置', { code: 'AI_CLI_CREDENTIAL_UNSUPPORTED', statusCode: 400 });
+    const providers = adapter.credentialProviders || [], providerId = typeof input?.providerId === 'string' ? input.providerId : providers.length === 1 ? providers[0]?.id : '';
+    const provider = providers.find(item => item.id === providerId);
+    if (!provider) throw new AiCliRequestError('请选择此 CLI 支持的凭据供应商', { code: 'AI_CLI_CREDENTIAL_PROVIDER_INVALID', statusCode: 400 });
     const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
     if (apiKey.length > AI_CLI_API_KEY_MAX_CHARS || /[\0\r\n]/.test(apiKey)) throw new AiCliRequestError('API Key 格式无效或超过 4096 字符', { code: 'AI_CLI_CREDENTIAL_INVALID', statusCode: 400 });
-    if (apiKey) runtimeCredentials.set(toolId, apiKey); else runtimeCredentials.delete(toolId);
+    const runtimeKey = `${toolId}:${provider.id}`;
+    if (apiKey) runtimeCredentials.set(runtimeKey, apiKey); else runtimeCredentials.delete(runtimeKey);
     detectedTools = null;
-    return { schemaVersion: AI_CLI_API_VERSION, toolId, credential: credentialStatus(adapter) };
+    return { schemaVersion: AI_CLI_API_VERSION, toolId, providerId: provider.id, credential: credentialStatus(adapter) };
   };
   const createSession = async ({ toolId, directorySelectionId, projectBindingId, additionalProjectBindingIds, sourceSessionId, model: requestedModel }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
@@ -324,7 +339,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
     return await new Promise((resolve, reject) => {
       let child;
-      try { const variable = session.adapter.credentialEnvironmentVariable, credential = runtimeCredentials.get(session.toolId); child = spawnCli(processSpawner, session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: variable && credential ? { ...process.env, [variable]: credential } : process.env }, platform); }
+      try { const credentialEnvironment = { ...process.env }; for (const provider of session.adapter.credentialProviders || []) { const credential = runtimeCredentials.get(`${session.toolId}:${provider.id}`); if (credential) credentialEnvironment[provider.environmentVariable] = credential; } child = spawnCli(processSpawner, session.executable, resolveAiCliArgs(session.adapter, session, effectivePrompt), { cwd: session.cwd, windowsHide: true, shell: false, env: credentialEnvironment }, platform); }
       catch (error) { void imageAttachments.cleanup(); reject(new AiCliRequestError(`AI CLI could not be started: ${error.message}`, { code: 'AI_CLI_START_FAILED', statusCode: 502 })); return; }
       const startedAt = new Date(now()).toISOString();
       const execution = { child, stopReason: '', phase: 'AI CLI 已启动，等待首个输出', startedAt, lastOutputAt: '', outputBytes: 0, preview: '' };

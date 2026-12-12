@@ -33,7 +33,7 @@ describe('AI CLI agent service', () => {
   });
 
   it('sends a CLI API key only to the credential route', async () => {
-    await configureAiCliCredential('codex', 'secret-key');
-    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/tools/codex/credential', expect.objectContaining({ method: 'POST', body: JSON.stringify({ apiKey: 'secret-key' }) }));
+    await configureAiCliCredential('codex', 'openai', 'secret-key');
+    expect(agentRequest).toHaveBeenCalledWith('/api/ai-cli/tools/codex/credential', expect.objectContaining({ method: 'POST', body: JSON.stringify({ providerId: 'openai', apiKey: 'secret-key' }) }));
   });
 });

@@ -31,14 +31,15 @@ describe('ProjectCliChat', () => {
   });
 
   it('shows credential provenance and configures a temporary API key without echoing it', async () => {
-    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1', credential: { state: 'unknown', method: 'unknown', source: '未发现环境变量 OPENAI_API_KEY；CLI 登录状态未安全暴露', configurable: true, environmentVariable: 'OPENAI_API_KEY' } }] });
-    vi.mocked(configureAiCliCredential).mockResolvedValue({ schemaVersion: 1, toolId: 'codex', credential: { state: 'configured', method: 'api-key', source: 'EmbedKit Agent 内存', configurable: true, fingerprint: 'sha256:123456789abc' } });
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1', credential: { state: 'unknown', method: 'unknown', source: '未发现环境变量；CLI 登录状态未安全暴露', configurable: true, providers: [{ id: 'openai', name: 'OpenAI', environmentVariable: 'OPENAI_API_KEY', state: 'missing', source: '未发现环境变量 OPENAI_API_KEY' }, { id: 'anthropic', name: 'Anthropic', environmentVariable: 'ANTHROPIC_API_KEY', state: 'missing', source: '未发现环境变量 ANTHROPIC_API_KEY' }] } }] });
+    vi.mocked(configureAiCliCredential).mockResolvedValue({ schemaVersion: 1, toolId: 'codex', providerId: 'anthropic', credential: { state: 'configured', method: 'api-key', source: '1 个供应商凭据已配置', configurable: true } });
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     fireEvent.click(await screen.findByRole('button', { name: '打开 AI CLI 设置' }));
-    expect(screen.getByText('未发现环境变量 OPENAI_API_KEY；CLI 登录状态未安全暴露')).toBeVisible();
+    expect(screen.getByText('未配置 · OPENAI_API_KEY')).toBeVisible();
+    fireEvent.change(screen.getByRole('combobox', { name: 'AI CLI 凭据供应商' }), { target: { value: 'anthropic' } });
     fireEvent.change(screen.getByLabelText('AI CLI API Key'), { target: { value: 'secret-key' } });
-    fireEvent.click(screen.getByRole('button', { name: '仅本次 Agent 运行使用' }));
-    await waitFor(() => expect(configureAiCliCredential).toHaveBeenCalledWith('codex', 'secret-key'));
+    fireEvent.click(screen.getByRole('button', { name: '应用' }));
+    await waitFor(() => expect(configureAiCliCredential).toHaveBeenCalledWith('codex', 'anthropic', 'secret-key'));
     expect(screen.queryByDisplayValue('secret-key')).not.toBeInTheDocument();
   });
 

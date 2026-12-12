@@ -66,7 +66,7 @@ test('finds and invokes the Windows npm command shim for OpenCode', async () => 
       return child;
     };
     const service = createAiCliService({ adapters: [adapter], processSpawner, platform: 'win32' });
-    assert.deepEqual((await service.detectTools()).tools, [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: 'OpenCode 1.2.3', credential: { state: 'unknown', method: 'unknown', source: 'CLI 多供应商配置', configurable: false } }]);
+    assert.deepEqual((await service.detectTools()).tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: 'OpenCode 1.2.3' }]);
     assert.equal(calls[0].command, process.env.ComSpec || 'cmd.exe');
     assert.deepEqual(calls[0].args.slice(0, 4), ['/d', '/s', '/c', executable]);
     assert.equal(calls[0].options.shell, false);
@@ -119,7 +119,7 @@ test('runs OpenCode with a parameterized prompt, JSON output and shell disabled'
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   try {
     const tools = await service.detectTools();
-    assert.deepEqual(tools.tools, [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0', credential: { state: 'unknown', method: 'unknown', source: 'CLI 多供应商配置', configurable: false } }]);
+    assert.deepEqual(tools.tools.map(({ credential: _credential, ...tool }) => tool), [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.19.0' }]);
     const session = await service.createSession({ toolId: 'opencode', directorySelectionId: 'selection-1', model: 'provider/model-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
     assert.equal(result.message.content, 'OpenCode result');
@@ -179,7 +179,7 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
   const adapter = { id: 'test-cli', name: 'Test CLI', versionArgs: ['--version'], resolve: async () => 'test-cli', args: session => ['chat', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : []), '-'], parse: output => { const value = JSON.parse(output); return { vendorSessionId: value.session, content: value.answer }; } };
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test', idleTimeoutMs: 60_000 });
   try {
-    const tools = await service.detectTools(); assert.deepEqual(tools.tools, [{ id: 'test-cli', name: 'Test CLI', available: true, version: 'Test CLI 1.2.3', credential: { state: 'unknown', method: 'unknown', source: 'CLI 多供应商配置', configurable: false } }]);
+    const tools = await service.detectTools(); assert.deepEqual(tools.tools, [{ id: 'test-cli', name: 'Test CLI', available: true, version: 'Test CLI 1.2.3', credential: { state: 'unknown', method: 'unknown', source: 'CLI 未声明可配置凭据', configurable: false, providers: Array() } }]);
     const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
     assert.match(result.message.content, /^reply:inspect this project/); assert.equal(result.session.turnCount, 1);
@@ -188,10 +188,10 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('keeps configured API keys in Agent memory and injects only the selected CLI process', async () => {
+test('keeps multiple provider API keys in Agent memory and injects only the selected CLI process', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-key-'));
   const calls = Array(); let invocation = 0;
-  const adapter = { id: 'key-cli', name: 'Key CLI', versionArgs: ['--version'], credentialEnvironmentVariable: 'TEST_AI_API_KEY', resolve: async () => 'key-cli', args: () => ['run'], parse: output => ({ content: output }) };
+  const adapter = { id: 'key-cli', name: 'Key CLI', versionArgs: ['--version'], credentialProviders: [{ id: 'test', name: 'Test', environmentVariable: 'TEST_AI_API_KEY' }, { id: 'second', name: 'Second', environmentVariable: 'SECOND_AI_API_KEY' }], resolve: async () => 'key-cli', args: () => ['run'], parse: output => ({ content: output }) };
   const processSpawner = (_executable, _args, options) => {
     const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1); calls.push(options);
     queueMicrotask(() => { child.stdout.write(invocation++ === 0 ? '1.0' : 'ok'); child.emit('close', 0); });
@@ -200,15 +200,19 @@ test('keeps configured API keys in Agent memory and injects only the selected CL
   const service = createAiCliService({ getDirectorySelection: () => ({ path: directory }), adapters: [adapter], processSpawner, platform: 'test' });
   try {
     await service.detectTools();
-    const configured = await service.configureCredential('key-cli', { apiKey: 'secret-test-key' });
+    const configured = await service.configureCredential('key-cli', { providerId: 'test', apiKey: 'secret-test-key' });
+    await service.configureCredential('key-cli', { providerId: 'second', apiKey: 'secret-second-key' });
     assert.equal(configured.credential.state, 'configured');
-    assert.match(configured.credential.fingerprint, /^sha256:[a-f0-9]{12}$/);
+    assert.match(configured.credential.providers[0].fingerprint, /^sha256:[a-f0-9]{12}$/);
     assert.equal(JSON.stringify(configured).includes('secret-test-key'), false);
     const session = await service.createSession({ toolId: 'key-cli', directorySelectionId: 'selection-1' });
     await service.sendMessage(session.id, 'test');
     assert.equal(calls.at(-1).env.TEST_AI_API_KEY, 'secret-test-key');
-    const cleared = await service.configureCredential('key-cli', { apiKey: '' });
-    assert.equal(cleared.credential.state, 'unknown');
+    assert.equal(calls.at(-1).env.SECOND_AI_API_KEY, 'secret-second-key');
+    const cleared = await service.configureCredential('key-cli', { providerId: 'test', apiKey: '' });
+    assert.equal(cleared.credential.state, 'configured');
+    assert.equal(cleared.credential.providers.find(item => item.id === 'test').state, 'missing');
+    assert.equal(cleared.credential.providers.find(item => item.id === 'second').state, 'configured');
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 

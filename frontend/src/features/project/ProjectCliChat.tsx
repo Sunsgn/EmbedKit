@@ -50,6 +50,7 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const [restoreChecked, setRestoreChecked] = useState(false);
   const [queuedCorrections, setQueuedCorrections] = useState<Array<QueuedCorrection>>(Array());
   const [credentialInput, setCredentialInput] = useState(''), [credentialSaving, setCredentialSaving] = useState(false);
+  const [credentialProviderId, setCredentialProviderId] = useState('');
   const settingsPanelId = useId();
   const historyPanelId = useId();
   const autoConnectAi = binding?.autoConnectAi !== false;
@@ -61,10 +62,12 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
   const additionalProjectBindingIds = useMemo(() => eligibleRelatedProjects.filter(item => selectedRelatedProjectIds.includes(item.id)).slice(0, MAX_AI_RELATED_PROJECTS).map(item => item.bindingId), [eligibleRelatedProjects, selectedRelatedProjectIds]);
   const actualModel = session?.actualModel || '';
   const selectedTool = tools.find(item => item.id === (session?.toolId || toolId));
+  const credentialProviders = selectedTool?.credential?.providers ?? Array();
+  const selectedCredentialProvider = credentialProviders.find(item => item.id === credentialProviderId) ?? credentialProviders[0];
   const saveCredential = async () => {
-    if (!selectedTool?.credential?.configurable) return;
+    if (!selectedTool?.credential?.configurable || !selectedCredentialProvider) return;
     setCredentialSaving(true); setError('');
-    try { await configureAiCliCredential(selectedTool.id, credentialInput); setCredentialInput(''); const result = await listAiCliTools(); setTools(result.tools); }
+    try { await configureAiCliCredential(selectedTool.id, selectedCredentialProvider.id, credentialInput); setCredentialInput(''); const result = await listAiCliTools(); setTools(result.tools); }
     catch (reason) { setError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setCredentialSaving(false); }
   };
@@ -356,8 +359,9 @@ export default function ProjectCliChat({ project, binding, relatedProjects = Arr
         <div className="mt-3 space-y-3">
           <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2"><span className="block text-[9px] text-gray-600">当前生效模型</span><b aria-label="当前 AI 模型" className="mt-1 block truncate text-xs text-gray-200" title={session?.actualModel || session?.model || preferredModel || selectedTool?.configuredModel || 'CLI 系统默认（具体版本由账户或本机配置决定）'}>{session?.actualModel || session?.model || preferredModel || selectedTool?.configuredModel || 'CLI 系统默认（尚未获得实际模型证据）'}</b>{session?.actualModel && <small className="mt-1 block text-[8px] text-green-300">已由最近一次 CLI 运行验证</small>}</div>
           <section aria-label="AI CLI 认证" className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3">
-            <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[9px]"><span className="text-gray-600">认证状态</span><b className="truncate text-gray-300">{selectedTool?.credential?.state === 'configured' ? 'API Key 已配置' : selectedTool?.credential?.state === 'cli-managed' ? 'CLI 登录或本机配置' : '未能验证'}</b><span className="text-gray-600">来源</span><span className="truncate text-gray-400" title={selectedTool?.credential?.source}>{selectedTool?.credential?.source || '未探测'}</span><span className="text-gray-600">Key 指纹</span><code className="text-gray-400">{selectedTool?.credential?.fingerprint || '不回显完整 Key'}</code><span className="text-gray-600">账号</span><span className="text-gray-400">{selectedTool?.credential?.account || 'CLI 未安全暴露'}</span></div>
-            {selectedTool?.credential?.configurable && <div className="mt-3 flex gap-2"><input type="password" autoComplete="off" aria-label="AI CLI API Key" value={credentialInput} onChange={event => setCredentialInput(event.target.value)} maxLength={4096} placeholder={`输入新 Key（${selectedTool.credential.environmentVariable}）`} className="field min-w-0 flex-1 text-xs" /><button type="button" disabled={credentialSaving || running} onClick={() => void saveCredential()} className="rounded border border-purple-500/30 px-2 text-[10px] text-purple-300 disabled:opacity-40">{credentialSaving ? '应用中…' : credentialInput ? '仅本次 Agent 运行使用' : '清除临时 Key'}</button></div>}
+            <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[9px]"><span className="text-gray-600">认证状态</span><b className="truncate text-gray-300">{selectedTool?.credential?.state === 'configured' ? selectedTool.credential.source : '未能验证 CLI 登录'}</b><span className="text-gray-600">账号</span><span className="text-gray-400">{selectedTool?.credential?.account || 'CLI 未安全暴露'}</span></div>
+            {credentialProviders.length > 0 && <div className="mt-2 space-y-1">{credentialProviders.map(provider => <div key={provider.id} className="grid grid-cols-[5rem_1fr] gap-2 text-[8px]"><b className="truncate text-gray-400">{provider.name}</b><span className={provider.state === 'configured' ? 'truncate text-green-300' : 'truncate text-gray-600'} title={provider.source}>{provider.state === 'configured' ? `${provider.fingerprint} · ${provider.source}` : `未配置 · ${provider.environmentVariable}`}</span></div>)}</div>}
+            {selectedTool?.credential?.configurable && selectedCredentialProvider && <div className="mt-3 grid grid-cols-[7rem_1fr_auto] gap-2"><select aria-label="AI CLI 凭据供应商" value={selectedCredentialProvider.id} onChange={event => { setCredentialProviderId(event.target.value); setCredentialInput(''); }} className="field text-xs">{credentialProviders.map(provider => <option key={provider.id} value={provider.id}>{provider.name}</option>)}</select><input type="password" autoComplete="off" aria-label="AI CLI API Key" value={credentialInput} onChange={event => setCredentialInput(event.target.value)} maxLength={4096} placeholder={selectedCredentialProvider.environmentVariable} className="field min-w-0 text-xs" /><button type="button" disabled={credentialSaving || running} onClick={() => void saveCredential()} className="rounded border border-purple-500/30 px-2 text-[10px] text-purple-300 disabled:opacity-40">{credentialSaving ? '应用中…' : credentialInput ? '应用' : '清除'}</button></div>}
             <p className="mt-2 text-[8px] leading-4 text-yellow-300/70">密码与完整 Key 永不回显；此处输入仅保存在 Local Agent 内存，Agent 重启后清除。已有 CLI 登录凭据仍由对应 CLI 管理。</p>
           </section>
           <section aria-label="其他项目路径" className="rounded-lg border border-[#30363d] bg-[#0d1117] p-3">
