@@ -25,7 +25,7 @@ export const navSections: Array<{ title: string; items: NavItem[] }> = [
       { icon: MonitorCog, label: '开发环境', path: '/environment' },
       { icon: FlaskConical, label: '集成测试', path: '/tests' },
       { icon: BookOpen, label: '学习中心', path: '/learn', aliases: ['/tutorials'] },
-      { icon: BrainCircuit, label: '可选 AI 助手', path: '/ai' },
+      { icon: BrainCircuit, label: 'AI设置通用对话', path: '/ai' },
     ],
   },
   {
