@@ -14,7 +14,7 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { getAgentStatus, hasAgentCapability } from "../services/agentClient";
 import {
   deleteEngineeringProject,
@@ -190,6 +190,7 @@ const hasRicherExistingInventory = (
 };
 
 export default function EngineeringProjectsPage() {
+  const location = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedProjectId = searchParams.get("projectId") ?? "";
@@ -1098,7 +1099,15 @@ export default function EngineeringProjectsPage() {
           onOpenProject={openProject}
           onCloseProject={closeProjectTab}
           onSelectView={setTab}
-          onOpenAiSettings={() => navigate("/ai?settings=cli")}
+          onSelectAiTool={(toolId) => {
+            setAiToolId(saveAiCliToolId(toolId));
+            setAiModel(toolId ? loadAiCliModel(toolId) : "");
+          }}
+          onOpenAiSettings={() =>
+            navigate(
+              `/ai?settings=cli&returnTo=${encodeURIComponent(`${location.pathname}${location.search}`)}`,
+            )
+          }
           onNewLocalProject={() => setPendingProjectAction("create")}
           onImportDirectory={() => setPendingProjectAction("import")}
           onCreateBlank={addManualProject}
@@ -1546,6 +1555,11 @@ export default function EngineeringProjectsPage() {
                         preferredToolId={aiToolId}
                         preferredModel={aiModel}
                         availableTools={aiTools}
+                        onOpenAiSettings={() =>
+                          navigate(
+                            `/ai?settings=cli&returnTo=${encodeURIComponent(`${location.pathname}${location.search}`)}`,
+                          )
+                        }
                         onObservedModel={recordObservedModel}
                       />
                     </div>

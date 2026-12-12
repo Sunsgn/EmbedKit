@@ -206,6 +206,13 @@ function extractText(content: string): string {
 }
 
 export default function AiPage() {
+  const settingsParams = new URLSearchParams(
+    window.location.hash.split("?")[1] ?? "",
+  );
+  const requestedReturnTo = settingsParams.get("returnTo") ?? "";
+  const returnTo = /^\/engineering(?:\?|$)/.test(requestedReturnTo)
+    ? requestedReturnTo
+    : "";
   const [messages, setMessages] = useState<Message[]>([
     {
       role: "assistant",
@@ -229,6 +236,10 @@ export default function AiPage() {
         "settings",
       ) === "cli",
   );
+  const closeSettings = () => {
+    setShowSettings(false);
+    if (returnTo) window.location.hash = `#${returnTo}`;
+  };
   const [error, setError] = useState<string | null>(null);
   const [detectedServers, setDetectedServers] = useState<LocalServer[]>([]);
   const [serverLoading, setServerLoading] = useState(true);
@@ -1227,7 +1238,7 @@ export default function AiPage() {
       {showSettings && (
         <div
           className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-          onClick={() => setShowSettings(false)}
+          onClick={closeSettings}
         >
           <div
             className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-[#30363d] bg-[#161b22] p-6 scrollbar-thin"
@@ -1239,7 +1250,8 @@ export default function AiPage() {
                 AI 设置
               </h2>
               <button
-                onClick={() => setShowSettings(false)}
+                onClick={closeSettings}
+                aria-label="关闭 AI 设置"
                 className="text-gray-400 hover:text-white"
               >
                 <X size={18} />
@@ -2167,7 +2179,7 @@ export default function AiPage() {
                   删除全部 API 配置
                 </button>
                 <button
-                  onClick={() => setShowSettings(false)}
+                  onClick={closeSettings}
                   className="text-sm bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-lg transition-colors"
                 >
                   完成

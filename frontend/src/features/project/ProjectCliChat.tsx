@@ -163,6 +163,7 @@ export default function ProjectCliChat({
   preferredToolId = "",
   preferredModel = "",
   availableTools,
+  onOpenAiSettings,
   onObservedModel,
 }: {
   project: EngineeringProject;
@@ -171,6 +172,7 @@ export default function ProjectCliChat({
   preferredToolId?: string;
   preferredModel?: string;
   availableTools?: AiCliTool[] | null;
+  onOpenAiSettings?: () => void;
   onObservedModel?: (projectId: string, toolId: string, model: string) => void;
 }) {
   const summaryScopeId = `project:${project.id}`;
@@ -1267,12 +1269,13 @@ export default function ProjectCliChat({
               </button>
             </div>
             <div className="mt-3 space-y-3">
-              <a
-                href="#/ai?settings=cli"
+              <button
+                type="button"
+                onClick={onOpenAiSettings}
                 className="block rounded border border-purple-500/30 bg-purple-500/5 px-3 py-2 text-center text-[10px] text-purple-200 hover:bg-purple-500/10"
               >
                 前往 AI 助手设置
-              </a>
+              </button>
               <div className="rounded-lg border border-[#30363d] bg-[#0d1117] px-3 py-2">
                 <span className="block text-[9px] text-gray-600">
                   当前生效模型

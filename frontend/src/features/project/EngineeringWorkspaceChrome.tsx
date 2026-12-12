@@ -38,6 +38,7 @@ interface Props {
   onOpenProject: (project: EngineeringProject) => void;
   onCloseProject: (projectId: string) => void;
   onSelectView: (view: EngineeringWorkspaceView) => void;
+  onSelectAiTool: (toolId: string) => void;
   onOpenAiSettings: () => void;
   onNewLocalProject: () => void;
   onImportDirectory: () => void;
@@ -113,14 +114,21 @@ export default function EngineeringWorkspaceChrome(props: Props) {
           <div role="status" aria-label="工程中心当前 AI 配置" className="flex items-center gap-1 rounded-lg border border-[#30363d] bg-[#111820] px-2 py-1 text-[10px] text-gray-500">
             <Bot size={13} className="text-purple-300" />
             <span>使用</span>
-            <b className="max-w-48 truncate text-xs text-gray-200">
-              {props.aiTools.find((tool) => tool.id === props.aiToolId)?.name ??
-                "未配置 AI CLI"}{" "}
-              ·{" "}
-              {props.actualAiModel ||
-                props.aiModel ||
-                configuredModel ||
-                "CLI 默认模型"}
+            <select
+              aria-label="工程中心 AI CLI"
+              value={props.aiToolId}
+              onChange={(event) => props.onSelectAiTool(event.target.value)}
+              className="max-w-36 rounded border border-[#30363d] bg-[#0d1117] px-1.5 py-1 text-xs text-gray-200 outline-none focus:border-purple-500"
+            >
+              <option value="">未配置 AI CLI</option>
+              {props.aiTools.map((tool) => (
+                <option key={tool.id} value={tool.id} disabled={!tool.available}>
+                  {tool.name}
+                </option>
+              ))}
+            </select>
+            <b className="max-w-40 truncate text-xs text-gray-200" title={props.actualAiModel || props.aiModel || configuredModel || "CLI 默认模型"}>
+              {props.actualAiModel || props.aiModel || configuredModel || "CLI 默认模型"}
             </b>
             <button
               type="button"

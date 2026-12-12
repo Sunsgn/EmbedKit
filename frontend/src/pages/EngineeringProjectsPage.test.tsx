@@ -367,8 +367,8 @@ describe("EngineeringProjectsPage", () => {
       screen.getByRole("dialog", { name: "AI CLI 会话上下文" }),
     ).toHaveTextContent("工程中心只管理当前会话使用的项目路径");
     expect(
-      screen.getByRole("link", { name: "前往 AI 助手设置" }),
-    ).toHaveAttribute("href", "#/ai?settings=cli");
+      screen.getByRole("button", { name: "前往 AI 助手设置" }),
+    ).toBeVisible();
     expect(screen.queryByLabelText("AI CLI 工程权限")).not.toBeVisible();
     expect(
       screen.queryByLabelText("AI CLI 无输出超时（分钟）"),
@@ -381,6 +381,28 @@ describe("EngineeringProjectsPage", () => {
       screen.getByRole("button", { name: "去 AI 助手设置" }),
     ).toHaveTextContent("设置");
     expect(listAiCliTools).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches the active CLI inside engineering without opening AI Assistant", async () => {
+    vi.mocked(listAiCliTools).mockResolvedValueOnce({
+      schemaVersion: 1,
+      tools: [
+        { id: "codex", name: "Codex CLI", available: true, version: "1" },
+        { id: "opencode", name: "OpenCode CLI", available: true, version: "1" },
+      ],
+    });
+    renderPage("/engineering?projectId=project-1");
+
+    const selector = await screen.findByRole("combobox", {
+      name: "工程中心 AI CLI",
+    });
+    fireEvent.change(selector, { target: { value: "opencode" } });
+
+    expect(selector).toHaveValue("opencode");
+    expect(
+      screen.getByRole("region", { name: "工程 AI 命令行对话" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "AI 设置" })).not.toBeInTheDocument();
   });
 
   it.skip("re-detects local AI tools from the legacy project settings", async () => {

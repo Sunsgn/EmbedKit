@@ -356,7 +356,7 @@ describe("ProjectCliChat", () => {
       "CLI 系统默认",
     );
     expect(
-      within(settings).getByRole("link", { name: "前往 AI 助手设置" }),
+      within(settings).getByRole("button", { name: "前往 AI 助手设置" }),
     ).toBeVisible();
     expect(settings).toHaveClass("absolute", "z-30");
     fireEvent.click(

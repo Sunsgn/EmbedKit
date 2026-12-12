@@ -41,6 +41,7 @@ vi.mock("../services/aiCliPreferences", async (importOriginal) => {
 describe("AiPage local Ollama availability", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    window.location.hash = "";
     vi.stubGlobal(
       "confirm",
       vi.fn(() => true),
@@ -630,5 +631,15 @@ describe("AiPage local Ollama availability", () => {
     expect(await screen.findByRole("heading", { name: "风险" })).toBeVisible();
     expect(screen.getAllByText("分析", { selector: "span" })).toHaveLength(2);
     expect(screen.getByText("结论", { selector: "span" })).toBeVisible();
+  });
+
+  it("returns to the engineering workspace after closing routed CLI settings", async () => {
+    window.location.hash =
+      "#/ai?settings=cli&returnTo=%2Fengineering%3FprojectId%3Dproject-1";
+    render(<AiPage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "关闭 AI 设置" }));
+
+    expect(window.location.hash).toBe("#/engineering?projectId=project-1");
   });
 });
