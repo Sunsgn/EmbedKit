@@ -175,13 +175,12 @@ test('uses OpenCode official auth status and launches the official login termina
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
-test('registers each bundled AI CLI official authentication commands', () => {
-  assert.deepEqual(defaultAiCliAdapters.map(adapter => ({ id: adapter.id, status: adapter.authStatusArgs, login: adapter.authLoginArgs })), [
-    { id: 'codex', status: ['login', 'status'], login: ['login'] },
-    { id: 'claude', status: ['auth', 'status', '--text'], login: ['auth', 'login'] },
-    { id: 'opencode', status: ['auth', 'list'], login: ['auth', 'login'] },
+test('registers each bundled AI CLI official authentication commands and UI-selectable credentials', () => {
+  assert.deepEqual(defaultAiCliAdapters.map(adapter => ({ id: adapter.id, status: adapter.authStatusArgs, login: adapter.authLoginArgs, providers: adapter.credentialProviders.map(provider => provider.id) })), [
+    { id: 'codex', status: ['login', 'status'], login: ['login'], providers: ['openai'] },
+    { id: 'claude', status: ['auth', 'status', '--text'], login: ['auth', 'login'], providers: ['anthropic'] },
+    { id: 'opencode', status: ['auth', 'list'], login: ['auth', 'login'], providers: ['openai', 'anthropic', 'google', 'openrouter', 'groq', 'mistral', 'xai'] },
   ]);
-  assert.equal(defaultAiCliAdapters.some(adapter => (adapter.credentialProviders || Array()).length), false);
 });
 
 test('maps explicit workspace write access to each supported CLI without disabling sandbox boundaries', () => {

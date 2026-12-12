@@ -154,6 +154,7 @@ export const defaultAiCliAdapters = [
     id: 'codex', name: 'Codex CLI', versionArgs: ['--version'],
     authStatusArgs: ['login', 'status'],
     authLoginArgs: ['login'],
+    credentialProviders: [providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY')],
     outputFormat: 'jsonl',
     retainOutputEvent: event => event?.type === 'thread.started'
       || event?.type === 'error'
@@ -176,6 +177,7 @@ export const defaultAiCliAdapters = [
     id: 'claude', name: 'Claude Code CLI', versionArgs: ['--version'],
     authStatusArgs: ['auth', 'status', '--text'],
     authLoginArgs: ['auth', 'login'],
+    credentialProviders: [providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY')],
     resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
@@ -190,6 +192,15 @@ export const defaultAiCliAdapters = [
     modelArgs: ['models'],
     authStatusArgs: ['auth', 'list'],
     authLoginArgs: ['auth', 'login'],
+    credentialProviders: [
+      providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY'),
+      providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY'),
+      providerCredential('google', 'Google Gemini', 'GOOGLE_GENERATIVE_AI_API_KEY'),
+      providerCredential('openrouter', 'OpenRouter', 'OPENROUTER_API_KEY'),
+      providerCredential('groq', 'Groq', 'GROQ_API_KEY'),
+      providerCredential('mistral', 'Mistral', 'MISTRAL_API_KEY'),
+      providerCredential('xai', 'xAI', 'XAI_API_KEY'),
+    ],
     outputFormat: 'jsonl',
     promptTransport: 'argument',
     supportsAdditionalDirectories: false,

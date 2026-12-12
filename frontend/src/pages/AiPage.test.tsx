@@ -236,6 +236,7 @@ describe("AiPage local Ollama availability", () => {
           name: "Codex CLI",
           available: true,
           version: "1.19.0",
+          officialAuth: true,
           credential: {
             state: "unknown",
             method: "unknown",

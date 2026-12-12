@@ -1413,7 +1413,7 @@ export default function AiPage() {
                   {selectedCliTool?.officialAuth && (
                     <section aria-label="AI CLI 官方认证" className="rounded border border-green-500/20 bg-green-500/5 p-3">
                       <b className="text-[10px] text-green-200">{selectedCliTool.name} 官方认证流程</b>
-                      <p className="mt-1 text-[9px] leading-4 text-gray-500">EmbedKit 不保存或注入此 CLI 的 Key。登录由官方交互终端完成，状态由官方 CLI 指令返回。</p>
+                      <p className="mt-1 text-[9px] leading-4 text-gray-500">可以打开官方交互登录，也可以在下方选择服务商并输入临时 Key；两种方式的实际任务都由官方 CLI 执行。</p>
                       <div className="mt-2 flex flex-wrap gap-2">
                         <button type="button" onClick={() => void launchOfficialAuth()} disabled={cliAuthLoading} className="rounded border border-green-500/30 px-2 py-1 text-[10px] text-green-200 disabled:opacity-40">打开官方登录</button>
                         <button type="button" onClick={() => void inspectOfficialAuth()} disabled={cliAuthLoading} className="rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-300 disabled:opacity-40">{cliAuthLoading ? "执行中…" : "刷新官方认证状态"}</button>
@@ -1460,7 +1460,7 @@ export default function AiPage() {
                       className="field mt-1 text-xs"
                     />
                   </label>
-                  {selectedCliTool?.credential && !selectedCliTool.officialAuth && (
+                  {selectedCliTool?.credential && (
                     <section
                       aria-label="所选 AI CLI 凭据"
                       className="rounded border border-[#30363d] p-3"
