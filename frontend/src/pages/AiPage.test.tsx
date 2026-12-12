@@ -127,6 +127,31 @@ describe('AiPage local Ollama availability', () => {
     }));
   });
 
+  it('clears only the selected local service configuration', async () => {
+    const alpha = { name: 'Alpha Local', url: 'http://localhost:8001', chatUrl: 'http://localhost:8001/v1/chat/completions', requiresKey: true, models: [{ id: 'alpha-small', name: 'Alpha Small' }, { id: 'alpha-large', name: 'Alpha Large' }] };
+    const betaEndpoint = 'http://localhost:8002/v1/chat/completions';
+    vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 3, provider: 'local', model: 'alpha-large', apiKey: '', customEndpoint: `http://127.0.0.1:9999/proxy/${alpha.chatUrl}`, customApiKey: 'alpha-secret', localProfiles: {
+      [alpha.chatUrl]: { model: 'alpha-large', apiKey: 'alpha-secret' },
+      [betaEndpoint]: { model: 'beta-main', apiKey: 'beta-secret' },
+    } });
+    vi.mocked(detectLocalServers).mockResolvedValue([alpha]);
+    render(<AiPage />);
+    fireEvent.click(screen.getByTitle('AI 设置'));
+
+    await screen.findByLabelText('Alpha Local 当前配置');
+    fireEvent.click(screen.getByRole('button', { name: '清除当前服务 Key' }));
+    expect(screen.getByPlaceholderText('Alpha Local API Key')).toHaveValue('');
+    expect(screen.getByLabelText('Alpha Local 当前配置')).toHaveTextContent('API Key未配置');
+
+    fireEvent.click(screen.getByRole('button', { name: '清除当前服务配置' }));
+    expect(document.querySelector('#ai-model-select')).toHaveValue('alpha-small');
+    await waitFor(() => {
+      const saved = vi.mocked(persistAiConfig).mock.calls.at(-1)?.[0];
+      expect(saved?.localProfiles?.[alpha.chatUrl]).toBeUndefined();
+      expect(saved?.localProfiles?.[betaEndpoint]).toEqual({ model: 'beta-main', apiKey: 'beta-secret' });
+    });
+  });
+
   it('uploads an image-only prompt without persisting image bytes', async () => {
     vi.mocked(loadStoredAiConfig).mockReturnValue({ schemaVersion: 2, provider: 'openrouter', model: 'openrouter/free', apiKey: 'sk-or-test-1234567890' });
     vi.mocked(streamAiResponse).mockImplementation(async (_config, _messages, _onChunk, onDone) => onDone());

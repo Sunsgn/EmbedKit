@@ -942,6 +942,10 @@ export default function AiPage() {
                     placeholder={localServerNeedsKey ? `${selectedLocalServer?.name || '本地服务器'} API Key` : 'Ollama 不需要 API Key'}
                     className="w-full bg-[#0d1117] border border-[#30363d] rounded-lg px-3 py-2 text-sm text-white placeholder-gray-600 outline-none focus:border-blue-500"
                   />
+                  {selectedLocalServer && <div className="mt-2 flex flex-wrap justify-end gap-3 text-xs">
+                    <button type="button" disabled={!config.customApiKey} onClick={() => setConfig(prev => ({ ...prev, customApiKey: '', localProfiles: { ...prev.localProfiles, [selectedLocalServer.chatUrl]: { model: prev.model, apiKey: '' } } }))} className="text-yellow-300 hover:text-yellow-200 disabled:cursor-not-allowed disabled:opacity-40">清除当前服务 Key</button>
+                    <button type="button" onClick={() => setConfig(prev => ({ ...prev, model: selectedLocalServer.models[0]?.id ?? prev.model, customApiKey: '', localProfiles: Object.fromEntries(Object.entries(prev.localProfiles ?? {}).filter(([endpoint]) => endpoint !== selectedLocalServer.chatUrl && endpoint !== prev.customEndpoint)) }))} className="text-red-300 hover:text-red-200">清除当前服务配置</button>
+                  </div>}
                 </div>
 
                 {/* CORS Instructions */}
