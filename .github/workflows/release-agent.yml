@@ -99,6 +99,8 @@ jobs:
           for capability in project-scan project-create local-directory-browser; do
             grep "\"$capability\"" "$smoke_dir/status.json"
           done
+          curl --fail --silent --header 'Origin: https://sunsgn.github.io' --header 'X-EmbedKit-Protocol: 1' http://127.0.0.1:19999/api/ai-cli/tools >"$smoke_dir/ai-cli-tools.json"
+          grep '"id":"opencode"' "$smoke_dir/ai-cli-tools.json"
           curl --fail --silent --request POST \
             --header 'Origin: https://sunsgn.github.io' \
             --header 'X-EmbedKit-Protocol: 1' \
