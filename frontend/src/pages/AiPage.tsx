@@ -25,6 +25,8 @@ import StructuredMarkdown from '../components/StructuredMarkdown';
 import { chips } from '../data/chips';
 import { AI_PROVIDERS, type ProviderKey, type AiConfig } from '../types/ai';
 import { clearStoredAiApiKeys, clearStoredAiConfig, detectLocalServers, loadStoredAiConfig, localProxyUrl, persistAiConfig, streamAiResponse, type LocalServer } from '../services/aiService';
+import { listAiCliTools, type AiCliTool } from '../services/aiCli';
+import { clearAiCliPreferences } from '../services/aiCliPreferences';
 import { buildChatSessionSummary, createChatSessionSummaryId, deleteChatSessionSummary, latestChatSessionSummary, saveChatSessionSummary, type ChatSummaryMessage, type ChatSummaryReason } from '../services/chatSessionSummaries';
 import { AI_IMAGE_ACCEPT, AI_IMAGE_MAX_COUNT, AI_IMAGE_MAX_TOTAL_BYTES, getAiImageFilesFromClipboard, readAiImageAttachment, type AiImageAttachment } from '../services/aiImageInput';
 
@@ -116,6 +118,9 @@ export default function AiPage() {
   const [error, setError] = useState<string | null>(null);
   const [detectedServers, setDetectedServers] = useState<LocalServer[]>([]);
   const [serverLoading, setServerLoading] = useState(true);
+  const [cliTools, setCliTools] = useState<Array<AiCliTool>>(Array());
+  const [cliToolsLoading, setCliToolsLoading] = useState(false);
+  const [cliToolsError, setCliToolsError] = useState('');
   const [previousSummary, setPreviousSummary] = useState(() => latestChatSessionSummary('assistant'));
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const imageInputRef = useRef<HTMLInputElement>(null);
@@ -380,6 +385,24 @@ export default function AiPage() {
     setConfig(previous => ({ ...previous, apiKey: '', customApiKey: '' }));
     clearStoredAiApiKeys();
   };
+
+  const refreshCliTools = useCallback(async () => {
+    setCliToolsLoading(true);
+    setCliToolsError('');
+    try {
+      const result = await listAiCliTools();
+      setCliTools(result.tools);
+    } catch (reason) {
+      setCliTools(Array());
+      setCliToolsError(reason instanceof Error ? reason.message : String(reason));
+    } finally {
+      setCliToolsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (showSettings) void refreshCliTools();
+  }, [refreshCliTools, showSettings]);
 
   const activateFreeCloud = () => {
     setConfig(defaultAiConfig());
@@ -698,6 +721,28 @@ export default function AiPage() {
               </button>
             </div>
 
+            <section className="mb-4 rounded-lg border border-purple-500/25 bg-purple-500/5 p-3" aria-label="本机 AI CLI">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="flex items-center gap-1.5 text-sm font-medium text-purple-200"><Terminal size={14} />本机 AI CLI</h3>
+                  <p className="mt-1 text-[10px] leading-4 text-gray-500">由 Local Agent 扫描 Codex、Claude Code 和 OpenCode CLI；它们与下方 HTTP API 服务独立。</p>
+                </div>
+                <button type="button" onClick={() => void refreshCliTools()} disabled={cliToolsLoading} className="flex shrink-0 items-center gap-1 text-xs text-blue-400 disabled:opacity-50">
+                  <RefreshCw size={12} className={cliToolsLoading ? 'animate-spin' : ''} />刷新 CLI
+                </button>
+              </div>
+              {cliToolsLoading ? (
+                <p className="mt-3 text-xs text-gray-500">正在通过 Local Agent 扫描本机 AI CLI…</p>
+              ) : cliToolsError ? (
+                <div className="mt-3 rounded border border-yellow-500/30 bg-yellow-500/10 p-2 text-xs text-yellow-300"><p>CLI 扫描不可用：{cliToolsError}</p><p className="mt-1 text-[10px] text-gray-500">请确认 Local Agent 已启动并更新到当前版本，然后重试。</p></div>
+              ) : cliTools.length ? (
+                <div className="mt-3 space-y-1.5">{cliTools.map(tool => <div key={tool.id} className="flex items-center justify-between rounded border border-[#30363d] bg-[#0d1117] px-2 py-1.5 text-xs"><span className="text-gray-300">{tool.name}</span><span className={tool.available ? 'text-green-400' : 'text-gray-600'}>{tool.available ? tool.version || '已检测' : '未安装'}</span></div>)}</div>
+              ) : (
+                <p className="mt-3 text-xs text-yellow-300">未检测到 Codex、Claude Code 或 OpenCode CLI。</p>
+              )}
+              <button type="button" onClick={() => { clearAiCliPreferences(); setCliToolsError(''); }} className="mt-3 w-full rounded border border-red-500/30 px-2 py-1.5 text-xs text-red-300 hover:bg-red-500/10">删除 AI CLI 本地配置（工具、模型、权限和超时）</button>
+            </section>
+
             {/* Provider Selection */}
             <div className="mb-4">
               <label className="block text-sm text-gray-400 mb-2">服务提供方</label>
@@ -940,14 +985,12 @@ export default function AiPage() {
                     删除 API Key
                   </button>
                 )}
-                {isConfigured && (
-                  <button
-                    onClick={handleClearConfig}
-                    className="text-xs text-red-400 hover:text-red-300 px-2 py-1"
-                  >
-                    清除配置
-                  </button>
-                )}
+                <button
+                  onClick={handleClearConfig}
+                  className="text-xs text-red-400 hover:text-red-300 px-2 py-1"
+                >
+                  删除全部 API 配置
+                </button>
                 <button
                   onClick={() => setShowSettings(false)}
                   className="text-sm bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-lg transition-colors"

@@ -2,6 +2,8 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AiPage from './AiPage';
 import { detectLocalServers, loadStoredAiConfig, streamAiResponse } from '../services/aiService';
+import { listAiCliTools } from '../services/aiCli';
+import { clearAiCliPreferences } from '../services/aiCliPreferences';
 
 vi.mock('../services/aiService', () => ({
   clearStoredAiConfig: vi.fn(),
@@ -12,12 +14,16 @@ vi.mock('../services/aiService', () => ({
   streamAiResponse: vi.fn(),
 }));
 
+vi.mock('../services/aiCli', () => ({ listAiCliTools: vi.fn() }));
+vi.mock('../services/aiCliPreferences', () => ({ clearAiCliPreferences: vi.fn() }));
+
 describe('AiPage local Ollama availability', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     localStorage.clear();
     Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
     vi.mocked(loadStoredAiConfig).mockReturnValue(null);
+    vi.mocked(listAiCliTools).mockResolvedValue({ schemaVersion: 1, tools: [{ id: 'opencode', name: 'OpenCode CLI', available: true, version: '1.2.3' }] });
     vi.mocked(detectLocalServers).mockResolvedValue([{ name: 'Ollama', url: 'http://localhost:11434', chatUrl: 'http://localhost:11434/v1/chat/completions', models: [] }]);
   });
 
@@ -47,6 +53,17 @@ describe('AiPage local Ollama availability', () => {
 
     expect(detectLocalServers).not.toHaveBeenCalled();
     expect(screen.getByText(/云端模式：当前对话和你主动选择的图片/)).toBeVisible();
+  });
+
+  it('detects and clears local AI CLI configuration from optional AI settings', async () => {
+    render(<AiPage />);
+    fireEvent.click(screen.getByTitle('AI 设置'));
+
+    expect(await screen.findByText('OpenCode CLI')).toBeVisible();
+    expect(screen.getByText('1.2.3')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '删除 AI CLI 本地配置（工具、模型、权限和超时）' }));
+    expect(clearAiCliPreferences).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: '删除全部 API 配置' })).toBeVisible();
   });
 
   it('distinguishes a running Ollama service from an installed model', async () => {
