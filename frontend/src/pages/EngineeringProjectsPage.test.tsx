@@ -233,18 +233,12 @@ describe("EngineeringProjectsPage", () => {
     });
     expect(projectCenterMenu).toHaveClass("text-black");
     fireEvent.click(projectCenterMenu);
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     expect(screen.getByRole("button", { name: "项目" })).toHaveAttribute(
       "aria-expanded",
       "true",
     );
-    expect(
-      screen.queryByRole("button", { name: "新建空白档案" }),
-    ).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
-    expect(screen.getByRole("button", { name: "项目操作" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
+    expect(screen.getByRole("button", { name: "新建空白档案" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "项目概览" }));
     expect(
       screen.getByRole("region", { name: "工程接入分层" }),
@@ -595,6 +589,7 @@ describe("EngineeringProjectsPage", () => {
     renderPage();
     await screen.findByRole("navigation", { name: "已打开项目" });
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "传感器工程档案" }));
     const tabs = screen.getByRole("navigation", { name: "已打开项目" });
     expect(
@@ -617,6 +612,7 @@ describe("EngineeringProjectsPage", () => {
     renderPage();
     await screen.findByRole("navigation", { name: "已打开项目" });
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     expect(screen.getByText("D:\\projects\\controller")).toBeVisible();
   });
 
@@ -825,7 +821,7 @@ describe("EngineeringProjectsPage", () => {
     renderPage();
     await screen.findAllByText("控制器工程");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "更新目录清单" }));
     await waitFor(() =>
       expect(scanBoundProject).toHaveBeenCalledWith(
@@ -971,7 +967,7 @@ describe("EngineeringProjectsPage", () => {
       renderPage();
       await screen.findAllByText("控制器工程");
       fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-      fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+      fireEvent.click(screen.getByRole("button", { name: "项目" }));
       fireEvent.click(screen.getByRole("button", { name: "更换项目目录" }));
       fireEvent.click(
         await screen.findByRole("button", { name: "测试选择目录" }),
@@ -1018,7 +1014,7 @@ describe("EngineeringProjectsPage", () => {
     renderPage();
     await screen.findAllByText("控制器工程");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "更换项目目录" }));
     fireEvent.click(
       await screen.findByRole("button", { name: "测试选择目录" }),
@@ -1152,7 +1148,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     renderPage();
     await screen.findAllByText("控制器工程");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "更新目录清单" }));
 
     await waitFor(() =>
@@ -1206,7 +1202,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     await screen.findAllByText("控制器工程");
     expect(screen.queryByText(/更具体的工程根目录/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "更新目录清单" }));
 
     await waitFor(() =>
@@ -1233,7 +1229,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     renderPage();
     await screen.findAllByText("控制器工程");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "删除当前项目记录" }));
     await waitFor(() =>
       expect(deleteEngineeringProject).toHaveBeenCalledWith(project.id),
@@ -1246,7 +1242,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     renderPage();
     await screen.findByText("从本地工程开始");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     fireEvent.click(screen.getByRole("button", { name: "新建空白档案" }));
     await waitFor(() =>
       expect(saveEngineeringProject).toHaveBeenCalledWith(
@@ -1381,7 +1377,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     renderPage();
     await screen.findAllByText("控制器工程");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "项目操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
     const input = document.querySelector(
       'input[type="file"]',
     ) as HTMLInputElement;

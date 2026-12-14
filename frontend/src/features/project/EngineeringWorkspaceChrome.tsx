@@ -66,9 +66,7 @@ const views: Array<{
 export default function EngineeringWorkspaceChrome(props: Props) {
   const [open, setOpen] = useState(false),
     [search, setSearch] = useState(""),
-    [menuSection, setMenuSection] = useState<"projects" | "operations">(
-      "projects",
-    );
+    [menuSection, setMenuSection] = useState<"root" | "projects">("root");
   const configuredModel = props.aiTools.find(
     (tool) => tool.id === props.aiToolId,
   )?.configuredModel;
@@ -92,7 +90,7 @@ export default function EngineeringWorkspaceChrome(props: Props) {
   };
   const toggleMenu = () => {
     setOpen((value) => !value);
-    setMenuSection("projects");
+    setMenuSection("root");
   };
   const importArchive = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -250,21 +248,10 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                     )}
                   </div>
                 </div>}
-                <div className="border-b border-[#30363d] p-2">
-                  <button
-                    type="button"
-                    aria-expanded={menuSection === "operations"}
-                    onClick={() => setMenuSection("operations")}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${menuSection === "operations" ? "bg-blue-500/10 text-blue-200" : "text-gray-400 hover:bg-white/5"}`}
-                  >
-                    <span>项目操作</span>
-                    <ChevronDown
-                      size={13}
-                      className={menuSection === "operations" ? "rotate-180" : ""}
-                    />
-                  </button>
-                </div>
-                {menuSection === "operations" && <div className="border-b border-[#30363d] p-3">
+                {menuSection === "projects" && <div className="border-b border-[#30363d] p-3">
+                  <p className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-gray-600">
+                    项目操作
+                  </p>
                   <div className="grid grid-cols-2 gap-1">
                     <button
                       onClick={() => choose(props.onNewLocalProject)}
@@ -301,7 +288,11 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                     </label>
                   </div>
                 </div>}
-                {menuSection === "operations" && active && (
+                {menuSection === "projects" && active && (
+                  <div className="border-b border-[#30363d] p-3">
+                    <p className="mb-2 text-[9px] font-semibold uppercase tracking-wider text-gray-600">
+                      当前项目操作
+                    </p>
                   <div className="grid grid-cols-2 gap-1 p-3">
                     <button
                       onClick={() => choose(props.onRescan)}
@@ -333,6 +324,7 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                       <Trash2 size={13} />
                       删除当前项目记录
                     </button>
+                  </div>
                   </div>
                 )}
               </section>
