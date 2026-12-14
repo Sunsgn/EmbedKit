@@ -1198,7 +1198,9 @@ export default function EngineeringProjectsPage() {
     <div
       className={`h-full p-3 ${workspaceOverlayOpen ? "overflow-visible" : "overflow-hidden"}`}
     >
-      <div className="mx-auto flex h-full max-w-[1920px] flex-col gap-2">
+      <div
+        className={`mx-auto flex h-full max-w-[1920px] flex-col gap-2 ${workspaceOverlayOpen ? "fixed inset-0 z-50 max-w-none bg-[#0d1117] p-3" : ""}`}
+      >
         <EngineeringWorkspaceChrome
           projects={projects}
           projectPaths={Object.fromEntries(projects.map((item) => [item.id, getProjectLocalBinding(item.id)?.path ?? ""]))}
@@ -1257,16 +1259,10 @@ export default function EngineeringProjectsPage() {
             {startupScanStatus[project.id]}
           </p>
         )}
-        {workspaceOverlayOpen && (
-          <div
-            aria-hidden="true"
-            className="fixed inset-0 z-40 bg-black/75"
-          />
-        )}
         <main
           role={workspaceOverlayOpen ? "dialog" : undefined}
           aria-label={workspaceOverlayOpen ? `${project?.name ?? "项目"}工作区` : undefined}
-          className={`relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117] ${workspaceOverlayOpen ? "fixed inset-4 z-50 m-auto h-[calc(100vh-2rem)] max-w-[1920px] shadow-2xl shadow-black/60" : ""}`}
+          className={`relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117] ${workspaceOverlayOpen ? "shadow-2xl shadow-black/60" : ""}`}
         >
           {workspaceOverlayOpen && (
             <button

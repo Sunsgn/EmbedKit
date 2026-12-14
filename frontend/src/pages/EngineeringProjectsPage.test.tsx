@@ -606,7 +606,12 @@ describe("EngineeringProjectsPage", () => {
     expect(
       await screen.findAllByRole("region", { name: "工程 AI 命令行对话" }),
     ).toHaveLength(2);
-    expect(screen.getByRole("dialog", { name: "传感器工程工作区" })).toBeVisible();
+    const switchedWorkspace = screen.getByRole("dialog", {
+      name: "传感器工程工作区",
+    });
+    expect(switchedWorkspace).toBeVisible();
+    expect(switchedWorkspace.parentElement).toHaveClass("fixed", "inset-0");
+    expect(switchedWorkspace.parentElement).toHaveClass("max-w-none");
     const tabs = screen.getByRole("navigation", { name: "已打开项目" });
     expect(
       within(tabs).getByRole("button", { name: "控制器工程" }),
