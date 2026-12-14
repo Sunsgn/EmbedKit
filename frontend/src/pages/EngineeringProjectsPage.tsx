@@ -1241,7 +1241,10 @@ export default function EngineeringProjectsPage() {
             <button
               type="button"
               aria-label="关闭项目工作区"
-              onClick={() => setWorkspaceOverlayOpen(false)}
+              onClick={() => {
+                setWorkspaceOverlayOpen(false);
+                setTab("assistant");
+              }}
               className="absolute right-3 top-3 z-20 rounded border border-[#30363d] bg-[#161b22] px-3 py-1.5 text-xs text-gray-300 hover:border-blue-500/50 hover:text-white"
             >
               返回首页

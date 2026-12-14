@@ -253,6 +253,9 @@ describe("EngineeringProjectsPage", () => {
       screen.getByRole("dialog", { name: "控制器工程工作区" }),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "关闭项目工作区" }));
+    expect(
+      screen.getByRole("region", { name: "工程 AI 命令行对话" }),
+    ).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
     fireEvent.click(screen.getByRole("button", { name: "说明与备注" }));
     expect(screen.getByDisplayValue("控制器工程")).toBeVisible();
