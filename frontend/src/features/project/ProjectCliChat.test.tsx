@@ -39,9 +39,31 @@ vi.mock("../../services/projectScan", () => ({
   revokeProjectBinding: vi.fn(() => Promise.resolve({ revoked: true })),
 }));
 vi.mock("../../components/LocalDirectoryBrowser", () => ({
-  default: ({ onSelect }: { onSelect: (selection: object) => void }) => (
+  default: ({
+    initialBindingId,
+    onSelect,
+  }: {
+    initialBindingId?: string;
+    onSelect: (selection: object) => void;
+  }) => (
     <>
       <span>目录重新授权</span>
+      <span data-testid="initial-binding-id">{initialBindingId ?? "none"}</span>
+      <button
+        aria-label="选择当前工程目录"
+        onClick={() =>
+          onSelect({
+            cancelled: false,
+            kind: "directory",
+            path: "D:\\projects\\controller",
+            name: "controller",
+            selectionId: "selection-current",
+            expiresAt: "2026-12-10T01:00:00.000Z",
+          })
+        }
+      >
+        当前工程
+      </button>
       <button
         onClick={() =>
           onSelect({
@@ -568,6 +590,45 @@ describe("ProjectCliChat", () => {
       Array(),
     );
     expect(screen.queryByText("目录重新授权")).not.toBeInTheDocument();
+  });
+
+  it("reauthorizes a stale persistent binding after an Agent restart", async () => {
+    vi.mocked(createAiCliSession)
+      .mockRejectedValueOnce(
+        Object.assign(new Error("binding missing"), {
+          code: "PROJECT_BINDING_MISSING",
+        }),
+      )
+      .mockResolvedValueOnce({ ...session, id: "session-recovered" });
+    vi.mocked(createProjectBinding).mockResolvedValueOnce({
+      schemaVersion: 1,
+      bindingId: "binding-recovered",
+      displayName: "controller",
+      verifiedAt: "2026-12-10T00:00:00.000Z",
+    });
+
+    render(<ProjectCliChat project={project} binding={persistentBinding} />);
+
+    expect(await screen.findByTestId("initial-binding-id")).toHaveTextContent(
+      "none",
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "选择当前工程目录" }),
+    );
+    expect(await screen.findByText(/已自动连接当前工程/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenNthCalledWith(
+      2,
+      "codex",
+      "selection-current",
+      "",
+      "",
+      "",
+      Array(),
+    );
+    expect(createProjectBinding).toHaveBeenCalledWith("selection-current");
+    expect(localStorage.getItem("embedkit.project-local-bindings")).toContain(
+      "binding-recovered",
+    );
   });
 
   it("reconnects and retries once when an Agent restart invalidates the in-memory session", async () => {

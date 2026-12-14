@@ -145,6 +145,14 @@ const summaryReasonLabels: Record<ChatSummaryReason, string> = {
   "new-session": "新建会话",
   "model-switch": "切换模型",
 };
+
+const isProjectBindingError = (reason: unknown) =>
+  reason instanceof Error &&
+  [
+    "PROJECT_BINDING_MISSING",
+    "PROJECT_BINDING_UNAVAILABLE",
+    "PROJECT_BINDING_CHANGED",
+  ].includes(String((reason as Error & { code?: string }).code ?? ""));
 const requireAdditionalDirectories = async (
   created: AiCliSession,
   expectedCount: number,
@@ -211,6 +219,9 @@ export default function ProjectCliChat({
   const [linkingPath, setLinkingPath] = useState(false),
     [linkBrowserOpen, setLinkBrowserOpen] = useState(false);
   const [restoreChecked, setRestoreChecked] = useState(false);
+  const [recoveredBindingId, setRecoveredBindingId] = useState("");
+  const [bindingNeedsReauthorization, setBindingNeedsReauthorization] =
+    useState(false);
   const [queuedCorrections, setQueuedCorrections] =
     useState<Array<QueuedCorrection>>(Array());
   const [credentialInput, setCredentialInput] = useState(""),
@@ -219,7 +230,7 @@ export default function ProjectCliChat({
   const settingsPanelId = useId();
   const historyPanelId = useId();
   const autoConnectAi = binding?.autoConnectAi !== false;
-  const bindingId = binding?.bindingId ?? "",
+  const bindingId = recoveredBindingId || binding?.bindingId || "",
     bindingPath = binding?.path ?? "";
   const eligibleRelatedProjects = useMemo(
     () => [
@@ -366,6 +377,10 @@ export default function ProjectCliChat({
           ]);
           setAuthorizing(false);
         } catch (reason) {
+          if (isProjectBindingError(reason)) {
+            setBindingNeedsReauthorization(true);
+            setAuthorizing(true);
+          }
           setError(reason instanceof Error ? reason.message : String(reason));
         } finally {
           setConnecting(false);
@@ -418,7 +433,11 @@ export default function ProjectCliChat({
         // imported projects from reopening the directory picker after every
         // Agent/system restart. Older Agents may not expose this endpoint;
         // that failure is intentionally non-blocking.
-        if (!bindingId && authorization.selectionId && authorization.path) {
+        if (
+          (!bindingId || bindingNeedsReauthorization) &&
+          authorization.selectionId &&
+          authorization.path
+        ) {
           try {
             const persistent = await createProjectBinding(
               authorization.selectionId,
@@ -430,6 +449,8 @@ export default function ProjectCliChat({
               autoConnectAi: true,
               verifiedAt: persistent.verifiedAt,
             });
+            setRecoveredBindingId(persistent.bindingId);
+            setBindingNeedsReauthorization(false);
           } catch {
             // Keep the current session usable; the next connection can retry.
           }
@@ -456,6 +477,7 @@ export default function ProjectCliChat({
       project.id,
       bindingId,
       bindingPath,
+      bindingNeedsReauthorization,
       preferredModel,
       additionalProjectBindingIds,
       updateMessages,
@@ -1668,7 +1690,11 @@ export default function ProjectCliChat({
                     重启后需要确认一次项目目录；后续切换模型不再重复选择。
                   </p>
                   <LocalDirectoryBrowser
-                    initialBindingId={bindingId || undefined}
+                    initialBindingId={
+                      bindingNeedsReauthorization
+                        ? undefined
+                        : bindingId || undefined
+                    }
                     onSelect={acceptDirectory}
                     onCancel={() => setAuthorizing(false)}
                   />
