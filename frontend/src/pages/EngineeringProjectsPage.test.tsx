@@ -606,7 +606,7 @@ describe("EngineeringProjectsPage", () => {
     expect(saveEngineeringProject).not.toHaveBeenCalled();
   });
 
-  it("selects, scans and saves a real local project without persisting an absolute path", async () => {
+  it("imports and binds a real local project without scanning or persisting an absolute path", async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([]);
     vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
     renderPage();
@@ -621,9 +621,9 @@ describe("EngineeringProjectsPage", () => {
     await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
     const saved = vi.mocked(saveEngineeringProject).mock.calls[0][0];
     expect(saved).toMatchObject({
-      name: "firmware",
+      name: "projects",
       schemaVersion: 5,
-      source: { kind: "local-directory", displayName: "firmware" },
+      source: { kind: "local-directory", displayName: "projects" },
       constraintIntent: {
         schema: "embedkit.constraint-integration-intent",
         releasePolicy: "formal-only",
@@ -633,10 +633,11 @@ describe("EngineeringProjectsPage", () => {
     expect(saved).not.toHaveProperty("designAnalyses");
     expect(JSON.stringify(saved)).not.toContain("D:\\firmware");
     expect(createProjectBinding).toHaveBeenCalledWith("parent-1");
-    expect(scanBoundProject).toHaveBeenCalledWith("binding-1");
+    expect(scanBoundProject).not.toHaveBeenCalled();
     expect(scanSelectedProject).not.toHaveBeenCalled();
     expect(revokeLocalPath).toHaveBeenCalledWith("parent-1");
     expect(installProjectConstraints).toHaveBeenCalledWith("parent-1", true);
+    expect(saved).not.toHaveProperty("inventory");
   });
 
   it("imports without installing constraints when the popup choice skips installation", async () => {
@@ -681,12 +682,12 @@ describe("EngineeringProjectsPage", () => {
     );
     await waitFor(() =>
       expect(saveEngineeringProject).toHaveBeenCalledWith(
-        expect.objectContaining({ name: "existing-firmware" }),
+        expect.objectContaining({ name: "projects" }),
       ),
     );
     expect(
       await screen.findByText(
-        /工程目录已接入；约束文档未安装：Existing EmbedKit managed block differs/,
+        /工程目录已导入；约束文档未安装：Existing EmbedKit managed block differs/,
       ),
     ).toBeVisible();
     expect(revokeProjectBinding).not.toHaveBeenCalledWith("binding-1");
@@ -748,14 +749,16 @@ describe("EngineeringProjectsPage", () => {
     fireEvent.click(importButton);
     await confirmConstraintInstall();
     await waitFor(() => expect(selectLocalDirectory).toHaveBeenCalledOnce());
-    await waitFor(() =>
-      expect(scanSelectedProject).toHaveBeenCalledWith("legacy-selection"),
-    );
+    await waitFor(() => expect(saveEngineeringProject).toHaveBeenCalled());
+    expect(scanSelectedProject).not.toHaveBeenCalled();
     expect(createProjectBinding).not.toHaveBeenCalled();
-    expect(await screen.findByText(/工程目录已接入/)).toBeVisible();
+    expect(await screen.findByText(/工程目录已导入/)).toBeVisible();
     expect(
       vi.mocked(saveEngineeringProject).mock.calls[0][0],
     ).not.toHaveProperty("recognition");
+    expect(
+      vi.mocked(saveEngineeringProject).mock.calls[0][0],
+    ).not.toHaveProperty("inventory");
   });
 
   it("explains that local directory creation needs a newer Agent instead of silently disabling the action", async () => {
@@ -1005,7 +1008,7 @@ describe("EngineeringProjectsPage", () => {
     expect(saveEngineeringProject).not.toHaveBeenCalled();
   });
 
-  it("uses the same binding for an extended rescan after a truncated scan", async () => {
+it("does not prompt for a larger scan when a record contains truncated inventory", async () => {
     const truncated = {
       ...project,
       inventory: {
@@ -1047,15 +1050,12 @@ describe("EngineeringProjectsPage", () => {
       }),
     );
     renderPage();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "扩大范围重扫" }),
-    );
-    await waitFor(() =>
-      expect(scanBoundProject).toHaveBeenCalledWith(
-        "binding-existing",
-        "extended",
-      ),
-    );
+    await screen.findAllByText("控制器工程");
+    expect(screen.queryByText(/扫描结果不完整/)).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "扩大范围重扫" }),
+    ).not.toBeInTheDocument();
+    expect(scanBoundProject).not.toHaveBeenCalled();
   });
 
   it("does not replace richer existing evidence with a lower-coverage timed-out rescan", async () => {
@@ -1126,9 +1126,9 @@ describe("EngineeringProjectsPage", () => {
     );
 
     renderPage();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "扩大范围重扫" }),
-    );
+    await screen.findAllByText("控制器工程");
+    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "更新目录清单" }));
 
     await waitFor(() =>
       expect(saveEngineeringProject).toHaveBeenCalledWith(
@@ -1143,7 +1143,7 @@ describe("EngineeringProjectsPage", () => {
     ).toBeVisible();
   });
 
-  it("allows an extended timed-out scan to be retried with the same binding", async () => {
+  it("keeps explicit scanning available without showing a truncated-scan prompt", async () => {
     const truncated = {
       ...project,
       inventory: {
@@ -1178,13 +1178,15 @@ describe("EngineeringProjectsPage", () => {
     vi.mocked(scanBoundProject).mockResolvedValue(accessScan());
 
     renderPage();
-    expect(await screen.findByText(/更具体的工程根目录/)).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "重试扩大扫描" }));
+    await screen.findAllByText("控制器工程");
+    expect(screen.queryByText(/更具体的工程根目录/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "更新目录清单" }));
 
     await waitFor(() =>
       expect(scanBoundProject).toHaveBeenCalledWith(
         "binding-existing",
-        "extended",
+        "standard",
       ),
     );
   });

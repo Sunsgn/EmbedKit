@@ -12,7 +12,6 @@ import {
   ShieldCheck,
   Star,
   Trash2,
-  TriangleAlert,
 } from "lucide-react";
 import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { getAgentStatus, hasAgentCapability } from "../services/agentClient";
@@ -240,8 +239,7 @@ export default function EngineeringProjectsPage() {
     "create" | "import" | null
   >(null);
   const [canInstallConstraints, setCanInstallConstraints] = useState(false);
-  const [bindingSupported, setBindingSupported] = useState(false),
-    [extendedScanSupported, setExtendedScanSupported] = useState(false);
+  const [bindingSupported, setBindingSupported] = useState(false);
   const [inspectionSupported, setInspectionSupported] = useState(false);
   const [workflowControlSupported, setWorkflowControlSupported] =
     useState(false);
@@ -318,9 +316,6 @@ export default function EngineeringProjectsPage() {
         );
         setCanUseSystemPicker(hasAgentCapability(status, "local-picker"));
         setBindingSupported(hasAgentCapability(status, "project-binding"));
-        setExtendedScanSupported(
-          hasAgentCapability(status, "project-scan-extended"),
-        );
         setInspectionSupported(
           hasAgentCapability(status, "project-inspections-v1"),
         );
@@ -383,7 +378,6 @@ export default function EngineeringProjectsPage() {
           setCanBrowseDirectories(false);
           setCanUseSystemPicker(false);
           setBindingSupported(false);
-          setExtendedScanSupported(false);
           setAiTools((current) => current ?? []);
           setAiToolsLoading(false);
           setConstraintStatusState("unavailable");
@@ -683,7 +677,106 @@ export default function EngineeringProjectsPage() {
       setRelocation({ selection, target });
       return;
     }
-    return scanDirectory(selection, target);
+    return importDirectory(selection);
+  };
+  const importDirectory = async (selection: LocalPathSelection) => {
+    if (!selection.selectionId || !selection.path) {
+      setMessage("目录授权无效，请重新选择");
+      return;
+    }
+    setScanning(true);
+    setMessage("正在导入工程目录…");
+    const selectionId = selection.selectionId;
+    let constraintOperationId = "",
+      newBindingId = "",
+      constraintWarning = "",
+      saved = false,
+      retainSelection = false;
+    let installation: ProjectConstraintInstallation | null = null;
+    try {
+      if (bindingSupported)
+        newBindingId = (await createProjectBinding(selectionId)).bindingId;
+      if (prepareConstraintsRef.current) {
+        if (!canInstallConstraints)
+          constraintWarning =
+            "Local Agent 不支持约束文档安装，可更新本地助手后重试";
+        else {
+          setMessage("正在生成 .ai/MERGED_CONSTRAINTS.md…");
+          try {
+            installation = await installProjectConstraints(selectionId, true);
+            constraintOperationId = installation.operationId;
+          } catch (reason) {
+            const detail =
+              reason instanceof Error ? reason.message : String(reason);
+            constraintWarning = `约束文档未安装：${detail}；工程档案仍会保存，请检查工程目录后再重试安装`;
+          }
+        }
+      }
+      const now = new Date().toISOString();
+      const directoryName = selection.name?.trim() || "本地工程";
+      const next = prepareConstraintIntent(
+        {
+          ...createEngineeringProject(directoryName),
+          source: { kind: "local-directory", displayName: directoryName },
+          pathStatus: "available",
+          lastOpenedAt: now,
+          updatedAt: now,
+        },
+        prepareConstraintsRef.current,
+      );
+      saved = await commit(
+        next,
+        installation
+          ? `工程目录已导入，.ai/MERGED_CONSTRAINTS.md 已生成`
+          : constraintWarning
+            ? `工程目录已导入；${constraintWarning}`
+            : "工程目录已导入；未扫描目录内容",
+      );
+      if (!saved) throw new Error("工程档案保存失败");
+      saveProjectLocalBinding({
+        projectId: next.id,
+        path: selection.path,
+        bindingId: newBindingId || undefined,
+        verifiedAt: now,
+        constraintInstallation: installation
+          ? {
+              packageDigest: installation.packageDigest,
+              installedAt: installation.installedAt,
+              createdFiles: installation.createdFiles,
+              updatedEntries: installation.updatedEntries,
+            }
+          : undefined,
+      });
+      if (!newBindingId && selection.expiresAt) {
+        saveProjectCliAuthorization({
+          projectId: next.id,
+          selectionId,
+          path: selection.path,
+          expiresAt: selection.expiresAt,
+        });
+        retainSelection = true;
+      }
+      activateProject(next.id, "assistant");
+    } catch (reason) {
+      let rollback = "";
+      if (newBindingId && !saved)
+        await revokeProjectBinding(newBindingId).catch(() => undefined);
+      if (constraintOperationId && !saved) {
+        try {
+          await rollbackProjectConstraints(constraintOperationId);
+          rollback = "；已回滚本次约束接入";
+        } catch {
+          rollback = "；约束接入回滚失败，请检查工程内文件是否已被并发修改";
+        }
+      }
+      setMessage(
+        `工程导入失败：${reason instanceof Error ? reason.message : String(reason)}${rollback}；未保存不完整工程档案`,
+      );
+    } finally {
+      if (!retainSelection)
+        await revokeLocalPath(selectionId).catch(() => undefined);
+      setScanning(false);
+    }
   };
   const scanDirectory = async (
     selection: LocalPathSelection,
@@ -1220,41 +1313,6 @@ export default function EngineeringProjectsPage() {
                           : "尚未扫描"}
                       </p>
                     </div>
-                  </div>
-                )}
-                {project.inventory?.truncated && (
-                  <div className="flex flex-wrap items-start gap-2 rounded-lg border border-yellow-500/30 bg-yellow-500/5 p-3 text-xs text-yellow-300">
-                    <TriangleAlert size={14} className="mt-0.5 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      扫描结果不完整：
-                      {project.inventory.warnings.join("；") ||
-                        `已达到 ${project.inventory.maxFiles} 个文件或 ${project.inventory.maxDepth} 层目录上限`}
-                      。
-                      {project.inventory.unscannedDirectoryCount
-                        ? `至少 ${project.inventory.unscannedDirectoryCount} 个目录未完成扫描。`
-                        : ""}
-                      已保留当前证据。
-                      {project.inventory.scanMode === "extended"
-                        ? "重试后仍不完整时，请更换到更具体的工程根目录。"
-                        : ""}
-                    </span>
-                    {extendedScanSupported && (
-                      <button
-                        onClick={() => void rescanProject(project, "extended")}
-                        disabled={scanning}
-                        className="rounded border border-yellow-500/40 px-2.5 py-1.5 text-[10px] disabled:opacity-40"
-                      >
-                        {project.inventory.scanMode === "extended"
-                          ? "重试扩大扫描"
-                          : "扩大范围重扫"}
-                      </button>
-                    )}
-                    {project.inventory.scanMode !== "extended" &&
-                      !extendedScanSupported && (
-                        <span className="text-[10px] text-yellow-500">
-                          更新 Local Agent 后可扩大范围重扫
-                        </span>
-                      )}
                   </div>
                 )}
                 {tab === "overview" && (
@@ -1940,8 +1998,8 @@ export default function EngineeringProjectsPage() {
                   {importTarget
                     ? "选择目录后确认是否自动连接本机 AI CLI。"
                     : prepareConstraints
-                      ? "选择工程根目录后将只读扫描现有 AI 规则，并创建或更新 `.ai/MERGED_CONSTRAINTS.md`；所有来源文件保持不变。"
-                      : "选择工程根目录后将只读扫描目录并建立工程档案；不会安装或修改约束文档。"}
+                      ? "选择工程根目录后直接建立工程档案，并创建或更新 `.ai/MERGED_CONSTRAINTS.md`；不会扫描工程文件清单。"
+                      : "选择工程根目录后直接建立工程档案；不会扫描目录内容，也不会安装或修改约束文档。"}
                 </p>
               </div>
               <LocalDirectoryBrowser
