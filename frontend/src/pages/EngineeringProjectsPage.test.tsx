@@ -244,6 +244,16 @@ describe("EngineeringProjectsPage", () => {
       screen.getByRole("region", { name: "工程接入分层" }),
     ).toHaveTextContent("AI 按当前任务加载专业规则");
     expect(screen.getByRole("region", { name: "AI 约束接入" })).toBeVisible();
+    expect(
+      screen.getByRole("dialog", { name: "控制器工程工作区" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "关闭项目工作区" }));
+    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "自动巡检" }));
+    expect(
+      screen.getByRole("dialog", { name: "控制器工程工作区" }),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "关闭项目工作区" }));
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
     fireEvent.click(screen.getByRole("button", { name: "说明与备注" }));
     expect(screen.getByDisplayValue("控制器工程")).toBeVisible();

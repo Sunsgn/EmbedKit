@@ -201,7 +201,8 @@ export default function EngineeringProjectsPage() {
     [message, setMessage] = useState("");
   const [tab, setTab] = useState<EngineeringWorkspaceView>("assistant"),
     [agentState, setAgentState] = useState<AgentState>("checking"),
-    [scanning, setScanning] = useState(false);
+    [scanning, setScanning] = useState(false),
+    [workspaceOverlayOpen, setWorkspaceOverlayOpen] = useState(false);
   const [aiTools, setAiTools] = useState<AiCliTool[] | null>(null),
     [aiToolId, setAiToolId] = useState(""),
     [aiModel, setAiModel] = useState("");
@@ -504,6 +505,7 @@ export default function EngineeringProjectsPage() {
   const openProject = (item: EngineeringProject) => {
     const next = { ...item, lastOpenedAt: new Date().toISOString() };
     setSelectedId(item.id);
+    setWorkspaceOverlayOpen(true);
     setOpenProjectIds((ids) =>
       ids.includes(item.id) ? ids : [...ids, item.id].slice(-8),
     );
@@ -523,6 +525,7 @@ export default function EngineeringProjectsPage() {
       ids.includes(id) ? ids : [...ids, id].slice(-8),
     );
     setTab(view);
+    setWorkspaceOverlayOpen(true);
   };
   const closeProjectTab = (id: string) => {
     setOpenProjectIds((ids) => {
@@ -530,6 +533,7 @@ export default function EngineeringProjectsPage() {
       if (selectedId === id) setSelectedId(next[next.length - 1] ?? "");
       return next;
     });
+    if (selectedId === id) setWorkspaceOverlayOpen(false);
   };
   const prepareConstraintIntent = (
     value: EngineeringProject,
@@ -1196,7 +1200,10 @@ export default function EngineeringProjectsPage() {
           }
           onOpenProject={openProject}
           onCloseProject={closeProjectTab}
-          onSelectView={setTab}
+          onSelectView={(view) => {
+            setTab(view);
+            setWorkspaceOverlayOpen(true);
+          }}
           onSelectAiTool={(toolId) => {
             setAiToolId(saveAiCliToolId(toolId));
             setAiModel(toolId ? loadAiCliModel(toolId) : "");
@@ -1224,7 +1231,21 @@ export default function EngineeringProjectsPage() {
             {startupScanStatus[project.id]}
           </p>
         )}
-        <main className="min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117]">
+        <main
+          role={workspaceOverlayOpen ? "dialog" : undefined}
+          aria-label={workspaceOverlayOpen ? `${project?.name ?? "项目"}工作区` : undefined}
+          className={`relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117] ${workspaceOverlayOpen ? "fixed inset-0 z-50 m-4 shadow-2xl shadow-black/60" : ""}`}
+        >
+          {workspaceOverlayOpen && (
+            <button
+              type="button"
+              aria-label="关闭项目工作区"
+              onClick={() => setWorkspaceOverlayOpen(false)}
+              className="absolute right-3 top-3 z-20 rounded border border-[#30363d] bg-[#161b22] px-3 py-1.5 text-xs text-gray-300 hover:border-blue-500/50 hover:text-white"
+            >
+              返回首页
+            </button>
+          )}
           {!project ? (
             <div className="flex h-full min-h-[520px] flex-col items-center justify-center p-8 text-center">
               <span className="mb-4 rounded-2xl bg-blue-500/10 p-4 text-blue-400">
