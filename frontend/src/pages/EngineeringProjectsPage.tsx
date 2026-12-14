@@ -1171,6 +1171,7 @@ export default function EngineeringProjectsPage() {
       <div className="mx-auto flex h-full max-w-[1920px] flex-col gap-2">
         <EngineeringWorkspaceChrome
           projects={projects}
+          projectPaths={Object.fromEntries(projects.map((item) => [item.id, getProjectLocalBinding(item.id)?.path ?? ""]))}
           openProjectIds={openProjectIds}
           activeProjectId={project?.id ?? ""}
           activeView={tab}

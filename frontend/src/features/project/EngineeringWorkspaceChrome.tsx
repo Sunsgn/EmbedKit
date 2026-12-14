@@ -24,6 +24,7 @@ export type EngineeringWorkspaceView =
 
 interface Props {
   projects: EngineeringProject[];
+  projectPaths: Record<string, string>;
   openProjectIds: string[];
   activeProjectId: string;
   activeView: EngineeringWorkspaceView;
@@ -76,11 +77,11 @@ export default function EngineeringWorkspaceChrome(props: Props) {
   const filtered = useMemo(
     () =>
       props.projects.filter((item) =>
-        `${item.name} ${item.group ?? ""} ${item.tags.join(" ")}`
+        `${item.name} ${props.projectPaths[item.id] ?? ""} ${item.group ?? ""} ${item.tags.join(" ")}`
           .toLocaleLowerCase()
           .includes(search.trim().toLocaleLowerCase()),
       ),
-    [props.projects, search],
+    [props.projects, props.projectPaths, search],
   );
   const choose = (action: () => void) => {
     action();
@@ -204,11 +205,13 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                     {filtered.map((item) => (
                       <button
                         key={item.id}
+                        aria-label={`${item.name}${props.openProjectIds.includes(item.id) ? "已打开" : item.source?.kind === "local-directory" ? "本地" : "档案"}`}
                         onClick={() => choose(() => props.onOpenProject(item))}
                         className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs ${item.id === active?.id ? "bg-blue-500/10 text-blue-200" : "text-gray-400 hover:bg-white/5"}`}
                       >
-                        <span className="min-w-0 flex-1 truncate">
-                          {item.name}
+                        <span className="min-w-0 flex-1" title={props.projectPaths[item.id] || item.name}>
+                          <span className="block truncate">{item.name}</span>
+                          <small className="block break-all text-[9px] text-gray-600">{props.projectPaths[item.id] || "未绑定本机目录"}</small>
                         </span>
                         <small className="text-[9px] text-gray-700">
                           {props.openProjectIds.includes(item.id)

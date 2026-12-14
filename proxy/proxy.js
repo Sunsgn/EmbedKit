@@ -246,7 +246,7 @@ const getProjectConstraintOperations = () => {
   return projectConstraintOperations;
 };
 const projectConstraintInstaller = createProjectConstraintInstaller({ sourceRoot: PROJECT_CONSTRAINT_SOURCE, getSelection: fileSelectionService.getSelection });
-const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection });
+const directoryBrowserService = createDirectoryBrowserService({ getRoots: discoverDirectoryRoots, createSelection: fileSelectionService.createSelection, resolveInitialBinding: projectBindingService.resolve });
 const elfAnalysisService = createElfAnalysisService({ getSelection: fileSelectionService.getSelection });
 const serialDriverService = createSerialDriverService({
   listPorts: systemSerialAdapter.list,

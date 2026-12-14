@@ -14,7 +14,7 @@ export function normalizeDirectoryName(value) {
   return name
 }
 
-export function createDirectoryBrowserService({ getRoots, createSelection, now = Date.now, ttlMs = 5 * 60 * 1000, maxSessions = 8, maxNodes = 2048, maxEntries = 256 } = {}) {
+export function createDirectoryBrowserService({ getRoots, createSelection, resolveInitialBinding, now = Date.now, ttlMs = 5 * 60 * 1000, maxSessions = 8, maxNodes = 2048, maxEntries = 256 } = {}) {
   if (typeof getRoots !== 'function' || typeof createSelection !== 'function') throw new Error('Directory browser requires root discovery and selection authorization')
   const sessions = new Map(), nodes = new Map(), activeParents = new Set()
   const removeSession = sessionId => { sessions.delete(sessionId); for (const [nodeId, node] of nodes) if (node.sessionId === sessionId) nodes.delete(nodeId) }
@@ -33,7 +33,7 @@ export function createDirectoryBrowserService({ getRoots, createSelection, now =
   }
 
   return {
-    async start() {
+    async start(bindingId) {
       prune(); if (sessions.size >= maxSessions) throw new Error('Too many directory browser sessions are open')
       const sessionId = randomUUID(), expiresAt = now() + ttlMs, roots = [], seen = new Set(); sessions.set(sessionId, { expiresAt })
       try {
@@ -45,7 +45,13 @@ export function createDirectoryBrowserService({ getRoots, createSelection, now =
           seen.add(path.toLocaleLowerCase('en-US')); roots.push(publicNode(addNode(sessionId, path, candidate.name || path)))
         }
         if (!roots.length) throw new Error('No readable local directory roots are available')
-        return { schemaVersion: 1, sessionId, expiresAt: new Date(expiresAt).toISOString(), roots }
+        let initialNode = null
+        if (bindingId) {
+          if (typeof resolveInitialBinding !== 'function') throw new Error('Project binding lookup is unavailable')
+          const binding = await resolveInitialBinding(bindingId)
+          initialNode = publicNode(addNode(sessionId, binding.path, basename(binding.path)))
+        }
+        return { schemaVersion: 1, sessionId, expiresAt: new Date(expiresAt).toISOString(), roots, initialNode }
       } catch (error) { removeSession(sessionId); throw error }
     },
     async list(nodeId) {

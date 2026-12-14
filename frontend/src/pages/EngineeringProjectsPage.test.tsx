@@ -34,6 +34,7 @@ import {
   rollbackProjectConstraints,
 } from "../services/projectConstraints";
 import { createAiCliSession, listAiCliTools } from "../services/aiCli";
+import { saveProjectLocalBinding } from "../services/projectLocalBindings";
 
 vi.mock("../services/productStorage", () => ({
   deleteEngineeringProject: vi.fn(),
@@ -597,6 +598,14 @@ describe("EngineeringProjectsPage", () => {
         ).openProjectIds,
       ).toEqual(["project-1", "project-2"]),
     );
+  });
+
+  it("shows the bound directory after each project name in the project menu", async () => {
+    saveProjectLocalBinding({ projectId: project.id, path: "D:\\projects\\controller", bindingId: "binding-1", verifiedAt: "2026-12-14T00:00:00.000Z" });
+    renderPage();
+    await screen.findByRole("navigation", { name: "已打开项目" });
+    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    expect(screen.getByText("D:\\projects\\controller")).toBeVisible();
   });
 
   it("does not create a fake default project when storage is empty", async () => {

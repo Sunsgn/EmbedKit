@@ -1653,6 +1653,7 @@ export default function ProjectCliChat({
                     重启后需要确认一次项目目录；后续切换模型不再重复选择。
                   </p>
                   <LocalDirectoryBrowser
+                    initialBindingId={bindingId || undefined}
                     onSelect={acceptDirectory}
                     onCancel={() => setAuthorizing(false)}
                   />

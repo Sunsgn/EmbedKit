@@ -35,3 +35,17 @@ test('creates a validated child directory only beneath an issued node', async t 
   await assert.rejects(service.create(rootNode.nodeId, 'FIRMWARE-WORKSPACE'), /same portable name/)
   await assert.rejects(service.create(rootNode.nodeId, 'CON'), /reserved by the operating system/)
 })
+
+test('opens a verified project binding as the initial directory and rejects stale bindings', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-directory-browser-binding-')); t.after(() => rm(root, { recursive: true, force: true }))
+  const project = join(root, 'firmware'); await mkdir(project)
+  const service = createDirectoryBrowserService({ getRoots: async () => [{ path: root }], createSelection: (kind, path) => ({ kind, path }), resolveInitialBinding: async id => {
+    if (id !== 'valid-binding') throw new Error('Project binding is unavailable')
+    return { path: project }
+  } })
+  const session = await service.start('valid-binding')
+  assert.equal(session.initialNode.displayPath, project)
+  assert.equal((await service.list(session.initialNode.nodeId)).current.displayPath, project)
+  assert.equal((await service.select(session.initialNode.nodeId)).path, project)
+  await assert.rejects(service.start('stale-binding'), /Project binding is unavailable/)
+})
