@@ -502,11 +502,14 @@ export default function EngineeringProjectsPage() {
         updatedAt: new Date().toISOString(),
       });
   };
+  const openWorkspaceOverlay = (view: EngineeringWorkspaceView) => {
+    setTab(view);
+    setWorkspaceOverlayOpen(true);
+  };
   const openProject = (item: EngineeringProject) => {
     const next = { ...item, lastOpenedAt: new Date().toISOString() };
     setSelectedId(item.id);
-    setTab("assistant");
-    setWorkspaceOverlayOpen(true);
+    openWorkspaceOverlay("assistant");
     setOpenProjectIds((ids) =>
       ids.includes(item.id) ? ids : [...ids, item.id].slice(-8),
     );
@@ -1204,8 +1207,11 @@ export default function EngineeringProjectsPage() {
           onOpenProject={openProject}
           onCloseProject={closeProjectTab}
           onSelectView={(view) => {
-            setTab(view);
-            setWorkspaceOverlayOpen(view === "automation");
+            if (view === "automation") openWorkspaceOverlay(view);
+            else {
+              setTab(view);
+              setWorkspaceOverlayOpen(false);
+            }
           }}
           onSelectAiTool={(toolId) => {
             setAiToolId(saveAiCliToolId(toolId));
