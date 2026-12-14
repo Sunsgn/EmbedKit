@@ -113,4 +113,15 @@ describe('ProjectAutomationPanel workflow', () => {
 
     await waitFor(() => expect(createProjectInspectionTask).toHaveBeenCalledWith(expect.objectContaining({ projectId: project.id, bindingId: 'binding-1', executor: 'ai', toolId: 'codex', name: '修复测试', prompt: '运行测试并修复失败', accessMode: 'workspace-write' })));
   });
+
+  it('shows the complete elapsed time of a scheduled inspection separately from scan time', async () => {
+    vi.mocked(listProjectInspectionRuns).mockImplementation(async id => id === 'first' ? [{
+      schemaVersion: 1, id: 'scheduled-run', taskId: id, projectId: project.id, taskName: '结构检查',
+      trigger: 'schedule', state: 'passed', startedAt: '2026-12-14T00:00:00.000Z', endedAt: '2026-12-14T00:01:05.000Z',
+      report: { changed: true, rootName: 'project', durationMs: 200, scanMode: 'standard', fileCount: 1, directoryCount: 1, sourceFileCount: 1, configFileCount: 0, artifactCount: 0, truncated: false, limitReasons: [], unscannedDirectoryCount: 0, warnings: [] },
+    }] : []);
+    render(<ProjectAutomationPanel project={project} binding={null} supported />);
+    expect(await screen.findByText('运行时长：1 分 5 秒')).toBeVisible();
+    expect(screen.getByText('扫描耗时 200 ms')).toBeVisible();
+  });
 });
