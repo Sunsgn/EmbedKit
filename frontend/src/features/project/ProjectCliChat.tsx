@@ -23,7 +23,10 @@ import {
   X,
 } from "lucide-react";
 import type { EngineeringProject } from "../../types/product";
-import type { ProjectLocalBinding } from "../../services/projectLocalBindings";
+import {
+  saveProjectLocalBinding,
+  type ProjectLocalBinding,
+} from "../../services/projectLocalBindings";
 import {
   cancelAiCliMessage,
   closeAiCliSession,
@@ -411,6 +414,27 @@ export default function ProjectCliChat({
           return;
         }
         saveStoredSession(project.id, created);
+        // Upgrade a legacy short-lived authorization to a persistent Agent
+        // binding after the first successful connection. This keeps older
+        // imported projects from reopening the directory picker after every
+        // Agent/system restart. Older Agents may not expose this endpoint;
+        // that failure is intentionally non-blocking.
+        if (!bindingId && authorization.selectionId && authorization.path) {
+          try {
+            const persistent = await createProjectBinding(
+              authorization.selectionId,
+            );
+            saveProjectLocalBinding({
+              projectId: project.id,
+              path: authorization.path,
+              bindingId: persistent.bindingId,
+              autoConnectAi: true,
+              verifiedAt: persistent.verifiedAt,
+            });
+          } catch {
+            // Keep the current session usable; the next connection can retry.
+          }
+        }
         summaryToolNameRef.current = created.toolName;
         setSession(created);
         updateMessages([
