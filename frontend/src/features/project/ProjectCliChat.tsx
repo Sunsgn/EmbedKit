@@ -17,7 +17,6 @@ import {
   Send,
   Settings,
   Square,
-  Terminal,
   Trash2,
   Unlink,
   X,
@@ -523,7 +522,7 @@ export default function ProjectCliChat({
         !session &&
         preferred &&
         bindingPath &&
-        (bindingId || authorization)
+        bindingPath
       ) {
         const authorizationKey = bindingId || authorization?.selectionId || "",
           attemptKey = `${project.id}:${preferred.id}:${authorizationKey}`;
@@ -1651,14 +1650,6 @@ export default function ProjectCliChat({
                     </select>
                   </label>
                 )}
-                <button
-                  onClick={() => void connect(toolId)}
-                  disabled={!toolId || !bindingPath}
-                  className="self-end rounded-lg bg-purple-600 px-4 py-2.5 text-xs text-white disabled:opacity-40"
-                >
-                  <Terminal size={13} className="mr-1 inline" />
-                  连接项目目录
-                </button>
               </div>
               {!bindingPath && (
                 <p className="mt-3 text-xs text-yellow-300">

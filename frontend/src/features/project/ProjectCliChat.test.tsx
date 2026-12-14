@@ -957,14 +957,11 @@ describe("ProjectCliChat", () => {
     expect(closeAiCliSession).toHaveBeenCalledWith("session-1");
   });
 
-  it("requests directory authorization after the short-lived grant expires", async () => {
+  it("requests directory authorization in the background when the persistent binding is unavailable", async () => {
     render(<ProjectCliChat project={project} binding={binding} />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole("button", { name: "连接项目目录" }),
-      ).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "连接项目目录" }));
+    expect(
+      screen.queryByRole("button", { name: "连接项目目录" }),
+    ).not.toBeInTheDocument();
     expect(await screen.findByText("目录重新授权")).toBeVisible();
     expect(createAiCliSession).not.toHaveBeenCalled();
   });
