@@ -1027,6 +1027,31 @@ describe("ProjectCliChat", () => {
     expect(createAiCliSession).not.toHaveBeenCalled();
   });
 
+  it("allows a project with automatic AI connection disabled to connect manually", async () => {
+    render(
+      <ProjectCliChat
+        project={project}
+        binding={{ ...persistentBinding, autoConnectAi: false }}
+      />,
+    );
+
+    const connectButton = await screen.findByRole("button", {
+      name: "连接项目目录",
+    });
+    expect(createAiCliSession).not.toHaveBeenCalled();
+    fireEvent.click(connectButton);
+
+    expect(await screen.findByText(/已自动连接当前工程/)).toBeVisible();
+    expect(createAiCliSession).toHaveBeenCalledWith(
+      "codex",
+      "",
+      "",
+      "binding-1",
+      "",
+      Array(),
+    );
+  });
+
   it("restores a bounded recap after leaving and can reuse or delete it", async () => {
     const first = render(
       <ProjectCliChat project={project} binding={persistentBinding} />,

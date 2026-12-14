@@ -1683,6 +1683,15 @@ export default function ProjectCliChat({
                   未检测到受支持的本机 AI 命令行工具。
                 </p>
               )}
+              {!authorizing && bindingPath && toolId && (
+                <button
+                  type="button"
+                  onClick={() => void connect(toolId)}
+                  className="mt-4 rounded-lg bg-purple-600 px-4 py-2 text-xs font-medium text-white hover:bg-purple-500"
+                >
+                  连接项目目录
+                </button>
+              )}
               {authorizing && (
                 <div className="mt-4">
                   <p className="mb-2 text-xs text-yellow-300">
