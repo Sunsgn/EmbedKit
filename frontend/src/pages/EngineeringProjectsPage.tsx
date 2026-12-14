@@ -1189,6 +1189,7 @@ export default function EngineeringProjectsPage() {
           openProjectIds={openProjectIds}
           activeProjectId={project?.id ?? ""}
           activeView={tab}
+          overlayOpen={workspaceOverlayOpen}
           aiTools={aiTools ?? []}
           aiToolId={aiToolId}
           aiModel={aiModel}

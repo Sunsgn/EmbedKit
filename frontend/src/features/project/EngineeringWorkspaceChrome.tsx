@@ -28,6 +28,7 @@ interface Props {
   openProjectIds: string[];
   activeProjectId: string;
   activeView: EngineeringWorkspaceView;
+  overlayOpen?: boolean;
   aiTools: AiCliTool[];
   aiToolId: string;
   aiModel: string;
@@ -101,7 +102,7 @@ export default function EngineeringWorkspaceChrome(props: Props) {
 
   return (
     <>
-      <header className="shrink-0 rounded-xl border border-[#30363d] bg-[#0d1117] shadow-lg shadow-black/10">
+      <header className={`relative shrink-0 rounded-xl border border-[#30363d] bg-[#0d1117] shadow-lg shadow-black/10 ${props.overlayOpen ? "z-[60]" : ""}`}>
         <div className="flex min-h-14 flex-wrap items-center gap-3 px-4 py-2">
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <span className="rounded-lg bg-blue-500/10 p-2 text-blue-300">
