@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { access, lstat, mkdir, realpath, rm, stat, writeFile } from 'fs/promises';
 import { delimiter, join } from 'path';
-import { readCodexConfiguredModel, readCodexTurnModel } from './codex-session-model.js';
+import { readCodexCachedModels, readCodexConfiguredModel, readCodexConfiguredProvider, readCodexTurnModel } from './codex-session-model.js';
 import { MERGED_CONSTRAINT_PATH, mergedConstraintPromptPrefix } from './project-constraint-merged.js';
 
 export const AI_CLI_API_VERSION = 1;
@@ -166,6 +166,8 @@ export const defaultAiCliAdapters = [
       : ['exec', ...(session.model ? ['--model', session.model] : []), '-c', 'approval_policy="never"', '--json', '--sandbox', session.accessMode, '--skip-git-repo-check', '-C', session.cwd, '-'],
     readTurnModel: readCodexTurnModel,
     readConfiguredModel: readCodexConfiguredModel,
+    readConfiguredProvider: readCodexConfiguredProvider,
+    readCachedModels: readCodexCachedModels,
     parse(output) {
       let vendorSessionId = '', content = '';
       for (const line of output.split(/\r?\n/)) try { const event = JSON.parse(line); if (event.type === 'thread.started') vendorSessionId = event.thread_id || ''; if (event.type === 'item.completed' && event.item?.type === 'agent_message') content = event.item.text || content; } catch { /* ignore non-JSON diagnostics */ }
@@ -316,7 +318,9 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
         const timer = setTimeout(() => { child.kill(); finish(false); }, TOOL_PROBE_TIMEOUT_MS); child.stdout.on('data', append); child.stderr.on('data', append); child.on('error', () => finish(false)); child.on('close', code => finish(code === 0));
       });
       const configuredModel = detected.available ? reportedModel(await adapter.readConfiguredModel?.()) : '';
-      return { ...detected, ...(configuredModel ? { configuredModel } : {}) };
+      const availableModels = detected.available && adapter.readCachedModels ? await adapter.readCachedModels() : [];
+      const configuredProvider = detected.available ? await adapter.readConfiguredProvider?.() : '';
+      return { ...detected, ...(configuredModel ? { configuredModel } : {}), ...(availableModels.length ? { availableModels, modelCatalogSource: 'local-cache' } : {}), ...(configuredProvider && configuredProvider !== 'openai' ? { customProvider: true } : {}) };
     }));
     detectedTools = results; return { schemaVersion: AI_CLI_API_VERSION, tools: results.map(({ executable: _executable, ...safe }) => safe) };
   };

@@ -6,7 +6,51 @@ import { mkdir, mkdtemp, realpath, rm, unlink, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { createAiCliService, defaultAiCliAdapters, DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, MAX_AI_CLI_ADDITIONAL_DIRECTORIES, resolveAiCliArgs } from './ai-cli-service.js';
-import { readCodexConfiguredModel, readCodexTurnModel } from './codex-session-model.js';
+import { readCodexCachedModels, readCodexConfiguredModel, readCodexConfiguredProvider, readCodexTurnModel } from './codex-session-model.js';
+
+test('reads only visible, valid Codex cached model IDs and degrades on invalid caches', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-codex-model-cache-'));
+  const cache = join(root, 'models_cache.json');
+  try {
+    await writeFile(cache, JSON.stringify({ models: [
+      { slug: 'gateway/model-a', visibility: 'list' },
+      { slug: 'hidden-model', visibility: 'hide' },
+      { slug: 'gateway/model-a', visibility: 'list' },
+      { slug: 'bad model', visibility: 'list' },
+    ] }));
+    assert.deepEqual(await readCodexCachedModels(cache), ['gateway/model-a']);
+    await writeFile(cache, '{broken');
+    assert.deepEqual(await readCodexCachedModels(cache), []);
+    await writeFile(cache, 'x'.repeat(2 * 1024 * 1024 + 1));
+    assert.deepEqual(await readCodexCachedModels(cache), []);
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('identifies a configured Codex provider without exposing its gateway settings', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'embedkit-codex-provider-'));
+  const config = join(root, 'config.toml');
+  try {
+    await writeFile(config, 'model_provider = "gateway"\nmodel = "gateway/model-a"\n[model_providers.gateway]\nbase_url = "https://example.invalid"');
+    assert.equal(await readCodexConfiguredProvider(config), 'gateway');
+    await writeFile(config, 'profile = "other"\nmodel_provider = "gateway"');
+    assert.equal(await readCodexConfiguredProvider(config), '');
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
+
+test('lists cached Codex models for a custom provider without treating login status as availability', async () => {
+  const adapter = { ...defaultAiCliAdapters.find(item => item.id === 'codex'), resolve: async () => 'codex', readConfiguredModel: async () => 'gateway/model-a', readConfiguredProvider: async () => 'gateway', readCachedModels: async () => ['gateway/model-a', 'gateway/model-b'] };
+  const processSpawner = () => {
+    const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => child.emit('close', 1);
+    queueMicrotask(() => { child.stdout.write('codex-cli 0.177.3'); child.emit('close', 0); });
+    return child;
+  };
+  const service = createAiCliService({ adapters: [adapter], processSpawner, platform: 'test' });
+  const { tools } = await service.detectTools();
+  assert.equal(tools[0].customProvider, true);
+  assert.deepEqual(tools[0].availableModels, ['gateway/model-a', 'gateway/model-b']);
+  assert.equal(tools[0].modelCatalogSource, 'local-cache');
+  assert.equal(tools[0].configuredModel, 'gateway/model-a');
+});
 
 test('defaults AI CLI inactivity monitoring to thirty minutes', () => {
   assert.equal(DEFAULT_AI_CLI_IDLE_TIMEOUT_MS, 30 * 60 * 1000);

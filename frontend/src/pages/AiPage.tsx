@@ -1377,11 +1377,12 @@ export default function AiPage() {
                     </section>
                   )}
                   {selectedCliToolId !== "opencode" && <label className="block text-xs text-gray-400">
-                    模型 ID（留空使用 CLI 默认）
+                    {selectedCliToolId === "codex" && selectedCliTool?.customProvider ? "Codex 网关模型" : "模型 ID（留空使用 CLI 默认）"}
                     {(() => {
                       const selectedTool = cliTools.find((tool) => tool.id === selectedCliToolId);
                       const availableModels = selectedTool?.availableModels ?? [];
                       return availableModels.length ? (
+                        <>
                         <select
                           aria-label="所选 AI CLI 模型 ID"
                           value={selectedCliModel}
@@ -1393,9 +1394,12 @@ export default function AiPage() {
                           className="field mt-1 text-xs"
                         >
                           <option value="">CLI 默认（实际模型待运行验证）</option>
+                          {selectedTool?.configuredModel && !availableModels.includes(selectedTool.configuredModel) && selectedTool.configuredModel !== selectedCliModel && <option value={selectedTool.configuredModel}>{selectedTool.configuredModel}（Codex 当前配置）</option>}
                           {!availableModels.includes(selectedCliModel) && selectedCliModel && <option value={selectedCliModel}>{selectedCliModel}（已保存，当前未发现）</option>}
                           {availableModels.map((model) => <option key={model} value={model}>{model}</option>)}
                         </select>
+                        {selectedTool?.customProvider && <details className="mt-2 text-[10px] text-gray-500"><summary className="cursor-pointer">使用未列出的网关模型 ID</summary><input aria-label="手动输入 Codex 网关模型 ID" value={selectedCliModel} onChange={(event) => setSelectedCliModel(event.target.value)} onBlur={() => { try { setSelectedCliModel(saveAiCliModel(selectedCliToolId, selectedCliModel)); setCliToolsError(""); } catch (reason) { setCliToolsError(reason instanceof Error ? reason.message : String(reason)); } }} className="field mt-1 text-xs" /></details>}
+                        </>
                       ) : (
                     <input
                       aria-label="所选 AI CLI 模型 ID"
@@ -1423,7 +1427,8 @@ export default function AiPage() {
                       );
                     })()}
                   </label>}
-                  {selectedCliTool?.officialAuth && (
+                  {selectedCliToolId === "codex" && selectedCliTool?.customProvider && <p className="text-[10px] leading-4 text-gray-500">{selectedCliTool.modelCatalogSource === "local-cache" ? "模型清单来自本机 Codex 缓存" : "未发现本机 Codex 模型缓存，可手动填写模型 ID"}；网关实际可用性以任务运行结果为准。官方登录状态不用于判断网关连接。</p>}
+                  {selectedCliTool?.officialAuth && !selectedCliTool.customProvider && (
                     <section aria-label="AI CLI 官方认证" className="rounded border border-green-500/20 bg-green-500/5 p-3">
                       <b className="text-[10px] text-green-200">{selectedCliTool.name} 官方认证流程</b>
                       <p className="mt-1 text-[9px] leading-4 text-gray-500">可以打开官方交互登录，也可以在下方选择服务商并输入临时 Key；两种方式的实际任务都由官方 CLI 执行。</p>
@@ -1473,7 +1478,7 @@ export default function AiPage() {
                       className="field mt-1 text-xs"
                     />
                   </label>
-                  {selectedCliTool?.credential && (
+                  {selectedCliTool?.credential && !selectedCliTool.customProvider && (
                     <section
                       aria-label="所选 AI CLI 凭据"
                       className="rounded border border-[#30363d] p-3"

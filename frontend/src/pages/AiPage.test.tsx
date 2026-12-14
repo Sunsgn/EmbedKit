@@ -173,7 +173,7 @@ describe("AiPage local Ollama availability", () => {
     vi.mocked(listAiCliTools).mockResolvedValue({
       schemaVersion: 1,
       tools: [
-        { id: "codex", name: "Codex CLI", available: true, officialAuth: true, version: "0.173.0" },
+        { id: "codex", name: "Codex CLI", available: true, officialAuth: true, customProvider: true, availableModels: ["gateway/model-a", "gateway/model-b"], modelCatalogSource: "local-cache", version: "0.173.0" },
         {
           id: "claude",
           name: "Claude Code CLI",
@@ -230,13 +230,10 @@ describe("AiPage local Ollama availability", () => {
       screen.getByText(/工程中心只读取这里保存的工具、模型、权限和超时/),
     ).toBeVisible();
     fireEvent.click(screen.getByRole("radio", { name: /Codex CLI/ }));
-    expect(screen.getByLabelText("AI CLI 官方认证")).toHaveTextContent(
-      "Codex CLI 官方认证流程",
-    );
-    fireEvent.click(screen.getByRole("button", { name: "刷新官方认证状态" }));
-    await waitFor(() => expect(inspectAiCliAuth).toHaveBeenCalledWith("codex"));
-    fireEvent.click(screen.getByRole("button", { name: "打开官方登录" }));
-    await waitFor(() => expect(launchAiCliAuth).toHaveBeenCalledWith("codex"));
+    expect(screen.queryByLabelText("AI CLI 官方认证")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("所选 AI CLI 模型 ID")).toHaveTextContent("gateway/model-a");
+    fireEvent.change(screen.getByLabelText("所选 AI CLI 模型 ID"), { target: { value: "gateway/model-b" } });
+    expect(JSON.parse(localStorage.getItem("embedkit.ai-cli.preferences.v4") || "{}")).toMatchObject({ models: { codex: "gateway/model-b" } });
     fireEvent.click(screen.getByRole("radio", { name: /OpenCode CLI/ }));
     expect(screen.getByLabelText("所选 AI CLI API Key")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "调用官方指令" }));
@@ -316,6 +313,7 @@ describe("AiPage local Ollama availability", () => {
     });
     render(<AiPage />);
     fireEvent.click(screen.getByTitle("AI 设置"));
+    expect(await screen.findByLabelText("AI CLI 官方认证")).toHaveTextContent("Codex CLI 官方认证流程");
     fireEvent.change(await screen.findByLabelText("所选 AI CLI API Key"), {
       target: { value: "secret-value" },
     });
