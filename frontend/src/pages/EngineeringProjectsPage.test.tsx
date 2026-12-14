@@ -263,6 +263,15 @@ describe("EngineeringProjectsPage", () => {
     expect(screen.getByText("可选环境备注")).toBeVisible();
     expect(screen.queryByText("测试设备")).not.toBeInTheDocument();
     expect(screen.queryByText("通道配置")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目配置" }));
+    expect(
+      screen.getByRole("region", { name: "项目配置工作区" }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("dialog", { name: "控制器工程工作区" }),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: /更新目录清单/ })).toBeVisible();
   });
 
   it("does not present legacy EDA and BOM scan data as current import capability", async () => {
@@ -612,6 +621,7 @@ describe("EngineeringProjectsPage", () => {
     expect(switchedWorkspace).toBeVisible();
     expect(switchedWorkspace.parentElement).toHaveClass("fixed", "inset-0");
     expect(switchedWorkspace.parentElement).toHaveClass("max-w-none");
+    expect(switchedWorkspace.parentElement).toHaveClass("lg:left-64");
     const tabs = screen.getByRole("navigation", { name: "已打开项目" });
     expect(
       within(tabs).getByRole("button", { name: "控制器工程" }),

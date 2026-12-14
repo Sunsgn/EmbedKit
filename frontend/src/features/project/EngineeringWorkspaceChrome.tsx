@@ -20,7 +20,12 @@ import type { EngineeringProject } from "../../types/product";
 import type { AiCliTool } from "../../services/aiCli";
 
 export type EngineeringWorkspaceView =
-  "overview" | "structure" | "assistant" | "automation" | "details";
+  | "overview"
+  | "structure"
+  | "assistant"
+  | "automation"
+  | "management"
+  | "details";
 
 interface Props {
   projects: EngineeringProject[];
@@ -59,6 +64,7 @@ const views: Array<{
 }> = [
   { id: "assistant", label: "AI 对话", icon: Bot },
   { id: "automation", label: "自动巡检", icon: Clock3 },
+  { id: "management", label: "项目配置", icon: FolderOpen },
   { id: "overview", label: "项目概览", icon: Cpu },
   { id: "structure", label: "架构与产物", icon: Boxes },
   { id: "details", label: "说明与备注", icon: FilePenLine },

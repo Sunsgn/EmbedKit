@@ -117,6 +117,7 @@ const readWorkspaceState = () => {
       "structure",
       "assistant",
       "automation",
+      "management",
       "details",
     ]);
     return value?.version === 1
@@ -1199,7 +1200,7 @@ export default function EngineeringProjectsPage() {
       className={`h-full p-3 ${workspaceOverlayOpen ? "overflow-visible" : "overflow-hidden"}`}
     >
       <div
-        className={`mx-auto flex h-full max-w-[1920px] flex-col gap-2 ${workspaceOverlayOpen ? "fixed inset-0 z-50 max-w-none bg-[#0d1117] p-3" : ""}`}
+        className={`mx-auto flex h-full max-w-[1920px] flex-col gap-2 ${workspaceOverlayOpen ? "fixed inset-0 z-40 max-w-none bg-[#0d1117] p-3 lg:left-64" : ""}`}
       >
         <EngineeringWorkspaceChrome
           projects={projects}
@@ -1226,7 +1227,8 @@ export default function EngineeringProjectsPage() {
           onOpenProject={openProject}
           onCloseProject={closeProjectTab}
           onSelectView={(view) => {
-            if (view === "automation") openWorkspaceOverlay(view);
+            if (view === "automation" || view === "management")
+              openWorkspaceOverlay(view);
             else {
               setTab(view);
               setWorkspaceOverlayOpen(false);
@@ -1686,6 +1688,53 @@ export default function EngineeringProjectsPage() {
                     workflowControlSupported={workflowControlSupported}
                     calendarSupported={calendarSupported}
                   />
+                )}
+                {tab === "management" && (
+                  <section
+                    aria-label="项目配置工作区"
+                    className="h-full overflow-y-auto p-4 scrollbar-thin"
+                  >
+                    <div className="mx-auto max-w-5xl space-y-4">
+                      <header className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+                        <h2 className="text-sm font-semibold">项目配置</h2>
+                        <p className="mt-1 break-all text-xs text-gray-500">
+                          当前项目：{project.name} · {binding?.path ?? "未绑定本机目录"}
+                        </p>
+                      </header>
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <button
+                          onClick={() => void rescanProject(project)}
+                          disabled={!canBrowseDirectories && !canUseSystemPicker || scanning}
+                          className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 text-left disabled:opacity-40"
+                        >
+                          <b className="text-sm text-blue-200">更新目录清单</b>
+                          <span className="mt-1 block text-xs text-gray-500">重新读取已授权目录；授权失效时引导重新选择。</span>
+                        </button>
+                        <button
+                          onClick={() => openImportBrowser(project)}
+                          disabled={!canBrowseDirectories && !canUseSystemPicker || scanning}
+                          className="rounded-xl border border-green-500/25 bg-green-500/5 p-4 text-left disabled:opacity-40"
+                        >
+                          <b className="text-sm text-green-200">更换项目目录</b>
+                          <span className="mt-1 block text-xs text-gray-500">显式选择新目录并保留现有工程档案与历史证据。</span>
+                        </button>
+                        <button
+                          onClick={downloadProject}
+                          className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-4 text-left"
+                        >
+                          <b className="text-sm text-purple-200">导出项目档案</b>
+                          <span className="mt-1 block text-xs text-gray-500">导出可迁移的版本化工程记录，不包含本机授权令牌。</span>
+                        </button>
+                        <button
+                          onClick={() => void removeProject()}
+                          className="rounded-xl border border-red-500/25 bg-red-500/5 p-4 text-left"
+                        >
+                          <b className="text-sm text-red-200">删除当前项目记录</b>
+                          <span className="mt-1 block text-xs text-gray-500">明确确认后删除档案并撤销本机目录绑定。</span>
+                        </button>
+                      </div>
+                    </div>
+                  </section>
                 )}
                 {tab === "details" && (
                   <>
