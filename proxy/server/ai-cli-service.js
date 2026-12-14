@@ -247,8 +247,10 @@ export const resolveAiCliArgs = (adapter, session, prompt = '') => {
   const args = [...adapter.args(session, prompt)];
   if (session.additionalCwds?.length) {
     if (adapter.id === 'codex') {
-      const insertionIndex = session.vendorSessionId ? Math.max(1, args.length - 2) : Math.max(1, args.length - 1);
-      args.splice(insertionIndex, 0, ...session.additionalCwds.flatMap(path => ['--add-dir', path]));
+      // Codex declares --add-dir as a top-level option. It must precede the
+      // `exec` command, including for `exec resume`; placing it after the
+      // subcommand makes newer Codex versions exit with code 2.
+      args.unshift(...session.additionalCwds.flatMap(path => ['--add-dir', path]));
     }
     if (adapter.id === 'claude') {
       const permissionIndex = args.indexOf('--permission-mode');

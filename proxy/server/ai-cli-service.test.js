@@ -264,7 +264,10 @@ test('passes bounded additional project directories to Codex and Claude without 
   const session = { cwd: 'D:\\primary', additionalCwds: ['D:\\shared-a', 'E:\\shared-b'], vendorSessionId: '', accessMode: 'workspace-write', model: '' };
   const codexArgs = resolveAiCliArgs(defaultAiCliAdapters.find(item => item.id === 'codex'), session);
   const claudeArgs = resolveAiCliArgs(defaultAiCliAdapters.find(item => item.id === 'claude'), session);
-  assert.deepEqual(codexArgs.filter((value, index) => value === '--add-dir' || codexArgs[index - 1] === '--add-dir'), ['--add-dir', 'D:\\shared-a', '--add-dir', 'E:\\shared-b']);
+  assert.deepEqual(codexArgs.slice(0, 4), ['--add-dir', 'D:\\shared-a', '--add-dir', 'E:\\shared-b']);
+  assert.equal(codexArgs[4], 'exec');
+  const resumedCodexArgs = resolveAiCliArgs(defaultAiCliAdapters.find(item => item.id === 'codex'), { ...session, vendorSessionId: 'thread-1' });
+  assert.deepEqual(resumedCodexArgs.slice(0, 5), ['--add-dir', 'D:\\shared-a', '--add-dir', 'E:\\shared-b', 'exec']);
   assert.deepEqual(claudeArgs.slice(claudeArgs.indexOf('--add-dir'), claudeArgs.indexOf('--permission-mode')), ['--add-dir', 'D:\\shared-a', 'E:\\shared-b']);
   assert.deepEqual(codexArgs.slice(codexArgs.indexOf('-C'), codexArgs.indexOf('-C') + 2), ['-C', 'D:\\primary']);
 });
