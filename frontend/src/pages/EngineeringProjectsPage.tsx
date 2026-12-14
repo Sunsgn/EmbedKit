@@ -505,7 +505,8 @@ export default function EngineeringProjectsPage() {
   const openProject = (item: EngineeringProject) => {
     const next = { ...item, lastOpenedAt: new Date().toISOString() };
     setSelectedId(item.id);
-    setWorkspaceOverlayOpen(true);
+    setTab("assistant");
+    setWorkspaceOverlayOpen(false);
     setOpenProjectIds((ids) =>
       ids.includes(item.id) ? ids : [...ids, item.id].slice(-8),
     );
@@ -525,7 +526,7 @@ export default function EngineeringProjectsPage() {
       ids.includes(id) ? ids : [...ids, id].slice(-8),
     );
     setTab(view);
-    setWorkspaceOverlayOpen(true);
+    setWorkspaceOverlayOpen(view === "automation");
   };
   const closeProjectTab = (id: string) => {
     setOpenProjectIds((ids) => {
@@ -1202,7 +1203,7 @@ export default function EngineeringProjectsPage() {
           onCloseProject={closeProjectTab}
           onSelectView={(view) => {
             setTab(view);
-            setWorkspaceOverlayOpen(true);
+            setWorkspaceOverlayOpen(view === "automation");
           }}
           onSelectAiTool={(toolId) => {
             setAiToolId(saveAiCliToolId(toolId));
