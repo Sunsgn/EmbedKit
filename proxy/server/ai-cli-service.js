@@ -398,8 +398,17 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   const createSession = async ({ toolId, directorySelectionId, projectBindingId, additionalProjectBindingIds, sourceSessionId, model: requestedModel }) => {
     prune(); const source = typeof sourceSessionId === 'string' && sourceSessionId ? sessions.get(sourceSessionId) : null;
     if (!detectedTools) await detectTools();
-    const tool = detectedTools.find(item => item.id === toolId && item.available), adapter = adapters.find(item => item.id === toolId);
-    if (!tool || !adapter) throw new Error('Selected AI CLI is unavailable');
+    let tool = detectedTools.find(item => item.id === toolId && item.available);
+    const adapter = adapters.find(item => item.id === toolId);
+    // A CLI can be temporarily unavailable while a freshly restarted desktop
+    // environment is still restoring PATH or its command shim. A connection
+    // retry must refresh that stale negative probe instead of reusing it until
+    // another page happens to request the tools list.
+    if (adapter && !tool) {
+      await detectTools();
+      tool = detectedTools.find(item => item.id === toolId && item.available);
+    }
+    if (!tool || !adapter) throw new AiCliRequestError('Selected AI CLI is unavailable; rescan local AI CLI tools and verify the command is available to Local Agent', { code: 'AI_CLI_TOOL_MISSING', statusCode: 404 });
     if (sourceSessionId && !source) throw new Error('Source AI CLI session is missing or expired');
     if (source && running.has(source.id)) throw new Error('Source AI CLI session is busy');
     const authorizedPath = source ? source.cwd : projectBindingId && resolveProjectBinding ? (await resolveProjectBinding(projectBindingId)).path : getDirectorySelection(directorySelectionId, 'directory').path;

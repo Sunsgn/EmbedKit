@@ -246,6 +246,44 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
+test('rescans a selected AI CLI when a cached startup probe was temporarily unavailable', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-retry-'));
+  let resolveCalls = 0;
+  const adapter = {
+    id: 'test-cli', name: 'Test CLI', versionArgs: ['--version'],
+    resolve: async () => (++resolveCalls === 1 ? null : 'test-cli'),
+    buildArgs: () => [], parse: () => ({ content: 'ok' }),
+  };
+  const processSpawner = () => {
+    const child = new EventEmitter();
+    child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.kill = () => child.emit('close', 1);
+    queueMicrotask(() => { child.stdout.write('Test CLI 1.2.3'); child.emit('close', 0); });
+    return child;
+  };
+  const service = createAiCliService({
+    getDirectorySelection: () => ({ path: directory }),
+    adapters: [adapter], processSpawner, platform: 'test',
+  });
+  try {
+    assert.equal((await service.detectTools()).tools[0].available, false);
+    const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
+    assert.equal(session.toolId, 'test-cli');
+    assert.equal(resolveCalls, 2);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('classifies a selected AI CLI that remains unavailable after rescan', async () => {
+  const adapter = { id: 'missing-cli', name: 'Missing CLI', versionArgs: ['--version'], resolve: async () => null };
+  const service = createAiCliService({ adapters: [adapter], platform: 'test' });
+  await service.detectTools();
+  await assert.rejects(
+    service.createSession({ toolId: 'missing-cli', directorySelectionId: 'selection-1' }),
+    error => error.code === 'AI_CLI_TOOL_MISSING' && error.statusCode === 404 && error.recoverable === true,
+  );
+});
+
 test('keeps multiple provider API keys in Agent memory and injects only the selected CLI process', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'embedkit-ai-cli-key-'));
   const calls = Array(); let invocation = 0;
