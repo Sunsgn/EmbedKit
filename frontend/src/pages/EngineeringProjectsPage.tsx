@@ -1346,10 +1346,8 @@ export default function EngineeringProjectsPage() {
                         <div className="min-w-0 flex-1">
                           <h3 className="text-sm font-semibold">AI 约束接入</h3>
                           <p className="mt-1 text-[10px] leading-5 text-gray-500">
-                            导入层只建立目录授权、基础清单并生成
-                            `.ai/MERGED_CONSTRAINTS.md`；不会自动解析
-                            BOM、EDA、固件或源码。用户提出具体任务后，AI
-                            才按合并约束加载对应专业规则并处理工程文件。
+                            导入层只建立目录授权和基础清单；选择安装嵌入式专用约束时才生成
+                            `.ai/MERGED_CONSTRAINTS.md`。不安装时沿用项目现有规则和 AI 工具通用配置；导入不会自动解析 BOM、EDA、固件或源码。
                           </p>
                         </div>
                         <button
@@ -1415,14 +1413,13 @@ export default function EngineeringProjectsPage() {
                           >
                             {binding?.constraintInstallation
                               ? `.ai/MERGED_CONSTRAINTS.md · ${binding.constraintInstallation.packageDigest.slice(0, 12)}…`
-                              : "尚未生成"}
+                              : "未记录嵌入式约束安装"}
                           </b>
                         </p>
                       </div>
                       <p className="mt-3 text-[10px] text-yellow-400">
                         原有 AGENTS.md、CLAUDE.md、GEMINI.md、AI-INSTRUCTIONS.md
-                        和 Copilot 指令保持不变；EmbedKit 启动的 AI CLI
-                        会自动加载合并规则。
+                        和 Copilot 指令保持不变；已生成合并文件时，EmbedKit 启动的 AI CLI 会加载该文件。
                       </p>
                     </section>
                     <section className="grid gap-3 xl:grid-cols-[minmax(0,1fr)_300px]">

@@ -7,9 +7,10 @@ describe('ProjectConstraintInstallPrompt', () => {
     const onContinue = vi.fn();
     render(<ProjectConstraintInstallPrompt action="import" onContinue={onContinue} onCancel={vi.fn()} />);
 
-    expect(screen.getByRole('dialog', { name: '安装约束文档？' })).toBeVisible();
+    expect(screen.getByRole('dialog', { name: '安装嵌入式专用约束？' })).toBeVisible();
     expect(screen.getByText(/导入已有工程时/)).toBeVisible();
-    fireEvent.click(screen.getByRole('button', { name: '安装并继续' }));
+    expect(screen.getByText(/通用项目沿用已有项目规则和 AI 工具的通用配置/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '安装嵌入式约束并继续' }));
     expect(onContinue).toHaveBeenCalledWith(true);
   });
 

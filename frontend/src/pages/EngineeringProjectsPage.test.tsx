@@ -115,7 +115,7 @@ const renderPage = (entry = "/") =>
     </MemoryRouter>,
   );
 const confirmConstraintInstall = async () =>
-  fireEvent.click(await screen.findByRole("button", { name: "安装并继续" }));
+  fireEvent.click(await screen.findByRole("button", { name: "安装嵌入式约束并继续" }));
 const project = {
   schemaVersion: 4 as const,
   id: "project-1",
