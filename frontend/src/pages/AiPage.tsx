@@ -698,13 +698,12 @@ export default function AiPage() {
     setCliToolsError("");
     try {
       const result = await listAiCliTools();
-      setCliTools(result.tools);
+      const detectedTools = result.tools.filter((tool) => tool.available);
+      setCliTools(detectedTools);
       setSelectedCliToolId((current) => {
-        const selected = result.tools.some(
-          (tool) => tool.id === current && tool.available,
-        )
+        const selected = detectedTools.some((tool) => tool.id === current)
           ? current
-          : (result.tools.find((tool) => tool.available)?.id ?? "");
+          : (detectedTools[0]?.id ?? "");
         if (selected && selected !== current) saveAiCliToolId(selected);
         setSelectedCliModel(loadAiCliModel(selected));
         return selected;
@@ -749,7 +748,7 @@ export default function AiPage() {
     setCliAuthLoading(true); setCliToolsError("");
     try {
       await launchAiCliAuth(selectedCliToolId);
-      setConfigNotice("已打开 OpenCode 官方登录终端；完成认证后点击“刷新官方认证状态”核验");
+      setConfigNotice(`已打开 ${selectedCliTool?.name ?? selectedCliToolId} 官方登录终端；完成认证后点击“刷新官方认证状态”核验`);
     } catch (reason) { setCliToolsError(reason instanceof Error ? reason.message : String(reason)); }
     finally { setCliAuthLoading(false); }
   };
@@ -1316,7 +1315,6 @@ export default function AiPage() {
                         type="button"
                         role="radio"
                         aria-checked={selected}
-                        disabled={!tool.available}
                         onClick={() => {
                           setSelectedCliToolId(tool.id);
                           saveAiCliToolId(tool.id);
@@ -1324,7 +1322,7 @@ export default function AiPage() {
                           setCliModelDiscovery(null);
                           setCliAuthStatus(null);
                         }}
-                        className={`flex w-full items-center justify-between rounded border px-2 py-2 text-left text-xs disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-purple-500 bg-purple-500/15" : "border-[#30363d] bg-[#0d1117] hover:border-purple-500/40"}`}
+                        className={`flex w-full items-center justify-between rounded border px-2 py-2 text-left text-xs ${selected ? "border-purple-500 bg-purple-500/15" : "border-[#30363d] bg-[#0d1117] hover:border-purple-500/40"}`}
                       >
                         <span
                           className={
@@ -1334,11 +1332,9 @@ export default function AiPage() {
                           {tool.name}
                         </span>
                         <span
-                          className={
-                            tool.available ? "text-green-400" : "text-gray-600"
-                          }
+                          className="text-green-400"
                         >
-                          {tool.available ? tool.version || "已检测" : "未安装"}
+                          {tool.version || "已检测"}
                         </span>
                       </button>
                     );
@@ -1346,7 +1342,7 @@ export default function AiPage() {
                 </div>
               ) : (
                 <p className="mt-3 text-xs text-yellow-300">
-                  未检测到 Codex、Claude Code 或 OpenCode CLI。
+                  Local Agent 未检测到可用的本机 AI CLI。
                 </p>
               )}
               {selectedCliToolId && (

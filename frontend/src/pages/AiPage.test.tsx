@@ -173,11 +173,12 @@ describe("AiPage local Ollama availability", () => {
     vi.mocked(listAiCliTools).mockResolvedValue({
       schemaVersion: 1,
       tools: [
-        { id: "codex", name: "Codex CLI", available: true, version: "0.173.0" },
+        { id: "codex", name: "Codex CLI", available: true, officialAuth: true, version: "0.173.0" },
         {
           id: "claude",
           name: "Claude Code CLI",
           available: true,
+          officialAuth: true,
           version: "2.1.323",
         },
         {
@@ -209,6 +210,13 @@ describe("AiPage local Ollama availability", () => {
     expect(screen.getByLabelText("所选 AI CLI 配置")).toHaveTextContent(
       "Claude Code CLI",
     );
+    expect(screen.getByLabelText("AI CLI 官方认证")).toHaveTextContent(
+      "Claude Code CLI 官方认证流程",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "刷新官方认证状态" }));
+    await waitFor(() => expect(inspectAiCliAuth).toHaveBeenCalledWith("claude"));
+    fireEvent.click(screen.getByRole("button", { name: "打开官方登录" }));
+    await waitFor(() => expect(launchAiCliAuth).toHaveBeenCalledWith("claude"));
     fireEvent.change(screen.getByLabelText("所选 AI CLI 模型 ID"), {
       target: { value: "claude-sonnet" },
     });
@@ -221,6 +229,14 @@ describe("AiPage local Ollama availability", () => {
     expect(
       screen.getByText(/工程中心只读取这里保存的工具、模型、权限和超时/),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: /Codex CLI/ }));
+    expect(screen.getByLabelText("AI CLI 官方认证")).toHaveTextContent(
+      "Codex CLI 官方认证流程",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "刷新官方认证状态" }));
+    await waitFor(() => expect(inspectAiCliAuth).toHaveBeenCalledWith("codex"));
+    fireEvent.click(screen.getByRole("button", { name: "打开官方登录" }));
+    await waitFor(() => expect(launchAiCliAuth).toHaveBeenCalledWith("codex"));
     fireEvent.click(screen.getByRole("radio", { name: /OpenCode CLI/ }));
     expect(screen.getByLabelText("所选 AI CLI API Key")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "调用官方指令" }));
@@ -240,6 +256,23 @@ describe("AiPage local Ollama availability", () => {
     fireEvent.change(modelSelector, { target: { value: "zhipuai/glm-4.5-air" } });
     expect(modelSelector).toHaveValue("zhipuai/glm-4.5-air");
     expect(JSON.parse(localStorage.getItem("embedkit.ai-cli.preferences.v4") || "{}")).toMatchObject({ models: { opencode: "zhipuai/glm-4.5-air" } });
+  });
+
+  it("shows only AI CLIs that Local Agent actually detects", async () => {
+    vi.mocked(listAiCliTools).mockResolvedValue({
+      schemaVersion: 1,
+      tools: [
+        { id: "codex", name: "Codex CLI", available: true, officialAuth: true, version: "0.173.0" },
+        { id: "claude", name: "Claude Code CLI", available: false, version: "" },
+        { id: "opencode", name: "OpenCode CLI", available: false, version: "" },
+      ],
+    });
+    render(<AiPage />);
+    fireEvent.click(screen.getByTitle("AI 设置"));
+
+    expect(await screen.findByRole("radio", { name: /Codex CLI/ })).toBeVisible();
+    expect(screen.queryByRole("radio", { name: /Claude Code CLI/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /OpenCode CLI/ })).not.toBeInTheDocument();
   });
 
   it("owns CLI credential configuration in AI Assistant settings", async () => {
