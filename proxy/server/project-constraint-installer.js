@@ -12,13 +12,11 @@ const GENERAL_INDEX = '# 通用规则索引与任务路由\n\n本文件只定位
 function selectFiles(files, mode) {
   if (mode === 'embedded') return files
   const selected = new Map()
-  for (const [path, content] of files) {
-    if (path === 'AGENTS.md') selected.set(path, Buffer.from(GENERAL_AGENTS, 'utf8'))
-    else if (path === '.ai-engineering/RULES_INDEX.md') selected.set(path, Buffer.from(GENERAL_INDEX, 'utf8'))
-    else if (path === '.ai-engineering/VERSION.md' || path.startsWith('.ai-engineering/rules/') || path.startsWith('.ai-engineering/templates/') || path.startsWith('.ai-engineering/installation/')) {
-      if (!path.endsWith('/PACKAGE_MANIFEST.md') && !path.endsWith('/MANIFEST.md')) selected.set(path, content)
-    } else if (path.startsWith('.ai-engineering/project-framework/')) selected.set(path, content)
-  }
+  const rules = [...files]
+    .filter(([path]) => path.startsWith('.ai-engineering/rules/') && !path.endsWith('/MANIFEST.md'))
+    .sort(([left], [right]) => left.localeCompare(right))
+  const body = rules.map(([path, content]) => `\n## ${path.slice('.ai-engineering/'.length)}\n\n${content.toString('utf8').trim()}\n`).join('')
+  selected.set('AGENTS.md', Buffer.from(`# EmbedKit 通用工程约束入口\n\n本文件包含 EmbedKit 的通用工程约束。约束不代表构建、测试、硬件验证或发布已经通过；具体平台、芯片、RTOS、IDE 和工具链结论必须以当前工程证据为准。\n${body}`, 'utf8'))
   return selected
 }
 
