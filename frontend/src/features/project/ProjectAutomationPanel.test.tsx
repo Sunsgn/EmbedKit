@@ -16,7 +16,7 @@ vi.mock('../../services/projectInspections', async importOriginal => ({
   runProjectInspectionWorkflow: vi.fn(),
   updateProjectInspectionTask: vi.fn(),
 }));
-vi.mock('../../services/aiCli', () => ({ listAiCliTools: vi.fn(() => Promise.resolve({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1.0' }] })) }));
+vi.mock('../../services/aiCli', () => ({ AI_CLI_PROMPT_MAX_CHARS: 64_000, listAiCliTools: vi.fn(() => Promise.resolve({ schemaVersion: 1, tools: [{ id: 'codex', name: 'Codex CLI', available: true, version: '1.0' }] })) }));
 
 const project = { id: 'project-1', name: '控制器工程' } as EngineeringProject;
 const task = (id: string, name: string, workflowOrder: number) => ({

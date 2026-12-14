@@ -5,7 +5,7 @@ import { AGENT_CAPABILITIES, AGENT_PROTOCOL_VERSION, AGENT_ROUTES, AI_CLI_PROMPT
 test('agent contract has unique versioned routes and declared capabilities', () => {
   const summary = validateAgentContract();
   assert.equal(AGENT_PROTOCOL_VERSION, 1);
-  assert.equal(AI_CLI_PROMPT_MAX_CHARS, 16_000);
+  assert.equal(AI_CLI_PROMPT_MAX_CHARS, 64_000);
   assert.equal(summary.routes, Object.keys(AGENT_ROUTES).length);
   assert.equal(summary.capabilities, Object.keys(AGENT_CAPABILITIES).length);
 });

@@ -22,7 +22,7 @@ import {
 } from "../../services/projectScan";
 
 vi.mock("../../services/aiCli", () => ({
-  AI_CLI_PROMPT_MAX_CHARS: 16_000,
+  AI_CLI_PROMPT_MAX_CHARS: 64_000,
   listAiCliTools: vi.fn(),
   configureAiCliCredential: vi.fn(),
   createAiCliSession: vi.fn(),
@@ -281,10 +281,10 @@ describe("ProjectCliChat", () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
     const input = screen.getByRole("textbox", { name: "发送给命令行 AI" });
-    fireEvent.change(input, { target: { value: "x".repeat(16_001) } });
+    fireEvent.change(input, { target: { value: "x".repeat(64_001) } });
     fireEvent.click(screen.getByRole("button", { name: "发送给命令行 AI" }));
-    expect(await screen.findByText(/16001 个字符.*超过 16000/)).toBeVisible();
-    expect(input).toHaveValue("x".repeat(16_001));
+    expect(await screen.findByText(/64001 个字符.*超过 64000/)).toBeVisible();
+    expect(input).toHaveValue("x".repeat(64_001));
     expect(sendAiCliMessage).not.toHaveBeenCalled();
   });
 
@@ -295,10 +295,10 @@ describe("ProjectCliChat", () => {
     const input = screen.getByRole("textbox", { name: "发送给命令行 AI" });
     fireEvent.change(input, { target: { value: "先执行长任务" } });
     fireEvent.click(screen.getByRole("button", { name: "发送给命令行 AI" }));
-    fireEvent.change(input, { target: { value: "x".repeat(16_000) } });
+    fireEvent.change(input, { target: { value: "x".repeat(64_000) } });
     fireEvent.click(screen.getByRole("button", { name: "发送修正方向" }));
     expect(
-      await screen.findByText(/当前修正方向发送后.*超过 16000/),
+      await screen.findByText(/当前修正方向发送后.*超过 64000/),
     ).toBeVisible();
     expect(sendAiCliMessage).toHaveBeenCalledTimes(1);
     expect(

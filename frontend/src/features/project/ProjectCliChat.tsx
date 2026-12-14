@@ -1745,7 +1745,7 @@ export default function ProjectCliChat({
                 event.preventDefault();
                 void send();
               }}
-              maxLength={16000}
+              maxLength={AI_CLI_PROMPT_MAX_CHARS}
               placeholder={
                 running
                   ? "当前任务继续运行；输入修正方向并发送，将自动排队"
