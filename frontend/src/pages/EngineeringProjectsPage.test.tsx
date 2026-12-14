@@ -850,6 +850,40 @@ describe("EngineeringProjectsPage", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("opens explicit relocation when a saved directory binding is stale", async () => {
+    localStorage.setItem(
+      "embedkit.project-local-bindings",
+      JSON.stringify([
+        {
+          projectId: project.id,
+          path: "D:\\pcbcs",
+          bindingId: "binding-stale",
+          verifiedAt: "2026-12-01T00:00:00.000Z",
+        },
+      ]),
+    );
+    vi.mocked(scanBoundProject).mockRejectedValueOnce(
+      Object.assign(new Error("工程目录授权不存在"), {
+        code: "PROJECT_BINDING_MISSING",
+      }),
+    );
+    renderPage();
+    await screen.findAllByText("控制器工程");
+    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
+    fireEvent.click(screen.getByRole("button", { name: "项目" }));
+    fireEvent.click(screen.getByRole("button", { name: "更新目录清单" }));
+
+    expect(
+      await screen.findByRole("dialog", { name: "更换项目目录" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "原目录授权已失效，请重新选择当前工程目录；确认前不会修改工程档案",
+      ),
+    ).toBeVisible();
+    expect(updateEngineeringProject).not.toHaveBeenCalled();
+  });
+
   it("loads saved projects without scanning bound directories", async () => {
     vi.mocked(listEngineeringProjects).mockResolvedValue([
       project,

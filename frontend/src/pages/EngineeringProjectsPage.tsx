@@ -93,6 +93,15 @@ import ProjectConstraintInstallPrompt from "../features/project/ProjectConstrain
 
 type AgentState = "checking" | "ready" | "offline" | "incompatible";
 const WORKSPACE_STATE_KEY = "embedkit.engineering-workspace.v1";
+const isProjectBindingFailure = (reason: unknown) => {
+  if (!(reason instanceof Error)) return false;
+  const code = String((reason as Error & { code?: string }).code ?? "");
+  return [
+    "PROJECT_BINDING_MISSING",
+    "PROJECT_BINDING_UNAVAILABLE",
+    "PROJECT_BINDING_CHANGED",
+  ].some((candidate) => code === candidate || reason.message.includes(candidate));
+};
 const readWorkspaceState = () => {
   try {
     const value = JSON.parse(
@@ -674,6 +683,13 @@ export default function EngineeringProjectsPage() {
       );
       setStartupScanStatus((all) => ({ ...all, [target.id]: "" }));
     } catch (reason) {
+      if (isProjectBindingFailure(reason)) {
+        openImportBrowser(target);
+        setMessage(
+          "原目录授权已失效，请重新选择当前工程目录；确认前不会修改工程档案",
+        );
+        return;
+      }
       setMessage(
         `已授权目录重扫失败：${reason instanceof Error ? reason.message : String(reason)}；请使用“更换目录”重新定位，原结果未被覆盖`,
       );
