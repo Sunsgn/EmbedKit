@@ -32,4 +32,7 @@ test('keeps the routed runtime package manifest verifiable', async () => {
   const collected = await collectConstraintPackage(runtimeRoot)
   assert.ok(collected.files.has('.ai-engineering/RULES_INDEX.md'))
   assert.match(collected.files.get('.ai-engineering/VERSION.md').toString('utf8'), /规范版本：6\.1\.0/)
+  const general = collected.files.get('.ai-engineering/rules/01_通用工程开发约束.md').toString('utf8')
+  assert.match(general, /rg --files[\s\S]*按需读取相关片段/)
+  assert.match(general, /精确检索不足以判断[\s\S]*扩大读取范围/)
 })

@@ -33,6 +33,7 @@ test('collects supported sources in stable order and builds separated determinis
   assert.match(first, /导入工程只建立安全目录关联并生成合并约束/)
   assert.match(first, /只有用户当前任务命中相应专业时/)
   assert.match(first, /先给出运行或设计模型、资源影响、阻塞性未知项、方案和验证方法/)
+  assert.match(first, /优先用文件名、目录和符号检索定位目标[\s\S]*不得省略必要证据或门禁/)
   assert.match(first, /合并与冲突规则（MERGE）/)
   assert.match(first, /文件型工具适配入口（EMBEDKIT-FILE-ADAPTERS）/)
   assert.match(first, /运行时提示注入与文件匹配是相互独立的加载通道/)
