@@ -43,7 +43,7 @@
 | `.ai-engineering/project/TEST_PROFILE.md` | `da248f2f7911c5e7739b47ae2399e0030f78922418f59fa91129d756c16e442c` |
 | `.ai-engineering/project/TOOL_CAPABILITIES.md` | `fe92ee5e958872ba70f2d6a23339f8ce89051e5e0c30a69c90c188d75d3f06f1` |
 | `.ai-engineering/rules/00_规范效力与加载规则.md` | `763b9fd683a92b41ba46940d0667a98d555c707cf7b6dd21f12c781f1bc37a4c` |
-| `.ai-engineering/rules/01_通用工程开发约束.md` | `6a54e2261a630c63cd029878cc2ff340fdfc73719988772a05a6641620df3478` |
+| `.ai-engineering/rules/01_通用工程开发约束.md` | `65ad8fb24bebb5502d0ee0c3a5dea88858b88fa58d260c0cabc50ed26a0ef77c` |
 | `.ai-engineering/rules/02_安全与权限约束.md` | `b907701b5b5e5707747e8575588ebe405ed63a2971391e84320a835432caf922` |
 | `.ai-engineering/rules/03_证据与完成判定.md` | `4eebe2ceecd33592a94189ab9edd64219cd656d8dc096a6c96e3905fec02cf23` |
 | `.ai-engineering/rules/04_Git与变更管理.md` | `5fde22236c437241d7f8722915502d9760342b063daa080a772789429dbc01ec` |
