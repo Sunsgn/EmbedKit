@@ -1176,7 +1176,9 @@ export default function EngineeringProjectsPage() {
   };
 
   return (
-    <div className="h-full overflow-hidden p-3">
+    <div
+      className={`h-full p-3 ${workspaceOverlayOpen ? "overflow-visible" : "overflow-hidden"}`}
+    >
       <div className="mx-auto flex h-full max-w-[1920px] flex-col gap-2">
         <EngineeringWorkspaceChrome
           projects={projects}
