@@ -606,7 +606,7 @@ describe("EngineeringProjectsPage", () => {
     expect(
       await screen.findAllByRole("region", { name: "工程 AI 命令行对话" }),
     ).toHaveLength(2);
-    expect(screen.queryByRole("dialog", { name: "传感器工程工作区" })).not.toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "传感器工程工作区" })).toBeVisible();
     const tabs = screen.getByRole("navigation", { name: "已打开项目" });
     expect(
       within(tabs).getByRole("button", { name: "控制器工程" }),

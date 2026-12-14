@@ -506,7 +506,7 @@ export default function EngineeringProjectsPage() {
     const next = { ...item, lastOpenedAt: new Date().toISOString() };
     setSelectedId(item.id);
     setTab("assistant");
-    setWorkspaceOverlayOpen(false);
+    setWorkspaceOverlayOpen(true);
     setOpenProjectIds((ids) =>
       ids.includes(item.id) ? ids : [...ids, item.id].slice(-8),
     );
