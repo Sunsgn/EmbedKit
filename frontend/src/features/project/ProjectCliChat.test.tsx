@@ -277,18 +277,21 @@ describe("ProjectCliChat", () => {
     );
   });
 
-  it("keeps oversized prompts in the editor and reports an actionable local error", async () => {
+  it("sends prompts beyond the former character limit", async () => {
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
     const input = screen.getByRole("textbox", { name: "发送给命令行 AI" });
     fireEvent.change(input, { target: { value: "x".repeat(64_001) } });
     fireEvent.click(screen.getByRole("button", { name: "发送给命令行 AI" }));
-    expect(await screen.findByText(/64001 个字符.*超过 64000/)).toBeVisible();
-    expect(input).toHaveValue("x".repeat(64_001));
-    expect(sendAiCliMessage).not.toHaveBeenCalled();
+    await waitFor(() => expect(sendAiCliMessage).toHaveBeenCalledWith(
+      "session-1",
+      "x".repeat(64_001),
+      1_800_000,
+      "elevated",
+    ));
   });
 
-  it("includes the automatic correction prefix in the local prompt limit", async () => {
+  it("queues long correction prompts without a character limit", async () => {
     vi.mocked(sendAiCliMessage).mockReturnValue(new Promise(() => undefined));
     render(<ProjectCliChat project={project} binding={persistentBinding} />);
     await screen.findByText(/已自动连接当前工程/);
@@ -297,13 +300,8 @@ describe("ProjectCliChat", () => {
     fireEvent.click(screen.getByRole("button", { name: "发送给命令行 AI" }));
     fireEvent.change(input, { target: { value: "x".repeat(64_000) } });
     fireEvent.click(screen.getByRole("button", { name: "发送修正方向" }));
-    expect(
-      await screen.findByText(/当前修正方向发送后.*超过 64000/),
-    ).toBeVisible();
+    expect(await screen.findByText(/修正方向已排队/)).toBeVisible();
     expect(sendAiCliMessage).toHaveBeenCalledTimes(1);
-    expect(
-      screen.queryByText("修正方向已排队，不会暂停当前任务"),
-    ).not.toBeInTheDocument();
   });
 
   it("persists and sends the adjustable inactivity timeout", async () => {

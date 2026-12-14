@@ -491,7 +491,6 @@ test('classifies invalid prompts before starting a process', async () => {
   const processSpawner = () => { const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => {}; queueMicrotask(() => child.emit('close', 0)); return child; };
   const service = createAiCliService({ getDirectorySelection: () => ({ path: process.cwd() }), adapters: [adapter], processSpawner, platform: 'test' });
   await service.detectTools(); const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
-  await assert.rejects(() => service.sendMessage(session.id, 'x'.repeat(64_001)), error => error.code === 'AI_CLI_PROMPT_TOO_LARGE' && error.statusCode === 400 && /64001.*64000/.test(error.message));
   await assert.rejects(() => service.sendMessage(session.id, '   '), error => error.code === 'AI_CLI_PROMPT_EMPTY' && error.statusCode === 400);
   await assert.rejects(() => service.sendMessage(session.id, 'invalid\0prompt'), error => error.code === 'AI_CLI_PROMPT_INVALID_CHARACTER' && error.statusCode === 400);
   await assert.rejects(() => service.sendMessage(session.id, 'valid', 59_999), /60000-3600000/);

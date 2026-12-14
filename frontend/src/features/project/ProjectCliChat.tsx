@@ -25,7 +25,6 @@ import {
 import type { EngineeringProject } from "../../types/product";
 import type { ProjectLocalBinding } from "../../services/projectLocalBindings";
 import {
-  AI_CLI_PROMPT_MAX_CHARS,
   cancelAiCliMessage,
   closeAiCliSession,
   configureAiCliCredential,
@@ -811,12 +810,6 @@ export default function ProjectCliChat({
       "请分析附加图片中的工程内容，指出可核验细节、风险和不确定项。";
     setError("");
     const outgoingPrompt = running ? buildCorrectionPrompt(prompt) : prompt;
-    if (outgoingPrompt.length > AI_CLI_PROMPT_MAX_CHARS) {
-      setError(
-        `当前${running ? "修正方向" : "任务内容"}发送后为 ${outgoingPrompt.length} 个字符，超过 ${AI_CLI_PROMPT_MAX_CHARS} 字符上限；请删减或拆分后重试。`,
-      );
-      return;
-    }
     if (/\0/.test(outgoingPrompt)) {
       setError("任务内容包含不受支持的空字符，请移除后重试。");
       return;
@@ -1745,7 +1738,6 @@ export default function ProjectCliChat({
                 event.preventDefault();
                 void send();
               }}
-              maxLength={AI_CLI_PROMPT_MAX_CHARS}
               placeholder={
                 running
                   ? "当前任务继续运行；输入修正方向并发送，将自动排队"

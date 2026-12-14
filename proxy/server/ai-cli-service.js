@@ -2,7 +2,6 @@ import { createHash, randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { access, lstat, mkdir, realpath, rm, stat, writeFile } from 'fs/promises';
 import { delimiter, join } from 'path';
-import { AI_CLI_PROMPT_MAX_CHARS } from '../../contracts/agent-api.js';
 import { readCodexConfiguredModel, readCodexTurnModel } from './codex-session-model.js';
 import { MERGED_CONSTRAINT_PATH, mergedConstraintPromptPrefix } from './project-constraint-merged.js';
 
@@ -437,7 +436,6 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     prune(); const session = sessions.get(id); if (!session) throw new AiCliRequestError('AI CLI session is missing or expired', { code: 'AI_CLI_SESSION_MISSING', statusCode: 404 }); if (running.has(id)) throw new Error('AI CLI session already has a running request');
     const prompt = typeof promptValue === 'string' ? promptValue.trim() : '';
     if (!prompt) throw new AiCliRequestError('请输入至少 1 个非空白字符', { code: 'AI_CLI_PROMPT_EMPTY', statusCode: 400 });
-    if (prompt.length > AI_CLI_PROMPT_MAX_CHARS) throw new AiCliRequestError(`任务内容为 ${prompt.length} 个字符，超过 ${AI_CLI_PROMPT_MAX_CHARS} 字符上限；请删减或拆分后重试`, { code: 'AI_CLI_PROMPT_TOO_LARGE', statusCode: 400 });
     if (/\0/.test(prompt)) throw new AiCliRequestError('任务内容包含不受支持的空字符，请移除后重试', { code: 'AI_CLI_PROMPT_INVALID_CHARACTER', statusCode: 400 });
     const imageAttachments = await prepareAiCliImages(session.cwd, imageValue);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
