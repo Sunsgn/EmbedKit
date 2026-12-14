@@ -7,7 +7,7 @@ export interface ProjectConstraintInstallation {
   operationId: string
   packageDigest: string
   installedAt: string
-  mode?: 'entry-only' | 'full-package'
+  mode?: 'entry-only' | 'general' | 'embedded'
   createdFiles: number
   updatedEntries: number
   unchangedFiles: number
@@ -122,9 +122,13 @@ export function resolveProjectConstraintRecovery(operationId: string) {
   })
 }
 
-export function installProjectConstraints(selectionId: string, entryOnly = false) {
+export type ConstraintInstallMode = 'general' | 'embedded'
+
+export function installProjectConstraints(selectionId: string, modeOrEntryOnly: ConstraintInstallMode | boolean = 'embedded') {
+  const entryOnly = typeof modeOrEntryOnly === 'boolean' ? modeOrEntryOnly : false
+  const mode = typeof modeOrEntryOnly === 'boolean' ? 'embedded' : modeOrEntryOnly
   return requestAgentRoute<ProjectConstraintInstallation>(AGENT_ROUTES.projectConstraintInstall, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId, entryOnly }),
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ selectionId, entryOnly, mode }),
   })
 }
 

@@ -66,6 +66,7 @@ import {
 } from "../services/projectDirectory";
 import {
   installProjectConstraints,
+  type ConstraintInstallMode,
   rollbackProjectConstraints,
   type ProjectConstraintInstallation,
 } from "../services/projectConstraints";
@@ -251,6 +252,7 @@ export default function EngineeringProjectsPage() {
       "checking" | "ready" | "unavailable"
     >("checking");
   const prepareConstraintsRef = useRef(prepareConstraints);
+  const constraintModeRef = useRef<ConstraintInstallMode>('embedded');
   // Directory inventory is loaded from the project archive until the user requests a scan.
   const startupProjectIds = useRef<string[]>([]);
   const refreshedBindings = useRef(new Set<string>());
@@ -536,7 +538,9 @@ export default function EngineeringProjectsPage() {
     enabled && !value.constraintIntent
       ? { ...value, constraintIntent: createPortableConstraintIntent() }
       : value;
-  const setConstraintInstallChoice = (enabled: boolean) => {
+  const setConstraintInstallChoice = (mode: ConstraintInstallMode | 'none') => {
+    const enabled = mode !== 'none';
+    constraintModeRef.current = mode === 'none' ? 'general' : mode;
     prepareConstraintsRef.current = enabled;
     setPrepareConstraints(enabled);
   };
@@ -701,9 +705,9 @@ export default function EngineeringProjectsPage() {
           constraintWarning =
             "Local Agent 不支持约束文档安装，可更新本地助手后重试";
         else {
-          setMessage("正在生成 .ai/MERGED_CONSTRAINTS.md…");
+          setMessage("正在安装所选通用/嵌入式约束文档…");
           try {
-            installation = await installProjectConstraints(selectionId, true);
+            installation = await installProjectConstraints(selectionId, constraintModeRef.current);
             constraintOperationId = installation.operationId;
           } catch (reason) {
             const detail =
@@ -810,9 +814,9 @@ export default function EngineeringProjectsPage() {
           constraintWarning =
             "Local Agent 不支持约束文档安装，可更新本地助手后重试";
         else {
-          setMessage("正在扫描现有 AI 规则并生成 .ai/MERGED_CONSTRAINTS.md…");
+          setMessage("正在安装所选通用/嵌入式约束文档…");
           try {
-            installation = await installProjectConstraints(selectionId, true);
+            installation = await installProjectConstraints(selectionId, constraintModeRef.current);
             constraintOperationId = installation.operationId;
           } catch (reason) {
             const detail =
@@ -936,7 +940,7 @@ export default function EngineeringProjectsPage() {
     setShowCreate(true);
     setShowDirectoryBrowser(true);
   };
-  const continuePendingProjectAction = (installConstraints: boolean) => {
+  const continuePendingProjectAction = (installConstraints: ConstraintInstallMode | 'none') => {
     const action = pendingProjectAction;
     setConstraintInstallChoice(installConstraints);
     setPendingProjectAction(null);
@@ -995,7 +999,7 @@ export default function EngineeringProjectsPage() {
             "Local Agent 不支持新工程约束文档安装，请更新本地助手",
           );
         setMessage("目录已创建，正在校验并安装约束文档…");
-        installation = await installProjectConstraints(targetSelectionId);
+        installation = await installProjectConstraints(targetSelectionId, constraintModeRef.current);
         constraintOperationId = installation.operationId;
       }
       const next = prepareConstraintIntent(
@@ -1412,8 +1416,8 @@ export default function EngineeringProjectsPage() {
                             className={`mt-1 block ${binding?.constraintInstallation ? "text-green-300" : "text-yellow-300"}`}
                           >
                             {binding?.constraintInstallation
-                              ? `.ai/MERGED_CONSTRAINTS.md · ${binding.constraintInstallation.packageDigest.slice(0, 12)}…`
-                              : "未记录嵌入式约束安装"}
+                            ? `${binding.constraintInstallation.mode === "general" ? "AGENTS.md + .ai-engineering/通用约束" : binding.constraintInstallation.mode === "embedded" ? "AGENTS.md + .ai-engineering/嵌入式约束" : ".ai/MERGED_CONSTRAINTS.md"} · ${binding.constraintInstallation.packageDigest.slice(0, 12)}…`
+                              : "未记录约束安装"}
                           </b>
                         </p>
                       </div>

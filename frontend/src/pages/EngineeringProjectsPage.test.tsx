@@ -645,7 +645,7 @@ describe("EngineeringProjectsPage", () => {
     expect(scanBoundProject).not.toHaveBeenCalled();
     expect(scanSelectedProject).not.toHaveBeenCalled();
     expect(revokeLocalPath).toHaveBeenCalledWith("parent-1");
-    expect(installProjectConstraints).toHaveBeenCalledWith("parent-1", true);
+    expect(installProjectConstraints).toHaveBeenCalledWith("parent-1", "embedded");
     expect(saved).not.toHaveProperty("inventory");
   });
 
@@ -1295,7 +1295,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     ).not.toContain("D:\\projects");
     expect(revokeLocalPath).toHaveBeenCalledWith("parent-1");
     expect(revokeLocalPath).toHaveBeenCalledWith("target-1");
-    expect(installProjectConstraints).toHaveBeenCalledWith("target-1");
+    expect(installProjectConstraints).toHaveBeenCalledWith("target-1", "embedded");
     expect(rollbackProjectDirectory).not.toHaveBeenCalled();
   });
 

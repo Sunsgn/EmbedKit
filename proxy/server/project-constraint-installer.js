@@ -5,6 +5,23 @@ import { PROJECT_CONSTRAINT_ENTRY_FILES, mergeConstraintEntry } from './project-
 import { buildMergedConstraintDocument, collectMergedConstraintSources, MERGED_CONSTRAINT_PATH } from './project-constraint-merged.js'
 import { collectConstraintPackage, sha256 } from './project-constraint-package.js'
 
+export const CONSTRAINT_INSTALL_MODES = Object.freeze(['general', 'embedded'])
+const GENERAL_AGENTS = '# EmbedKit 通用工程约束入口\n\n开始或继续任务前，读取 `.ai-engineering/rules/00_规范效力与加载规则.md`，再按 `.ai-engineering/RULES_INDEX.md` 加载当前任务所需的通用规则。通用约束不代表构建、测试、硬件验证或发布已经通过。\n'
+const GENERAL_INDEX = '# 通用规则索引与任务路由\n\n本文件只定位跨项目通用规则，不包含芯片、RTOS、IDE、工具链或嵌入式专业规则。任务涉及具体平台或专业领域时，必须先取得项目事实和相应专业资料，不得由本索引猜测。\n\n| 任务 | 必须加载 |\n|---|---|\n| 软件、硬件、测试或工具变更 | `rules/00_规范效力与加载规则.md` 至当前适用的通用规则 |\n| 目录、状态、版本和交付 | `rules/04_Git与变更管理.md`、`rules/05_数据版本与兼容性.md` |\n\n未安装嵌入式专用约束时，不得把本文件解释为芯片、RTOS、IDE、工具链或硬件结论。\n'
+
+function selectFiles(files, mode) {
+  if (mode === 'embedded') return files
+  const selected = new Map()
+  for (const [path, content] of files) {
+    if (path === 'AGENTS.md') selected.set(path, Buffer.from(GENERAL_AGENTS, 'utf8'))
+    else if (path === '.ai-engineering/RULES_INDEX.md') selected.set(path, Buffer.from(GENERAL_INDEX, 'utf8'))
+    else if (path === '.ai-engineering/VERSION.md' || path.startsWith('.ai-engineering/rules/') || path.startsWith('.ai-engineering/templates/') || path.startsWith('.ai-engineering/installation/')) {
+      if (!path.endsWith('/PACKAGE_MANIFEST.md') && !path.endsWith('/MANIFEST.md')) selected.set(path, content)
+    } else if (path.startsWith('.ai-engineering/project-framework/')) selected.set(path, content)
+  }
+  return selected
+}
+
 async function pathInfo(path) { try { return await lstat(path) } catch (error) { if (error?.code === 'ENOENT') return null; throw error } }
 
 async function ensureParentDirectories(root, target, createdDirectories) {
@@ -37,12 +54,13 @@ export function createProjectConstraintInstaller({ sourceRoot, getSelection, now
   }
 
   return {
-    async install({ selectionId, entryOnly = false } = {}) {
+    async install({ selectionId, entryOnly = false, mode = 'embedded' } = {}) {
       if (typeof entryOnly !== 'boolean') throw new Error('Constraint entryOnly mode must be boolean')
+      if (!CONSTRAINT_INSTALL_MODES.includes(mode)) throw new Error(`Unsupported constraint installation mode: ${mode}`)
       prune(); if (operations.size >= maxOperations) throw new Error('Too many constraint installations are awaiting rollback expiry')
       const selection = getSelection(selectionId, 'directory'), root = resolve(selection.path), rootInfo = await lstat(root)
       if (!rootInfo.isDirectory() || rootInfo.isSymbolicLink()) throw new Error('Selected project root is not a direct directory')
-      const { files, packageDigest } = await collectConstraintPackage(resolve(sourceRoot), limits), plans = []
+      const collected = await collectConstraintPackage(resolve(sourceRoot), limits), files = selectFiles(collected.files, mode), packageDigest = sha256([...files].map(([path, content]) => `${path}\0${sha256(content)}`).join('\n')), plans = []
       let consideredFiles = 0
       if (entryOnly) {
         const sources = await collectMergedConstraintSources(root, { maxFileBytes, maxTotalBytes, managedSourceFiles: files })
@@ -87,7 +105,7 @@ export function createProjectConstraintInstaller({ sourceRoot, getSelection, now
       } catch (error) { await restore(applied, createdDirectories, false); throw error }
       const operationId = randomUUID(), installedAt = new Date(now()).toISOString()
       operations.set(operationId, { changes: applied, directories: createdDirectories, expiresAt: now() + operationTtlMs })
-      return { schemaVersion: 1, operationId, packageDigest, installedAt, mode: entryOnly ? 'entry-only' : 'full-package', createdFiles: applied.filter(item => item.original === null).length, updatedEntries: applied.filter(item => item.original !== null).length, unchangedFiles: consideredFiles - applied.length }
+      return { schemaVersion: 1, operationId, packageDigest, installedAt, mode: entryOnly ? 'entry-only' : mode, createdFiles: applied.filter(item => item.original === null).length, updatedEntries: applied.filter(item => item.original !== null).length, unchangedFiles: consideredFiles - applied.length }
     },
     async rollback(operationId) {
       prune(); const operation = operations.get(operationId)

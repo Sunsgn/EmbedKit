@@ -37,6 +37,18 @@ test('installs the verified package without replacing the project README and rol
   assert.deepEqual(await readdir(project), ['README.md'])
 })
 
+test('general mode installs only AGENTS and generic constraint documents', async t => {
+  const { installer, project } = await fixture(t)
+  const installed = await installer.install({ selectionId: 'project-1', mode: 'general' })
+  assert.equal(installed.mode, 'general')
+  assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /通用工程约束入口/)
+  assert.equal(await readFile(join(project, '.ai-engineering', 'rules', 'rule.md'), 'utf8'), '# Rule\n')
+  assert.equal(await readFile(join(project, '.ai-engineering', 'RULES_INDEX.md'), 'utf8').catch(() => null), null)
+  assert.equal(await readFile(join(project, '.github', 'copilot-instructions.md'), 'utf8').catch(() => null), null)
+  await installer.rollback(installed.operationId)
+  assert.deepEqual(await readdir(project), [])
+})
+
 test('merges a marked route into an existing AI entry and restores exact bytes', async t => {
   const { installer, project } = await fixture(t), original = '# User rules\r\n\r\nKeep this.\r\n'
   await writeFile(join(project, 'AGENTS.md'), original)

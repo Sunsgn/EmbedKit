@@ -7,7 +7,7 @@ export interface ProjectLocalBinding {
   bindingId?: string
   autoConnectAi?: boolean
   verifiedAt: string
-  constraintInstallation?: { packageDigest: string; installedAt: string; createdFiles: number; updatedEntries: number }
+  constraintInstallation?: { packageDigest: string; installedAt: string; mode?: 'entry-only' | 'general' | 'embedded'; createdFiles: number; updatedEntries: number }
 }
 
 function readBindings(storage: Storage = localStorage): ProjectLocalBinding[] {
@@ -16,7 +16,7 @@ function readBindings(storage: Storage = localStorage): ProjectLocalBinding[] {
     if (!Array.isArray(value)) return [];
     return value.filter((item): item is ProjectLocalBinding => Boolean(item) && typeof item === 'object' && typeof (item as ProjectLocalBinding).projectId === 'string' && typeof (item as ProjectLocalBinding).path === 'string' && ((item as ProjectLocalBinding).bindingId === undefined || typeof (item as ProjectLocalBinding).bindingId === 'string') && typeof (item as ProjectLocalBinding).verifiedAt === 'string').map(item => {
       const installation = item.constraintInstallation;
-      return { ...item, constraintInstallation: installation && typeof installation.packageDigest === 'string' && /^[a-f0-9]{64}$/.test(installation.packageDigest) && typeof installation.installedAt === 'string' && Number.isSafeInteger(installation.createdFiles) && Number.isSafeInteger(installation.updatedEntries) ? installation : undefined };
+      return { ...item, constraintInstallation: installation && typeof installation.packageDigest === 'string' && /^[a-f0-9]{64}$/.test(installation.packageDigest) && typeof installation.installedAt === 'string' && (!installation.mode || ['entry-only', 'general', 'embedded'].includes(installation.mode)) && Number.isSafeInteger(installation.createdFiles) && Number.isSafeInteger(installation.updatedEntries) ? installation : undefined };
     }).slice(0, MAX_BINDINGS);
   } catch { return []; }
 }
