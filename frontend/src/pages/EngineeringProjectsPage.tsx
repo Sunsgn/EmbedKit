@@ -5,10 +5,14 @@ import {
   BookOpen,
   Bot,
   Boxes,
+  Download,
+  FileUp,
   FolderOpen,
   FolderSearch,
   MonitorCog,
   Plus,
+  RefreshCw,
+  Search,
   ShieldCheck,
   Star,
   Trash2,
@@ -209,6 +213,7 @@ export default function EngineeringProjectsPage() {
     [openProjectIds, setOpenProjectIds] = useState<string[]>([]),
     [workspaceReady, setWorkspaceReady] = useState(false),
     [message, setMessage] = useState("");
+  const [projectSearch, setProjectSearch] = useState("");
   const [tab, setTab] = useState<EngineeringWorkspaceView>("assistant"),
     [agentState, setAgentState] = useState<AgentState>("checking"),
     [scanning, setScanning] = useState(false),
@@ -1322,6 +1327,21 @@ export default function EngineeringProjectsPage() {
                     扫描目录前确认是否生成 .ai/MERGED_CONSTRAINTS.md
                   </span>
                 </button>
+                <button
+                  aria-label="新建空白档案"
+                  onClick={addManualProject}
+                  className="rounded-xl border border-[#30363d] bg-[#111820] p-5 text-left"
+                >
+                  <Plus size={22} className="text-gray-400" />
+                  <b className="mt-3 block text-sm text-gray-200">新建空白档案</b>
+                  <span className="mt-1 block text-[10px] leading-5 text-gray-500">不绑定目录也可先建立可迁移的工程记录</span>
+                </button>
+                <label className="cursor-pointer rounded-xl border border-purple-500/30 bg-purple-500/10 p-5 text-left">
+                  <FileUp size={22} className="text-purple-400" />
+                  <b className="mt-3 block text-sm text-purple-200">导入 JSON 档案</b>
+                  <span className="mt-1 block text-[10px] leading-5 text-gray-500">恢复版本化工程记录，随后按需重新定位本机目录</span>
+                  <input aria-label="导入 JSON 档案" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProject(file); event.currentTarget.value = ""; }} />
+                </label>
               </div>
               <p className="mt-4 text-[10px] text-gray-600">
                 {agentState === "checking"
@@ -1701,16 +1721,40 @@ export default function EngineeringProjectsPage() {
                           当前项目：{project.name} · {binding?.path ?? "未绑定本机目录"}
                         </p>
                       </header>
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="flex min-w-64 flex-1 items-center gap-2 rounded-lg border border-[#30363d] bg-[#0d1117] px-3">
+                            <Search size={13} className="text-gray-600" />
+                            <input value={projectSearch} onChange={(event) => setProjectSearch(event.target.value)} placeholder="搜索项目、分组、标签或本机路径" className="min-w-0 flex-1 bg-transparent py-2 text-xs outline-none" />
+                          </label>
+                          <button onClick={() => setPendingProjectAction("create")} disabled={agentState === "checking" || scanning} className="flex items-center gap-1.5 rounded-lg border border-blue-500/30 px-3 py-2 text-xs text-blue-300 disabled:opacity-40"><FolderOpen size={13} />新建本地项目</button>
+                          <button onClick={() => setPendingProjectAction("import")} disabled={agentState !== "ready" || (!canBrowseDirectories && !canUseSystemPicker) || scanning} className="flex items-center gap-1.5 rounded-lg border border-green-500/30 px-3 py-2 text-xs text-green-300 disabled:opacity-40"><FolderSearch size={13} />导入已有项目</button>
+                          <button onClick={addManualProject} className="flex items-center gap-1.5 rounded-lg border border-[#30363d] px-3 py-2 text-xs text-gray-300"><Plus size={13} />新建空白档案</button>
+                          <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-[#30363d] px-3 py-2 text-xs text-gray-300"><FileUp size={13} />导入 JSON 档案<input aria-label="导入 JSON 档案" type="file" accept="application/json,.json" className="hidden" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importProject(file); event.currentTarget.value = ""; }} /></label>
+                        </div>
+                        <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                          {projects.filter((item) => `${item.name} ${getProjectLocalBinding(item.id)?.path ?? ""} ${item.group ?? ""} ${item.tags.join(" ")}`.toLocaleLowerCase().includes(projectSearch.trim().toLocaleLowerCase())).map((item) => (
+                            <button key={item.id} aria-label={`${item.name}${openProjectIds.includes(item.id) ? "已打开" : item.source?.kind === "local-directory" ? "本地" : "档案"}`} onClick={() => openProject(item)} className={`rounded-lg border p-3 text-left ${item.id === project.id ? "border-blue-500/40 bg-blue-500/10" : "border-[#30363d] bg-[#0d1117] hover:border-[#484f58]"}`}>
+                              <b className="block truncate text-xs text-gray-200">{item.name}</b>
+                              <small className="mt-1 block break-all text-[9px] text-gray-600">{getProjectLocalBinding(item.id)?.path ?? "未绑定本机目录"}</small>
+                            </button>
+                          ))}
+                        </div>
+                      </section>
+                      <section className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
+                        <h3 className="mb-3 text-xs font-semibold text-gray-400">当前项目操作</h3>
+                        <div className="grid gap-3 sm:grid-cols-2">
                         <button
+                          aria-label="更新目录清单"
                           onClick={() => void rescanProject(project)}
                           disabled={!canBrowseDirectories && !canUseSystemPicker || scanning}
                           className="rounded-xl border border-blue-500/25 bg-blue-500/5 p-4 text-left disabled:opacity-40"
                         >
-                          <b className="text-sm text-blue-200">更新目录清单</b>
+                          <b className="flex items-center gap-2 text-sm text-blue-200"><RefreshCw size={14} />更新目录清单</b>
                           <span className="mt-1 block text-xs text-gray-500">重新读取已授权目录；授权失效时引导重新选择。</span>
                         </button>
                         <button
+                          aria-label="更换项目目录"
                           onClick={() => openImportBrowser(project)}
                           disabled={!canBrowseDirectories && !canUseSystemPicker || scanning}
                           className="rounded-xl border border-green-500/25 bg-green-500/5 p-4 text-left disabled:opacity-40"
@@ -1719,20 +1763,23 @@ export default function EngineeringProjectsPage() {
                           <span className="mt-1 block text-xs text-gray-500">显式选择新目录并保留现有工程档案与历史证据。</span>
                         </button>
                         <button
+                          aria-label="导出项目档案"
                           onClick={downloadProject}
                           className="rounded-xl border border-purple-500/25 bg-purple-500/5 p-4 text-left"
                         >
-                          <b className="text-sm text-purple-200">导出项目档案</b>
+                          <b className="flex items-center gap-2 text-sm text-purple-200"><Download size={14} />导出项目档案</b>
                           <span className="mt-1 block text-xs text-gray-500">导出可迁移的版本化工程记录，不包含本机授权令牌。</span>
                         </button>
                         <button
+                          aria-label="删除当前项目记录"
                           onClick={() => void removeProject()}
                           className="rounded-xl border border-red-500/25 bg-red-500/5 p-4 text-left"
                         >
                           <b className="text-sm text-red-200">删除当前项目记录</b>
                           <span className="mt-1 block text-xs text-gray-500">明确确认后删除档案并撤销本机目录绑定。</span>
                         </button>
-                      </div>
+                        </div>
+                      </section>
                     </div>
                   </section>
                 )}

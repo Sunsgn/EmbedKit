@@ -234,11 +234,8 @@ describe("EngineeringProjectsPage", () => {
     expect(projectCenterMenu).toHaveClass("text-black");
     fireEvent.click(projectCenterMenu);
     fireEvent.click(screen.getByRole("button", { name: "项目" }));
-    expect(screen.getByRole("button", { name: "项目" })).toHaveAttribute(
-      "aria-expanded",
-      "true",
-    );
     expect(screen.getByRole("button", { name: "新建空白档案" })).toBeVisible();
+    fireEvent.click(projectCenterMenu);
     fireEvent.click(screen.getByRole("button", { name: "项目概览" }));
     expect(
       screen.getByRole("region", { name: "工程接入分层" }),
@@ -1443,9 +1440,7 @@ it("does not prompt for a larger scan when a record contains truncated inventory
     await screen.findAllByText("控制器工程");
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
     fireEvent.click(screen.getByRole("button", { name: "项目" }));
-    const input = document.querySelector(
-      'input[type="file"]',
-    ) as HTMLInputElement;
+    const input = screen.getByLabelText("导入 JSON 档案") as HTMLInputElement;
     const archive = new File(
       [createEngineeringProjectArchive(createEngineeringProject("Imported"))],
       "project.json",

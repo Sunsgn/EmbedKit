@@ -198,15 +198,12 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                 <div className="border-b border-[#30363d] p-2">
                   <button
                     type="button"
-                    aria-expanded={menuSection === "projects"}
-                    onClick={() => setMenuSection("projects")}
-                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs ${menuSection === "projects" ? "bg-blue-500/10 text-blue-200" : "text-gray-400 hover:bg-white/5"}`}
+                    aria-label="项目"
+                    onClick={() => choose(() => props.onSelectView("management"))}
+                    className="flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-xs text-gray-400 hover:bg-white/5"
                   >
-                    <span>项目</span>
-                    <ChevronDown
-                      size={13}
-                      className={menuSection === "projects" ? "rotate-180" : ""}
-                    />
+                    <span>项目配置</span>
+                    <FolderOpen size={13} />
                   </button>
                 </div>
                 {menuSection === "projects" && <div className="border-b border-[#30363d] p-3">
