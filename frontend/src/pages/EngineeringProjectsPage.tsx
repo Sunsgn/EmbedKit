@@ -1232,7 +1232,11 @@ export default function EngineeringProjectsPage() {
           onOpenProject={openProject}
           onCloseProject={closeProjectTab}
           onSelectView={(view) => {
-            if (view === "automation" || view === "management")
+            if (
+              view === "assistant" ||
+              view === "automation" ||
+              view === "management"
+            )
               openWorkspaceOverlay(view);
             else {
               setTab(view);
@@ -1271,19 +1275,6 @@ export default function EngineeringProjectsPage() {
           aria-label={workspaceOverlayOpen ? `${project?.name ?? "项目"}工作区` : undefined}
           className={`relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117] ${workspaceOverlayOpen ? "shadow-2xl shadow-black/60" : ""}`}
         >
-          {workspaceOverlayOpen && (
-            <button
-              type="button"
-              aria-label="关闭项目工作区"
-              onClick={() => {
-                setWorkspaceOverlayOpen(false);
-                setTab("assistant");
-              }}
-              className="absolute right-3 top-3 z-20 rounded border border-[#30363d] bg-[#161b22] px-3 py-1.5 text-xs text-gray-300 hover:border-blue-500/50 hover:text-white"
-            >
-              返回首页
-            </button>
-          )}
           {!project ? (
             <div className="flex h-full min-h-[520px] flex-col items-center justify-center p-8 text-center">
               <span className="mb-4 rounded-2xl bg-blue-500/10 p-4 text-blue-400">
