@@ -12,7 +12,7 @@ export interface AiCliAuthStatus { schemaVersion: 1; toolId: string; command: st
 export interface AiCliAuthLaunch { schemaVersion: 1; toolId: string; command: string; launchedAt: string }
 export type AiCliAccessMode = 'read-only' | 'workspace-write' | 'elevated';
 export interface AiCliActivity { phase: string; startedAt: string; lastOutputAt: string; outputBytes: number; preview?: string }
-export interface AiCliSession { id: string; toolId: string; toolName: string; model?: string; actualModel?: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; additionalDirectoryCount?: number; activity?: AiCliActivity; lastMessage?: { role: 'assistant'; content: string } }
+export interface AiCliSession { id: string; toolId: string; toolName: string; model?: string; actualModel?: string; state: 'ready' | 'running'; createdAt: string; updatedAt: string; expiresAt: string; turnCount: number; accessMode?: AiCliAccessMode; constraintsPath?: string; cwd?: string; execution?: { transport: 'local-agent-cli'; interactive: false; approvalPolicy: 'never'; sandbox: string }; additionalDirectoryCount?: number; activity?: AiCliActivity; lastMessage?: { role: 'assistant'; content: string } }
 export interface AiCliImage { mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; dataUrl: string }
 export const listAiCliTools = () => agentRequest<{ schemaVersion: 1; tools: Array<AiCliTool> }>(agentPaths.aiCliTools);
 export const discoverAiCliModels = (toolId: string) => agentRequest<AiCliModelDiscovery>(agentPaths.aiCliModels(toolId), { method: 'POST' });

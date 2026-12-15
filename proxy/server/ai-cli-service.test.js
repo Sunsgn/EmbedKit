@@ -288,6 +288,8 @@ test('runs a registered AI CLI with stdin, shell disabled and the authorized dir
     const session = await service.createSession({ toolId: 'test-cli', directorySelectionId: 'selection-1' });
     const result = await service.sendMessage(session.id, 'inspect this project');
     assert.match(result.message.content, /^reply:inspect this project/); assert.equal(result.session.turnCount, 1);
+    assert.equal(result.session.cwd, directory);
+    assert.deepEqual(result.session.execution, { transport: 'local-agent-cli', interactive: false, approvalPolicy: 'never', sandbox: 'workspace-write' });
     assert.equal(session.accessMode, 'workspace-write');
     assert.equal(calls[1].options.cwd, directory); assert.equal(calls[1].options.shell, false); assert.equal(calls[1].args.includes('inspect this project'), false);
   } finally { await rm(directory, { recursive: true, force: true }); }

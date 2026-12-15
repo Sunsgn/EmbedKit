@@ -30,6 +30,11 @@ const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
 2. 涉及两个及以上对象、方案或结果对比时，使用 Markdown 表格，列出对比项、差异、依据和建议。
 3. 明确区分已验证结论、基于证据的推断、未知项与后续验证方法；不要把推断写成已验证事实。
 4. 结论保持可执行，并尽量附源码、日志、命令或原始数据位置。`;
+const ENGINEERING_EXECUTION_PROMPT = `工程分析执行要求：
+1. 先确认当前工作目录、项目约束和可用工具；需要证据时先读取或执行，再下结论。
+2. 优先使用本地工程文件、Git 状态、构建产物和测试结果，不得用通用知识替代可获得的工程证据。
+3. 若工具受沙箱、权限、文件缺失或命令失败影响，必须报告阻塞原因和未验证范围，不得假装已经检查。
+4. 结论中分别列出已验证事实、基于证据的推断、未知项和可执行的后续验证命令。`;
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
 const reportedModel = value => typeof value === 'string' && AI_CLI_MODEL_PATTERN.test(value) ? value : '';
@@ -297,7 +302,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   };
   const publicSession = session => {
     const execution = running.get(session.id);
-    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, actualModel: session.actualModel || undefined, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, additionalDirectoryCount: session.additionalCwds.length, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
+    return { id: session.id, toolId: session.toolId, toolName: session.toolName, model: session.model, actualModel: session.actualModel || undefined, state: execution ? 'running' : 'ready', createdAt: session.createdAt, updatedAt: session.updatedAt, expiresAt: new Date(session.expiresAt).toISOString(), turnCount: session.turnCount, accessMode: session.accessMode, constraintsPath: session.constraintsPath || undefined, cwd: session.cwd, execution: { transport: 'local-agent-cli', interactive: false, approvalPolicy: 'never', sandbox: session.accessMode === 'elevated' ? 'danger-full-access' : session.accessMode }, additionalDirectoryCount: session.additionalCwds.length, lastMessage: session.lastMessage || undefined, ...(execution ? { activity: { phase: execution.phase, startedAt: execution.startedAt, lastOutputAt: execution.lastOutputAt, outputBytes: execution.outputBytes, preview: execution.preview } } : {}) };
   };
   const prune = () => { const timestamp = now(); for (const [id, session] of sessions) if (session.expiresAt <= timestamp && !running.has(id)) sessions.delete(id); };
   const reserveSessionSlot = () => {
@@ -446,7 +451,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const imageAttachments = await prepareAiCliImages(session.cwd, imageValue);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
     for (const path of session.additionalCwds) await assertAdditionalDirectory(path);
-    const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}${imageAttachments.prompt}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
+    const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}${imageAttachments.prompt}\n\n${ENGINEERING_EXECUTION_PROMPT}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
