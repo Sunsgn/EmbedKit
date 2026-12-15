@@ -249,8 +249,13 @@ describe("EngineeringProjectsPage", () => {
     expect(
       screen.getByRole("dialog", { name: "控制器工程工作区" }),
     ).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
-    fireEvent.click(screen.getByRole("button", { name: "AI 对话" }));
+    expect(
+      screen.getByRole("region", { name: "工程 AI 命令行对话" }),
+    ).toBeVisible();
+    fireEvent.mouseDown(screen.getByTestId("workspace-overlay-backdrop"));
+    expect(
+      screen.queryByRole("dialog", { name: "控制器工程工作区" }),
+    ).not.toBeInTheDocument();
     expect(
       screen.getByRole("region", { name: "工程 AI 命令行对话" }),
     ).toBeVisible();
@@ -264,7 +269,7 @@ describe("EngineeringProjectsPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "工程中心菜单" }));
     fireEvent.click(screen.getByRole("button", { name: "项目配置" }));
     expect(
-      screen.getByRole("region", { name: "项目配置工作区" }),
+      screen.getByRole("dialog", { name: "控制器工程工作区" }),
     ).toBeVisible();
     expect(
       screen.getByRole("dialog", { name: "控制器工程工作区" }),
@@ -613,13 +618,9 @@ describe("EngineeringProjectsPage", () => {
     expect(
       await screen.findAllByRole("region", { name: "工程 AI 命令行对话" }),
     ).toHaveLength(2);
-    const switchedWorkspace = screen.getByRole("dialog", {
-      name: "传感器工程工作区",
-    });
-    expect(switchedWorkspace).toBeVisible();
-    expect(switchedWorkspace.parentElement).toHaveClass("fixed", "inset-0");
-    expect(switchedWorkspace.parentElement).toHaveClass("max-w-none");
-    expect(switchedWorkspace.parentElement).toHaveClass("lg:left-64");
+    expect(
+      screen.queryByRole("dialog", { name: "传感器工程工作区" }),
+    ).not.toBeInTheDocument();
     const tabs = screen.getByRole("navigation", { name: "已打开项目" });
     expect(
       within(tabs).getByRole("button", { name: "控制器工程" }),

@@ -524,7 +524,8 @@ export default function EngineeringProjectsPage() {
   const openProject = (item: EngineeringProject) => {
     const next = { ...item, lastOpenedAt: new Date().toISOString() };
     setSelectedId(item.id);
-    openWorkspaceOverlay("assistant");
+    setTab("assistant");
+    setWorkspaceOverlayOpen(false);
     setOpenProjectIds((ids) =>
       ids.includes(item.id) ? ids : [...ids, item.id].slice(-8),
     );
@@ -544,7 +545,9 @@ export default function EngineeringProjectsPage() {
       ids.includes(id) ? ids : [...ids, id].slice(-8),
     );
     setTab(view);
-    setWorkspaceOverlayOpen(view === "automation");
+    setWorkspaceOverlayOpen(
+      view === "automation" || view === "management",
+    );
   };
   const closeProjectTab = (id: string) => {
     setOpenProjectIds((ids) => {
@@ -1201,11 +1204,9 @@ export default function EngineeringProjectsPage() {
   };
 
   return (
-    <div
-      className={`h-full p-3 ${workspaceOverlayOpen ? "overflow-visible" : "overflow-hidden"}`}
-    >
+    <div className="h-full overflow-hidden p-3">
       <div
-        className={`mx-auto flex h-full max-w-[1920px] flex-col gap-2 ${workspaceOverlayOpen ? "fixed inset-0 z-40 max-w-none bg-[#0d1117] p-3 lg:left-64" : ""}`}
+        className="mx-auto flex h-full max-w-[1920px] flex-col gap-2"
       >
         <EngineeringWorkspaceChrome
           projects={projects}
@@ -1232,11 +1233,7 @@ export default function EngineeringProjectsPage() {
           onOpenProject={openProject}
           onCloseProject={closeProjectTab}
           onSelectView={(view) => {
-            if (
-              view === "assistant" ||
-              view === "automation" ||
-              view === "management"
-            )
+            if (view === "automation" || view === "management")
               openWorkspaceOverlay(view);
             else {
               setTab(view);
@@ -1270,11 +1267,7 @@ export default function EngineeringProjectsPage() {
             {startupScanStatus[project.id]}
           </p>
         )}
-        <main
-          role={workspaceOverlayOpen ? "dialog" : undefined}
-          aria-label={workspaceOverlayOpen ? `${project?.name ?? "项目"}工作区` : undefined}
-          className={`relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117] ${workspaceOverlayOpen ? "shadow-2xl shadow-black/60" : ""}`}
-        >
+        <main className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117]">
           {!project ? (
             <div className="flex h-full min-h-[520px] flex-col items-center justify-center p-8 text-center">
               <span className="mb-4 rounded-2xl bg-blue-500/10 p-4 text-blue-400">
@@ -1351,9 +1344,9 @@ export default function EngineeringProjectsPage() {
           ) : (
             <>
               <div
-                className={`h-full ${tab === "assistant" ? "p-3" : "space-y-4 overflow-y-auto p-4 scrollbar-thin"}`}
+                className={`h-full ${tab === "assistant" || workspaceOverlayOpen ? "p-3" : "space-y-4 overflow-y-auto p-4 scrollbar-thin"}`}
               >
-                {tab !== "assistant" && (
+                {tab !== "assistant" && !workspaceOverlayOpen && (
                   <div className="flex items-center gap-3 border-b border-[#30363d] pb-3">
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-2">
@@ -1665,7 +1658,8 @@ export default function EngineeringProjectsPage() {
                     <div
                       key={id}
                       className={
-                        tab === "assistant" && id === project.id
+                        (tab === "assistant" || workspaceOverlayOpen) &&
+                        id === project.id
                           ? "h-full"
                           : "hidden"
                       }
@@ -1691,19 +1685,49 @@ export default function EngineeringProjectsPage() {
                   ) : null;
                 })}
                 {tab === "automation" && (
-                  <ProjectAutomationPanel
-                    key={project.id}
-                    project={project}
-                    binding={binding}
-                    supported={inspectionSupported}
-                    workflowControlSupported={workflowControlSupported}
-                    calendarSupported={calendarSupported}
-                  />
+                  <div
+                    data-testid="workspace-overlay-backdrop"
+                    className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-4 sm:p-6"
+                    onMouseDown={(event) => {
+                      if (event.target === event.currentTarget) {
+                        setWorkspaceOverlayOpen(false);
+                        setTab("assistant");
+                      }
+                    }}
+                  >
+                    <div
+                      role="dialog"
+                      aria-modal="true"
+                      aria-label={`${project.name}工作区`}
+                      className="h-full w-full max-w-6xl overflow-hidden rounded-xl border border-[#30363d] bg-[#0d1117] shadow-2xl shadow-black/70"
+                    >
+                      <ProjectAutomationPanel
+                        key={project.id}
+                        project={project}
+                        binding={binding}
+                        supported={inspectionSupported}
+                        workflowControlSupported={workflowControlSupported}
+                        calendarSupported={calendarSupported}
+                      />
+                    </div>
+                  </div>
                 )}
                 {tab === "management" && (
+                  <div
+                    data-testid="workspace-overlay-backdrop"
+                    className="absolute inset-0 z-30 flex items-center justify-center bg-black/60 p-4 sm:p-6"
+                    onMouseDown={(event) => {
+                      if (event.target === event.currentTarget) {
+                        setWorkspaceOverlayOpen(false);
+                        setTab("assistant");
+                      }
+                    }}
+                  >
                   <section
-                    aria-label="项目配置工作区"
-                    className="h-full overflow-y-auto p-4 scrollbar-thin"
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label={`${project.name}工作区`}
+                    className="h-full w-full max-w-6xl overflow-y-auto rounded-xl border border-[#30363d] bg-[#0d1117] p-4 shadow-2xl shadow-black/70 scrollbar-thin"
                   >
                     <div className="mx-auto max-w-5xl space-y-4">
                       <header className="rounded-xl border border-[#30363d] bg-[#111820] p-4">
@@ -1773,6 +1797,7 @@ export default function EngineeringProjectsPage() {
                       </section>
                     </div>
                   </section>
+                  </div>
                 )}
                 {tab === "details" && (
                   <>
