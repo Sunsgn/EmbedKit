@@ -25,10 +25,16 @@ const MAX_AI_CLI_IMAGES = 4;
 const MAX_AI_CLI_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_AI_CLI_IMAGE_TOTAL_BYTES = 12 * 1024 * 1024;
 const AI_CLI_IMAGE_TYPES = new Map([['image/png', '.png'], ['image/jpeg', '.jpg'], ['image/webp', '.webp']]);
-const RESPONSE_ORGANIZATION_PROMPT = '使用简洁 Markdown；需要比较时使用表格；区分已验证事实、推断和未知，并给出可执行的下一步。';
 // Keep this per-turn prompt deliberately short. The detailed rules already live
 // in the merged project constraints; this is only a compact execution gate.
-const ENGINEERING_EXECUTION_PROMPT = '工程证据门禁：需要证据时先读取/执行；优先使用当前工程、Git、构建产物和测试结果；失败或受限须说明；区分事实、推断、未知和验证命令。';
+const ENGINEERING_EXECUTION_PROMPT = '需要证据时先读取/执行；失败或受限须说明；不要把推断写成事实。';
+const EVIDENCE_TASK_PATTERN = /工程|源码|日志|故障|失败|测试|构建|诊断|验证|检查|原因|修复|优化|运行|inspect|analy[sz]e|debug|test|build|check/u;
+const REPORT_TASK_PATTERN = /比较|对比|方案|差异|报告|归档|导出/u;
+const promptGuidance = prompt => {
+  const evidence = EVIDENCE_TASK_PATTERN.test(prompt);
+  const report = REPORT_TASK_PATTERN.test(prompt);
+  return `${evidence ? `\n${ENGINEERING_EXECUTION_PROMPT}` : ''}${report ? '\n需要比较或交付时使用简洁 Markdown；比较对象使用表格，并给出可执行建议。' : ''}`;
+};
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
 const reportedModel = value => typeof value === 'string' && AI_CLI_MODEL_PATTERN.test(value) ? value : '';
@@ -448,7 +454,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const constraintPrompt = session.constraintsPath && session.turnCount === 0
       ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n`
       : '';
-    const effectivePrompt = `${constraintPrompt}${prompt}${imageAttachments.prompt}\n\n${ENGINEERING_EXECUTION_PROMPT}\n${RESPONSE_ORGANIZATION_PROMPT}`;
+    const effectivePrompt = `${constraintPrompt}${prompt}${imageAttachments.prompt}${promptGuidance(prompt)}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);

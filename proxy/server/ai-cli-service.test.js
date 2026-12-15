@@ -423,8 +423,7 @@ test('loads the merged project rule for every task and exposes it on the session
     assert.match(received, /继续读取 rules\/00_规范效力与加载规则\.md 和 RULES_INDEX\.md/);
     assert.match(received, /实现前先给出运行或设计模型、项目证据、资源影响、阻塞性未知项、方案和验证方法/);
     assert.match(received, /用户任务：\ninspect this project/);
-    assert.match(received, /使用简洁 Markdown/);
-    assert.match(received, /需要比较时使用表格/);
+    assert.match(received, /需要证据时先读取\/执行/);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
