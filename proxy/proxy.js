@@ -20,6 +20,7 @@ import { createProjectConstraintInstaller } from './server/project-constraint-in
 import { createDirectoryBrowserService } from './server/directory-browser-service.js';
 import { createFileSelectionService } from './server/file-selection-service.js';
 import { createProjectBindingService } from './server/project-binding-service.js';
+import { createProjectPathService } from './server/project-path-service.js';
 import { createProjectInspectionService } from './server/project-inspection-service.js';
 import { createElfAnalysisService } from './server/elf-analysis-service.js';
 import { createSerialSessionService, receiveSerialData, validateSerialOptions } from './server/serial-session-service.js';
@@ -218,6 +219,7 @@ const fileSelectionService = createFileSelectionService({
   ttlMs: FILE_SELECTION_TTL_MS,
 });
 const projectBindingService = createProjectBindingService({ stateFile: PROJECT_BINDING_STATE_FILE, legacyStateFiles: [LEGACY_PROJECT_BINDING_STATE_FILE] });
+const projectPathService = createProjectPathService({ resolveProjectBinding: projectBindingService.resolve });
 const aiCliCredentialStore = createAiCliCredentialStore({ stateRoot: join(AGENT_DATA_ROOT, 'ai-cli-credentials') });
 const aiCliService = createAiCliService({ getDirectorySelection: fileSelectionService.getSelection, resolveProjectBinding: projectBindingService.resolve, credentialStore: aiCliCredentialStore });
 const inspectionAiSessions = new Map();
@@ -341,6 +343,7 @@ registerFileAnalysisRoutes(agentRouter, {
     return projectBindingService.create(fileSelectionService.getSelection(body.selectionId, 'directory').path);
   },
   getProjectBinding: projectBindingService.get,
+  openProjectPath: bindingId => projectPathService.open(bindingId),
   revokeProjectBinding: projectBindingService.revoke,
   createProjectDirectory: async req => projectDirectoryService.create(await readJSONBody(req)),
   rollbackProjectDirectory: projectDirectoryService.rollback,

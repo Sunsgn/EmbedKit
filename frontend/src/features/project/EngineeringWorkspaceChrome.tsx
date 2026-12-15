@@ -53,6 +53,7 @@ interface Props {
   onImportArchive: (file: File) => void;
   onRescan: () => void;
   onRelocate: () => void;
+  onOpenPath: () => void;
   onExport: () => void;
   onDelete: () => void;
 }
@@ -313,6 +314,15 @@ export default function EngineeringWorkspaceChrome(props: Props) {
                     >
                       <FolderSearch size={13} />
                       更换项目目录
+                    </button>
+                    <button
+                      aria-label="打开项目路径"
+                      onClick={() => choose(props.onOpenPath)}
+                      disabled={!props.canImport || props.busy}
+                      className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs text-gray-400 hover:bg-white/5 disabled:opacity-40"
+                    >
+                      <FolderOpen size={13} />
+                      打开项目路径
                     </button>
                     <button
                       onClick={() => choose(props.onExport)}

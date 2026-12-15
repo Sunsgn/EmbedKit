@@ -68,6 +68,7 @@ import {
   createProjectDirectory,
   rollbackProjectDirectory,
 } from "../services/projectDirectory";
+import { openProjectPath } from "../services/projectPath";
 import {
   installProjectConstraints,
   type ConstraintInstallMode,
@@ -523,9 +524,13 @@ export default function EngineeringProjectsPage() {
   };
   const openProject = (item: EngineeringProject) => {
     const next = { ...item, lastOpenedAt: new Date().toISOString() };
+    const localBinding = getProjectLocalBinding(item.id);
     setSelectedId(item.id);
-    setTab("assistant");
-    setWorkspaceOverlayOpen(false);
+    // An archived/local project without a current binding cannot start the
+    // local-agent assistant. Open its management view so the user gets an
+    // actionable rebind entry instead of an apparently inert click.
+    setTab(localBinding?.bindingId ? "assistant" : "management");
+    setWorkspaceOverlayOpen(!localBinding?.bindingId);
     setOpenProjectIds((ids) =>
       ids.includes(item.id) ? ids : [...ids, item.id].slice(-8),
     );
@@ -1258,6 +1263,14 @@ export default function EngineeringProjectsPage() {
           }}
           onRelocate={() => {
             if (project) openImportBrowser(project);
+          }}
+          onOpenPath={() => {
+            const bindingId = project ? getProjectLocalBinding(project.id)?.bindingId : undefined;
+            if (!bindingId) {
+              setMessage("当前项目尚未绑定可用的本机目录，请先导入或定位项目目录");
+              return;
+            }
+            void openProjectPath(bindingId).then(() => setMessage("已打开项目路径")).catch((reason) => setMessage(`打开项目路径失败：${reason instanceof Error ? reason.message : String(reason)}`));
           }}
           onExport={downloadProject}
           onDelete={() => void removeProject()}
