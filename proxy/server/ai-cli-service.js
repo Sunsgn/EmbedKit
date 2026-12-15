@@ -30,11 +30,9 @@ const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
 2. 涉及两个及以上对象、方案或结果对比时，使用 Markdown 表格，列出对比项、差异、依据和建议。
 3. 明确区分已验证结论、基于证据的推断、未知项与后续验证方法；不要把推断写成已验证事实。
 4. 结论保持可执行，并尽量附源码、日志、命令或原始数据位置。`;
-const ENGINEERING_EXECUTION_PROMPT = `工程分析执行要求：
-1. 先确认当前工作目录、项目约束和可用工具；需要证据时先读取或执行，再下结论。
-2. 优先使用本地工程文件、Git 状态、构建产物和测试结果，不得用通用知识替代可获得的工程证据。
-3. 若工具受沙箱、权限、文件缺失或命令失败影响，必须报告阻塞原因和未验证范围，不得假装已经检查。
-4. 结论中分别列出已验证事实、基于证据的推断、未知项和可执行的后续验证命令。`;
+// Keep this per-turn prompt deliberately short. The detailed rules already live
+// in the merged project constraints; this is only a compact execution gate.
+const ENGINEERING_EXECUTION_PROMPT = '工程证据门禁：需要证据时先读取/执行；优先使用当前工程、Git、构建产物和测试结果；失败或受限须说明；区分事实、推断、未知和验证命令。';
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
 const reportedModel = value => typeof value === 'string' && AI_CLI_MODEL_PATTERN.test(value) ? value : '';
