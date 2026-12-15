@@ -25,11 +25,7 @@ const MAX_AI_CLI_IMAGES = 4;
 const MAX_AI_CLI_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_AI_CLI_IMAGE_TOTAL_BYTES = 12 * 1024 * 1024;
 const AI_CLI_IMAGE_TYPES = new Map([['image/png', '.png'], ['image/jpeg', '.jpg'], ['image/webp', '.webp']]);
-const RESPONSE_ORGANIZATION_PROMPT = `答复呈现要求：
-1. 使用 Markdown 分节整理最终结果，并提供“结论”或“结论摘要”章节。
-2. 涉及两个及以上对象、方案或结果对比时，使用 Markdown 表格，列出对比项、差异、依据和建议。
-3. 明确区分已验证结论、基于证据的推断、未知项与后续验证方法；不要把推断写成已验证事实。
-4. 结论保持可执行，并尽量附源码、日志、命令或原始数据位置。`;
+const RESPONSE_ORGANIZATION_PROMPT = '使用简洁 Markdown；需要比较时使用表格；区分已验证事实、推断和未知，并给出可执行的下一步。';
 // Keep this per-turn prompt deliberately short. The detailed rules already live
 // in the merged project constraints; this is only a compact execution gate.
 const ENGINEERING_EXECUTION_PROMPT = '工程证据门禁：需要证据时先读取/执行；优先使用当前工程、Git、构建产物和测试结果；失败或受限须说明；区分事实、推断、未知和验证命令。';
@@ -449,7 +445,10 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const imageAttachments = await prepareAiCliImages(session.cwd, imageValue);
     if (session.constraintsPath) session.constraintsPath = await resolveMergedConstraintPath(session.cwd, true);
     for (const path of session.additionalCwds) await assertAdditionalDirectory(path);
-    const effectivePrompt = `${session.constraintsPath ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n${prompt}` : prompt}${imageAttachments.prompt}\n\n${ENGINEERING_EXECUTION_PROMPT}\n\n${RESPONSE_ORGANIZATION_PROMPT}`;
+    const constraintPrompt = session.constraintsPath && session.turnCount === 0
+      ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n`
+      : '';
+    const effectivePrompt = `${constraintPrompt}${prompt}${imageAttachments.prompt}\n\n${ENGINEERING_EXECUTION_PROMPT}\n${RESPONSE_ORGANIZATION_PROMPT}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
