@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { access, lstat, mkdir, realpath, rm, stat, writeFile } from 'fs/promises';
-import { delimiter, join } from 'path';
+import { delimiter, join, relative, resolve, basename } from 'path';
 import { readCodexCachedModels, readCodexConfiguredModel, readCodexConfiguredProvider, readCodexTurnModel } from './codex-session-model.js';
 import { MERGED_CONSTRAINT_PATH, mergedConstraintPromptPrefix } from './project-constraint-merged.js';
 
@@ -28,12 +28,13 @@ const AI_CLI_IMAGE_TYPES = new Map([['image/png', '.png'], ['image/jpeg', '.jpg'
 // Keep this per-turn prompt deliberately short. The detailed rules already live
 // in the merged project constraints; this is only a compact execution gate.
 const ENGINEERING_EXECUTION_PROMPT = '需要证据时先读取/执行；失败或受限须说明；不要把推断写成事实。';
+const ENGINEERING_EXECUTION_PROMPT_V2 = '先判断任务需要的最小证据范围；只有需要证据时才读取文件或执行命令，并记录实际来源（文件、行号、命令、退出码或原始输出位置）。先取证再下结论；证据不足、读取/执行失败、权限不足、工具缺失或环境受限时，明确说明实际状态、原因、影响、恢复方式和未验证项，不得用猜测补齐。输出时严格区分：已验证事实、用户提供信息、推断、建议和待办；推断必须标注依据与可信度，不得写成事实。普通问题只回答当前问题，不自动生成会话总结；只有用户要求总结、阶段结束或需要交付时，才提炼关键结论、证据、风险和下一步，并控制上下文与输出长度。';
 const EVIDENCE_TASK_PATTERN = /工程|源码|日志|故障|失败|测试|构建|诊断|验证|检查|原因|修复|优化|运行|inspect|analy[sz]e|debug|test|build|check/u;
 const REPORT_TASK_PATTERN = /比较|对比|方案|差异|报告|归档|导出/u;
 const promptGuidance = prompt => {
   const evidence = EVIDENCE_TASK_PATTERN.test(prompt);
   const report = REPORT_TASK_PATTERN.test(prompt);
-  return `${evidence ? `\n${ENGINEERING_EXECUTION_PROMPT}` : ''}${report ? '\n需要比较或交付时使用简洁 Markdown；比较对象使用表格，并给出可执行建议。' : ''}`;
+  return `${evidence ? `\n${ENGINEERING_EXECUTION_PROMPT_V2}` : ''}${report ? '\n需要比较或交付时使用简洁 Markdown；比较对象使用表格，并给出可执行建议。' : ''}`;
 };
 const normalizeAccessMode = value => { const mode = value ?? 'workspace-write'; if (!AI_CLI_ACCESS_MODES.has(mode)) throw new Error('AI CLI access mode must be read-only, workspace-write, or elevated'); return mode; };
 const normalizeModel = value => { const model = typeof value === 'string' ? value.trim() : ''; if (model && !AI_CLI_MODEL_PATTERN.test(model)) throw new Error('AI CLI model must be empty or a 1-128 character model ID'); return model; };
@@ -454,7 +455,10 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
     const constraintPrompt = session.constraintsPath && session.turnCount === 0
       ? `${mergedConstraintPromptPrefix}\n\n用户任务：\n`
       : '';
-    const effectivePrompt = `${constraintPrompt}${prompt}${imageAttachments.prompt}${promptGuidance(prompt)}`;
+    const additionalPathPrompt = session.additionalCwds.length
+      ? `已授权的其他项目路径（必须优先直接读取这些绝对路径，不要扫描电脑盘符或其他目录）：\n${session.additionalCwds.map(path => `- ${path}`).join('\n')}\n\n`
+      : '';
+    const effectivePrompt = `${constraintPrompt}${additionalPathPrompt}${prompt}${imageAttachments.prompt}${promptGuidance(prompt)}`;
     const effectiveIdleTimeoutMs = requestedIdleTimeoutMs === undefined ? idleTimeoutMs : Number(requestedIdleTimeoutMs);
     if (!Number.isInteger(effectiveIdleTimeoutMs) || effectiveIdleTimeoutMs < MIN_AI_CLI_IDLE_TIMEOUT_MS || effectiveIdleTimeoutMs > MAX_AI_CLI_IDLE_TIMEOUT_MS) throw new Error(`AI CLI idle timeout must be ${MIN_AI_CLI_IDLE_TIMEOUT_MS}-${MAX_AI_CLI_IDLE_TIMEOUT_MS} ms`);
     session.accessMode = normalizeAccessMode(requestedAccessMode ?? session.accessMode);
@@ -509,5 +513,22 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
       if (session.adapter.promptTransport === 'argument') child.stdin.end(); else child.stdin.end(effectivePrompt, 'utf8');
     });
   };
-  return { detectTools, discoverModels, inspectOfficialAuth, launchOfficialAuth, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
+  const copyFileToWorkspace = async (id, value = {}) => {
+    prune(); const session = sessions.get(id);
+    if (!session) throw new AiCliRequestError('AI CLI session is missing or expired', { code: 'AI_CLI_SESSION_MISSING', statusCode: 404 });
+    if (session.accessMode === 'read-only') throw new AiCliRequestError('当前会话是只读模式，不能复制文件', { code: 'AI_CLI_WORKSPACE_READ_ONLY', statusCode: 403 });
+    const fileName = typeof value.fileName === 'string' ? basename(value.fileName).trim() : '';
+    const targetPath = typeof value.targetPath === 'string' && value.targetPath.trim() ? value.targetPath.trim() : fileName;
+    const encoded = typeof value.data === 'string' ? value.data : '';
+    if (!fileName || fileName.length > 240 || /[\0\r\n]/.test(fileName)) throw new AiCliRequestError('文件名无效', { code: 'AI_CLI_FILE_NAME_INVALID', statusCode: 400 });
+    if (!/^data:application\/octet-stream;base64,[A-Za-z0-9+/=\s]+$/.test(encoded)) throw new AiCliRequestError('文件内容格式无效', { code: 'AI_CLI_FILE_INVALID', statusCode: 400 });
+    const bytes = Buffer.from(encoded.slice(encoded.indexOf(',') + 1).replace(/\s/g, ''), 'base64');
+    if (!bytes.length || bytes.length > 10 * 1024 * 1024) throw new AiCliRequestError('单个文件必须大于 0 且不超过 10 MiB', { code: 'AI_CLI_FILE_LIMIT', statusCode: 400 });
+    const root = resolve(session.cwd), target = resolve(root, targetPath.replace(/[\\/]+/g, '/')), rel = relative(root, target);
+    if (!rel || rel.startsWith('..') || resolve(root, rel) !== target) throw new AiCliRequestError('目标路径必须位于当前工程目录内', { code: 'AI_CLI_FILE_OUTSIDE_WORKSPACE', statusCode: 400 });
+    await mkdir(join(target, '..'), { recursive: true }); await writeFile(target, bytes, { flag: 'wx' }).catch(error => { if (error.code === 'EEXIST') throw new AiCliRequestError('工程内已存在同名文件，请更换目标路径', { code: 'AI_CLI_FILE_EXISTS', statusCode: 409 }); throw error; });
+    session.updatedAt = new Date(now()).toISOString(); session.expiresAt = now() + SESSION_TTL_MS;
+    return { schemaVersion: AI_CLI_API_VERSION, fileName, relativePath: rel.replace(/\\/g, '/'), bytes: bytes.length };
+  };
+  return { detectTools, discoverModels, inspectOfficialAuth, launchOfficialAuth, configureCredential, createSession, getSession: id => sessions.get(id), publicSession, sendMessage, copyFileToWorkspace, cancel(id) { const execution = running.get(id); if (!execution) return false; execution.stopReason = 'cancelled'; execution.child.kill(); return true; }, close(id) { const execution = running.get(id); if (execution) { execution.stopReason = 'closed'; execution.child.kill(); } return sessions.delete(id); } };
 }

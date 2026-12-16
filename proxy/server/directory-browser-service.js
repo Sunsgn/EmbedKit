@@ -57,16 +57,18 @@ export function createDirectoryBrowserService({ getRoots, createSelection, resol
     async list(nodeId) {
       const node = getNode(nodeId), info = await lstat(node.path)
       if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Directory browser target is no longer a direct directory')
-      const directories = [], directory = await opendir(node.path), seen = new Set(); let truncated = false
+      const directories = [], files = [], directory = await opendir(node.path), seen = new Set(); let truncated = false
       try {
         for await (const entry of directory) {
-          if (!entry.isDirectory() || entry.isSymbolicLink() || seen.has(entry.name.toLocaleLowerCase('en-US'))) continue
+          if (entry.isSymbolicLink() || seen.has(entry.name.toLocaleLowerCase('en-US'))) continue
           if (directories.length >= maxEntries) { truncated = true; break }
-          seen.add(entry.name.toLocaleLowerCase('en-US')); directories.push(publicNode(addNode(node.sessionId, resolve(node.path, entry.name), entry.name, node.nodeId)))
+          seen.add(entry.name.toLocaleLowerCase('en-US')); const child = resolve(node.path, entry.name)
+          if (entry.isDirectory()) directories.push(publicNode(addNode(node.sessionId, child, entry.name, node.nodeId)))
+          else if (entry.isFile()) files.push({ ...publicNode(addNode(node.sessionId, child, entry.name, node.nodeId)), kind: 'file' })
         }
       } finally { await directory.close().catch(() => undefined) }
       directories.sort((left, right) => left.name.localeCompare(right.name, undefined, { sensitivity: 'base' }))
-      return { schemaVersion: 1, current: publicNode(node), directories, truncated, maxEntries }
+      return { schemaVersion: 1, current: publicNode(node), directories, files, truncated, maxEntries }
     },
     async create(nodeId, inputName) {
       const node = getNode(nodeId), name = normalizeDirectoryName(inputName), parentInfo = await lstat(node.path)
@@ -87,7 +89,8 @@ export function createDirectoryBrowserService({ getRoots, createSelection, resol
     },
     async select(nodeId) {
       const node = getNode(nodeId), info = await lstat(node.path)
-      if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Selected directory is no longer a direct directory')
+      if (info.isFile()) return { ...createSelection('file', node.path, info), displayPath: node.path }
+      if (!info.isDirectory() || info.isSymbolicLink()) throw new Error('Selected path is no longer a direct directory or file')
       return { ...createSelection('directory', node.path, info), displayPath: node.path }
     },
     close(sessionId) { prune(); const existed = sessions.has(sessionId); removeSession(sessionId); return { closed: existed } },

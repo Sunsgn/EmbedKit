@@ -1,5 +1,6 @@
 const sessionPath = /^\/api\/ai-cli\/sessions\/([0-9a-f-]+)$/i;
 const messagePath = /^\/api\/ai-cli\/sessions\/([0-9a-f-]+)\/messages$/i;
+const filePath = /^\/api\/ai-cli\/sessions\/([0-9a-f-]+)\/files$/i;
 const credentialPath = /^\/api\/ai-cli\/tools\/([^/]+)\/credential$/;
 const modelsPath = /^\/api\/ai-cli\/tools\/([^/]+)\/models$/;
 const authStatusPath = /^\/api\/ai-cli\/tools\/([^/]+)\/auth\/status$/;
@@ -16,4 +17,5 @@ export function registerAiCliRoutes(router, { jsonResponse, readBody, service })
   router.register({ id: 'ai-cli.session-close', method: 'DELETE', path: sessionPath, handler: async ({ res, match }) => { service.close(match[1]); jsonResponse(res, 200, { closed: true }); } });
   router.register({ id: 'ai-cli.message', method: 'POST', path: messagePath, handler: async ({ req, res, match }) => { try { const body = await readBody(req); const result = body.images === undefined ? await service.sendMessage(match[1], body.prompt, body.idleTimeoutMs, body.accessMode) : await service.sendMessage(match[1], body.prompt, body.idleTimeoutMs, body.accessMode, body.images); jsonResponse(res, 200, result); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}), ...(error.recoverable === undefined ? {} : { recoverable: error.recoverable }) }); } } });
   router.register({ id: 'ai-cli.message-cancel', method: 'DELETE', path: messagePath, handler: async ({ res, match }) => { jsonResponse(res, 200, { cancelled: service.cancel(match[1]) }); } });
+  router.register({ id: 'ai-cli.file', method: 'POST', path: filePath, handler: async ({ req, res, match }) => { try { jsonResponse(res, 201, await service.copyFileToWorkspace(match[1], await readBody(req))); } catch (error) { jsonResponse(res, error.statusCode || 400, { error: error.message, ...(error.code ? { code: error.code } : {}) }); } } });
 }
