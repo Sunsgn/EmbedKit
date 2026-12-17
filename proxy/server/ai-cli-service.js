@@ -240,7 +240,7 @@ export const defaultAiCliAdapters = [
     ],
     outputFormat: 'jsonl',
     promptTransport: 'argument',
-    supportsAdditionalDirectories: false,
+    supportsAdditionalDirectories: true,
     retainOutputEvent: event => ['text', 'error'].includes(event?.type),
     previewEvent: event => event?.type === 'text' ? event.part?.text || '' : '',
     activityPhase: event => {

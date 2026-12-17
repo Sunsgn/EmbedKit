@@ -486,12 +486,12 @@ test('resolves, deduplicates and exposes bounded additional project bindings', a
 });
 
 test('rejects additional project directories when the selected CLI cannot authorize them', async () => {
-  const primary = await mkdtemp(join(tmpdir(), 'embedkit-opencode-primary-'));
-  const related = await mkdtemp(join(tmpdir(), 'embedkit-opencode-related-'));
-  const adapter = defaultAiCliAdapters.find(item => item.id === 'opencode');
+  const primary = await mkdtemp(join(tmpdir(), 'embedkit-nosupport-primary-'));
+  const related = await mkdtemp(join(tmpdir(), 'embedkit-nosupport-related-'));
+  const adapter = { id: 'no-support-cli', name: 'No Support CLI', versionArgs: Array(), resolve: async () => 'no-support-cli', args: () => Array(), parse: output => ({ content: output }), supportsAdditionalDirectories: false };
   const processSpawner = () => {
     const child = new EventEmitter(); child.stdout = new PassThrough(); child.stderr = new PassThrough(); child.stdin = new PassThrough(); child.kill = () => child.emit('close', 1);
-    queueMicrotask(() => { child.stdout.write('1.19.0'); child.emit('close', 0); });
+    queueMicrotask(() => { child.stdout.write('1.0.0'); child.emit('close', 0); });
     return child;
   };
   const service = createAiCliService({
@@ -504,7 +504,7 @@ test('rejects additional project directories when the selected CLI cannot author
   try {
     await service.detectTools();
     await assert.rejects(
-      service.createSession({ toolId: 'opencode', directorySelectionId: 'selection-1', additionalProjectBindingIds: ['related'] }),
+      service.createSession({ toolId: 'no-support-cli', directorySelectionId: 'selection-1', additionalProjectBindingIds: ['related'] }),
       error => error.code === 'AI_CLI_ADDITIONAL_DIRECTORIES_UNSUPPORTED' && error.statusCode === 400 && /one primary project directory/.test(error.message),
     );
   } finally {
