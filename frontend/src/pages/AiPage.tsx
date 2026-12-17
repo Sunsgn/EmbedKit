@@ -82,6 +82,7 @@ import {
   readAiImageAttachment,
   type AiImageAttachment,
 } from "../services/aiImageInput";
+import { clearAiTokenUsage, estimateAiTokens, listAiTokenUsage, recordAiTokenUsage } from "../services/aiTokenUsage";
 
 interface Message {
   role: "user" | "assistant";
@@ -136,7 +137,7 @@ const defaultAiConfig = (): AiConfig => ({
   model: DEFAULT_MODEL,
   apiKey: "",
   localProfiles: {},
-  persistSecrets: true,
+  persistSecrets: false,
 });
 const NO_LOCAL_MODELS_MESSAGE =
   "Ollama 服务已启动，但本机没有可用模型。请先运行 ollama pull qwen2.5:7b，完成后在 AI 设置中点击“刷新”。";
@@ -222,6 +223,10 @@ export default function AiPage() {
     },
   ]);
   const [input, setInput] = useState("");
+  useEffect(() => {
+    const saved = latestChatSessionSummary("assistant")?.messages;
+    if (saved?.length) setMessages(saved.map((message) => ({ ...message, timestamp: new Date() })));
+  }, []);
   const [selectedImages, setSelectedImages] =
     useState<Array<AiImageAttachment>>(Array());
   const [isReadingImages, setIsReadingImages] = useState(false);
@@ -236,9 +241,16 @@ export default function AiPage() {
         "settings",
       ) === "cli",
   );
-  const closeSettings = () => {
+  const closeSettings = (navigateBack = true) => {
     setShowSettings(false);
-    if (returnTo) window.location.hash = `#${returnTo}`;
+    if (navigateBack && returnTo) {
+      window.location.hash = `#${returnTo}`;
+      return;
+    }
+    // 清理通过 ?settings=cli 打开的地址，但不触发 hashchange；这样关闭设置
+    // 只收起弹窗，当前对话消息、输入内容和上下文状态继续保留。
+    if (window.location.hash.includes("?settings="))
+      window.history.replaceState(null, "", "#/ai");
   };
   const [error, setError] = useState<string | null>(null);
   const [detectedServers, setDetectedServers] = useState<LocalServer[]>([]);
@@ -266,6 +278,7 @@ export default function AiPage() {
     loadAiCliIdleTimeoutMinutes(),
   );
   const [configNotice, setConfigNotice] = useState("");
+  const [tokenUsage, setTokenUsage] = useState(() => listAiTokenUsage());
   const [previousSummary, setPreviousSummary] = useState(() =>
     latestChatSessionSummary("assistant"),
   );
@@ -599,6 +612,10 @@ export default function AiPage() {
         ],
         (chunk) => {
           fullContent += chunk;
+          const summaryMessages = summaryMessagesRef.current;
+          summaryMessagesRef.current = summaryMessages.length > 0 && summaryMessages[summaryMessages.length - 1].role === "assistant"
+            ? summaryMessages.map((message, index) => index === summaryMessages.length - 1 ? { ...message, content: fullContent } : message)
+            : [...summaryMessages, { role: "assistant", content: fullContent }];
           const code = extractCode(fullContent);
           const text = extractText(fullContent);
           setMessages((prev) => {
@@ -619,6 +636,8 @@ export default function AiPage() {
             ];
           finalizeSummary("active");
           setIsTyping(false);
+          recordAiTokenUsage({ provider: config.provider, model: config.model, inputTokens: estimateAiTokens(JSON.stringify(history) + enhancedInput), outputTokens: estimateAiTokens(fullContent), estimated: true });
+          setTokenUsage(listAiTokenUsage());
         },
         (err) => {
           finalizeSummary("disconnect");
@@ -1242,7 +1261,7 @@ export default function AiPage() {
       {showSettings && (
         <div
           className="fixed inset-0 bg-black/60 flex items-center justify-center z-50"
-          onClick={closeSettings}
+          onClick={() => closeSettings()}
         >
           <div
             className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-[#30363d] bg-[#161b22] p-6 scrollbar-thin"
@@ -1254,7 +1273,7 @@ export default function AiPage() {
                 AI 设置
               </h2>
               <button
-                onClick={closeSettings}
+                onClick={() => closeSettings()}
                 aria-label="关闭 AI 设置"
                 className="text-gray-400 hover:text-white"
               >
@@ -1262,6 +1281,11 @@ export default function AiPage() {
               </button>
             </div>
 
+            <section className="mb-4 rounded-lg border border-cyan-500/25 bg-cyan-500/5 p-3" aria-label="Token 使用量">
+              <div className="flex items-center justify-between gap-2"><div><h3 className="text-sm font-medium text-cyan-200">Token 使用量</h3><p className="mt-1 text-[10px] leading-4 text-gray-500">仅记录本地估算值，不保存请求内容或密钥；供应商未返回精确 usage 时会标记为估算。</p></div><button type="button" onClick={() => { clearAiTokenUsage(); setTokenUsage([]); }} className="rounded border border-[#30363d] px-2 py-1 text-[10px] text-gray-400">清空</button></div>
+              <div className="mt-3 grid grid-cols-3 gap-2 text-center"><div className="rounded bg-[#0d1117] p-2"><b className="block text-sm text-cyan-200">{tokenUsage.reduce((sum, item) => sum + item.inputTokens, 0).toLocaleString()}</b><span className="text-[9px] text-gray-500">输入估算</span></div><div className="rounded bg-[#0d1117] p-2"><b className="block text-sm text-cyan-200">{tokenUsage.reduce((sum, item) => sum + item.outputTokens, 0).toLocaleString()}</b><span className="text-[9px] text-gray-500">输出估算</span></div><div className="rounded bg-[#0d1117] p-2"><b className="block text-sm text-cyan-200">{tokenUsage.length}</b><span className="text-[9px] text-gray-500">请求次数</span></div></div>
+              {tokenUsage.length > 0 && <p className="mt-2 truncate text-[10px] text-gray-600">最近：{tokenUsage[tokenUsage.length - 1].provider} / {tokenUsage[tokenUsage.length - 1].model} · {new Date(tokenUsage[tokenUsage.length - 1].at).toLocaleString()}</p>}
+            </section>
             <section
               className="mb-4 rounded-lg border border-purple-500/25 bg-purple-500/5 p-3"
               aria-label="本机 AI CLI"
@@ -1546,30 +1570,38 @@ export default function AiPage() {
                                 </option>
                               ))}
                             </select>
-                            <input
-                              type="password"
-                              autoComplete="off"
-                              aria-label="所选 AI CLI API Key"
-                              value={cliCredentialInput}
-                              onChange={(event) =>
-                                setCliCredentialInput(event.target.value)
-                              }
-                              maxLength={4096}
-                              placeholder={`输入 ${selectedCliCredentialProvider.name} API Key`}
-                              className="field min-w-0 text-xs"
-                            />
-                            <button
-                              type="button"
-                              disabled={cliCredentialSaving}
-                              onClick={() => void saveCliCredential()}
-                              className="rounded border border-purple-500/30 px-2 text-[10px] text-purple-300 disabled:opacity-40"
-                            >
-                              {cliCredentialSaving
-                                ? "应用中…"
-                                : cliCredentialInput
-                                  ? "应用"
-                                  : "清除"}
-                            </button>
+                            {selectedCliCredentialProvider.environmentVariable ? (
+                              <>
+                                <input
+                                  type="password"
+                                  autoComplete="off"
+                                  aria-label="所选 AI CLI API Key"
+                                  value={cliCredentialInput}
+                                  onChange={(event) =>
+                                    setCliCredentialInput(event.target.value)
+                                  }
+                                  maxLength={4096}
+                                  placeholder={`输入 ${selectedCliCredentialProvider.name} API Key`}
+                                  className="field min-w-0 text-xs"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={cliCredentialSaving}
+                                  onClick={() => void saveCliCredential()}
+                                  className="rounded border border-purple-500/30 px-2 text-[10px] text-purple-300 disabled:opacity-40"
+                                >
+                                  {cliCredentialSaving
+                                    ? "应用中…"
+                                    : cliCredentialInput
+                                      ? "应用"
+                                      : "清除"}
+                                </button>
+                              </>
+                            ) : (
+                              <span className="col-span-2 text-[10px] text-gray-500">
+                                无需 API Key，直接使用 CLI 内置凭据
+                              </span>
+                            )}
                           </div>
                         )}
                       {selectedCliToolId === "opencode" &&
@@ -2076,7 +2108,7 @@ export default function AiPage() {
                   <label className="mt-3 flex items-start gap-2 rounded border border-[#30363d] bg-[#0d1117] p-2 text-xs text-gray-300">
                     <input
                       type="checkbox"
-                      checked={config.persistSecrets ?? true}
+                      checked={config.persistSecrets ?? false}
                       onChange={(event) =>
                         setConfig((prev) => ({
                           ...prev,
@@ -2230,7 +2262,7 @@ export default function AiPage() {
                   删除全部 API 配置
                 </button>
                 <button
-                  onClick={closeSettings}
+                  onClick={() => closeSettings()}
                   className="text-sm bg-blue-600 hover:bg-blue-500 text-white px-4 py-1.5 rounded-lg transition-colors"
                 >
                   完成
