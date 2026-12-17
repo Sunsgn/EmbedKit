@@ -219,6 +219,7 @@ export const defaultAiCliAdapters = [
     authStatusArgs: ['auth', 'list'],
     authLoginArgs: ['auth', 'login'],
     credentialProviders: [
+      providerCredential('opencode', 'OpenCode 免费/内置', ''),
       providerCredential('openai', 'OpenAI', 'OPENAI_API_KEY'),
       providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY'),
       providerCredential('google', 'Google Gemini', 'GOOGLE_GENERATIVE_AI_API_KEY'),
@@ -313,6 +314,7 @@ export function createAiCliService({ getDirectorySelection, resolveProjectBindin
   };
   const credentialStatus = adapter => {
     const providers = (adapter.credentialProviders || []).map(provider => {
+      if (!provider.environmentVariable) return { ...provider, state: 'configured', source: '无需凭据（CLI 内置/免费模型）' };
       const runtimeKey = `${adapter.id}:${provider.id}`, value = runtimeCredentials.get(runtimeKey) || process.env[provider.environmentVariable] || '';
       return { ...provider, state: value ? 'configured' : 'missing', source: value ? (runtimeCredentials.has(runtimeKey) ? (credentialStore ? 'Local Agent 本机加密存储' : 'EmbedKit Agent 内存') : `环境变量 ${provider.environmentVariable}`) : `未发现环境变量 ${provider.environmentVariable}`, ...(value ? { fingerprint: `sha256:${createHash('sha256').update(value).digest('hex').slice(0, 12)}` } : {}) };
     });
