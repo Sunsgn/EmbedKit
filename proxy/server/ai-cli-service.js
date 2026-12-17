@@ -128,7 +128,26 @@ export class AiCliRequestError extends Error {
   }
 }
 
-const pathDirectories = () => String(process.env.PATH || '').split(delimiter).filter(Boolean);
+const npmGlobalDirectories = (platform) => {
+  if (platform === 'win32') {
+    const dirs = [];
+    const appdata = process.env.APPDATA;
+    const localappdata = process.env.LOCALAPPDATA;
+    const prefix = process.env.npm_config_prefix;
+    if (prefix) dirs.push(join(prefix, 'node_modules'), prefix);
+    if (appdata) dirs.push(join(appdata, 'npm'));
+    if (localappdata) dirs.push(join(localappdata, 'npm'));
+    const userProfile = process.env.USERPROFILE;
+    if (userProfile) dirs.push(join(userProfile, 'AppData', 'Roaming', 'npm'));
+    return dirs.filter(Boolean);
+  }
+  const dirs = [];
+  const prefix = process.env.npm_config_prefix;
+  if (prefix) dirs.push(join(prefix, 'bin'));
+  dirs.push('/usr/local/bin', '/usr/bin', join(process.env.HOME || '', '.local', 'bin'));
+  return dirs.filter(Boolean);
+};
+const pathDirectories = (platform = process.platform) => [...String(process.env.PATH || '').split(delimiter).filter(Boolean), ...new Set(npmGlobalDirectories(platform))];
 const windowsCandidates = {
   codex: directory => [
     join(directory, 'node_modules', '@openai', 'codex', 'node_modules', '@openai', 'codex-win32-x64', 'vendor', 'x86_64-pc-windows-msvc', 'bin', 'codex.exe'),
@@ -166,7 +185,7 @@ export const defaultAiCliAdapters = [
       || event?.type === 'turn.failed'
       || (event?.type === 'item.completed' && ['agent_message', 'error'].includes(event.item?.type)),
     previewEvent: event => event?.type === 'item.completed' && event.item?.type === 'agent_message' ? event.item.text || '' : '',
-    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.codex)) : Promise.resolve('codex'),
+    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories(platform).flatMap(windowsCandidates.codex)) : Promise.resolve('codex'),
     args: session => session.vendorSessionId
       ? ['exec', 'resume', ...(session.model ? ['--model', session.model] : []), '-c', `sandbox_mode="${session.accessMode}"`, '-c', 'approval_policy="never"', '--json', '--skip-git-repo-check', session.vendorSessionId, '-']
       : ['exec', ...(session.model ? ['--model', session.model] : []), '-c', 'approval_policy="never"', '--json', '--sandbox', session.accessMode, '--skip-git-repo-check', '-C', session.cwd, '-'],
@@ -185,7 +204,7 @@ export const defaultAiCliAdapters = [
     authStatusArgs: ['auth', 'status', '--text'],
     authLoginArgs: ['auth', 'login'],
     credentialProviders: [providerCredential('anthropic', 'Anthropic', 'ANTHROPIC_API_KEY')],
-    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
+    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories(platform).flatMap(windowsCandidates.claude)) : Promise.resolve('claude'),
     args: session => ['-p', '--output-format', 'json', ...(session.model ? ['--model', session.model] : []), '--permission-mode', session.accessMode === 'workspace-write' ? 'acceptEdits' : 'plan', '--permission-prompts', 'none', ...(session.vendorSessionId ? ['--resume', session.vendorSessionId] : [])],
     previewOutput(output) { try { return JSON.parse(output.trim()).result || ''; } catch { return ''; } },
     parse(output) {
@@ -229,7 +248,7 @@ export const defaultAiCliAdapters = [
       if (event?.type === 'text') return 'OpenCode 已生成答复，正在收尾';
       return '';
     },
-    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories().flatMap(windowsCandidates.opencode)) : Promise.resolve('opencode'),
+    resolve: platform => platform === 'win32' ? firstExecutable(pathDirectories(platform).flatMap(windowsCandidates.opencode)) : Promise.resolve('opencode'),
     args: (session, prompt = '') => ['run', '--format', 'json', ...(session.model ? ['--model', session.model] : []), ...(session.vendorSessionId ? ['--session', session.vendorSessionId] : []), '--dir', session.cwd, prompt],
     parse(output) {
       let vendorSessionId = '', actualModel = '';
