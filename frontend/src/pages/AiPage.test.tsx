@@ -687,4 +687,15 @@ describe("AiPage local Ollama availability", () => {
 
     expect(window.location.hash).toBe("#/engineering?projectId=project-1");
   });
+
+  it("returns to the engineering workspace when clicking the settings backdrop", async () => {
+    window.location.hash =
+      "#/ai?settings=cli&returnTo=%2Fengineering%3FprojectId%3Dproject-1";
+    render(<AiPage />);
+
+    const dialog = await screen.findByRole("heading", { name: "AI 设置" });
+    fireEvent.click(dialog.parentElement?.parentElement?.parentElement as HTMLElement);
+
+    expect(window.location.hash).toBe("#/engineering?projectId=project-1");
+  });
 });

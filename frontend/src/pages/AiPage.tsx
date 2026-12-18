@@ -777,9 +777,13 @@ export default function AiPage() {
       (provider) => provider.id === cliCredentialProviderId,
     ) ?? cliCredentialProviders[0];
   const selectedProviderModels = selectedCliCredentialProvider
-    ? (selectedCliTool?.availableModels ?? Array()).filter((model) =>
-        model.startsWith(`${selectedCliCredentialProvider.id}/`),
-      )
+    ? (() => {
+        const all = selectedCliTool?.availableModels ?? [];
+        const filtered = all.filter((model) =>
+          model.startsWith(`${selectedCliCredentialProvider.id}/`),
+        );
+        return filtered.length > 0 ? filtered : all;
+      })()
     : Array<string>();
   const saveCliCredential = async () => {
     if (
@@ -809,6 +813,12 @@ export default function AiPage() {
   useEffect(() => {
     if (showSettings) void refreshCliTools();
   }, [refreshCliTools, showSettings]);
+
+  useEffect(() => {
+    if (!showSettings || !selectedCliTool || selectedCliTool.availableModels?.length) return;
+    void runOfficialModelDiscovery();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showSettings, selectedCliToolId]);
 
   const activateFreeCloud = () => {
     setConfig(defaultAiConfig());
@@ -855,13 +865,17 @@ export default function AiPage() {
                 {localServiceWithoutModels ? "Ollama 无可用模型" : "未配置"}
               </span>
             )}
-            {isConfigured && (
+            {selectedCliTool && selectedCliModel ? (
+              <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">
+                {selectedCliTool.name} / {selectedCliModel}
+              </span>
+            ) : isConfigured ? (
               <span className="text-xs bg-green-500/20 text-green-400 px-2 py-0.5 rounded-full">
                 {providerInfo.icon} {providerInfo.name} /{" "}
                 {currentModels.find((m) => m.id === config.model)?.label ||
                   config.model}
               </span>
-            )}
+            ) : null}
           </div>
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 bg-[#0d1117] rounded-lg px-3 py-1.5">
