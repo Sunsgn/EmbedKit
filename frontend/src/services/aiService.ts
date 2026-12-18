@@ -104,6 +104,7 @@ export interface AiStreamOptions {
 
 const AI_RESPONSE_TIMEOUT_MS = 60_000;
 const AI_STREAM_IDLE_TIMEOUT_MS = 90_000;
+const LOCAL_DISCOVERY_TIMEOUT_MS = 15_000;
 
 export function toOpenAiMessages(messages: Array<AiRequestMessage>) {
   return messages.map(message => message.images?.length ? {
@@ -128,24 +129,32 @@ export function toGeminiContents(messages: Array<AiRequestMessage>) {
 }
 
 export async function detectLocalServers(): Promise<Array<LocalServer>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOCAL_DISCOVERY_TIMEOUT_MS);
   try {
-    const res = await fetch(`${LOCAL_PROXY_BASE}${agentPaths.aiServers}`);
+    const res = await fetch(`${LOCAL_PROXY_BASE}${agentPaths.aiServers}`, { signal: controller.signal });
     if (!res.ok) return [];
     const data = await res.json();
     return data.servers || [];
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 export async function fetchLocalModels(serverName: string): Promise<Array<{ id: string; name: string; size?: string }>> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), LOCAL_DISCOVERY_TIMEOUT_MS);
   try {
-    const res = await fetch(`${LOCAL_PROXY_BASE}${agentPaths.aiModels}?server=${encodeURIComponent(serverName)}`);
+    const res = await fetch(`${LOCAL_PROXY_BASE}${agentPaths.aiModels}?server=${encodeURIComponent(serverName)}`, { signal: controller.signal });
     if (!res.ok) return [];
     const data = await res.json();
     return data.models || [];
   } catch {
     return [];
+  } finally {
+    clearTimeout(timer);
   }
 }
 

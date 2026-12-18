@@ -121,7 +121,7 @@ const DEFAULT_MODEL = AI_PROVIDERS.openrouter.defaultModel;
 const DEFAULT_LOCAL_ENDPOINT = localProxyUrl(
   "http://localhost:11434/v1/chat/completions",
 );
-const LOCAL_DISCOVERY_MAX_ATTEMPTS = 6;
+const LOCAL_DISCOVERY_MAX_ATTEMPTS = 3;
 const LOCAL_DISCOVERY_INITIAL_DELAY_MS = 400;
 const LOCAL_DISCOVERY_MAX_DELAY_MS = 2_000;
 const PROVIDER_ORDER: ProviderKey[] = [

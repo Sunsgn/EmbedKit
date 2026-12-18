@@ -123,15 +123,28 @@ export const defaultAiDiscoveryProbes = Object.freeze([
 export function createAiDiscovery({ getJson = fetchJson, probes = defaultAiDiscoveryProbes } = {}) {
   const compatibleProbes = probes.filter(probe => probe?.apiVersion === AI_DISCOVERY_ADAPTER_VERSION && typeof probe.detect === 'function');
   return {
-    async detectServers() {
+    async detectServers(overallTimeoutMs = 12000) {
       const servers = [];
-      for (const probe of compatibleProbes) {
-        try {
-          const detected = await probe.detect({ getJson });
-          for (const server of Array.isArray(detected) ? detected : []) {
-            if (server?.url && !servers.some(existing => existing.url === server.url)) servers.push(server);
-          }
-        } catch { /* Discovery is optional and each adapter degrades independently. */ }
+      const timeoutController = new AbortController();
+      const timer = setTimeout(() => timeoutController.abort(), overallTimeoutMs);
+      try {
+        for (const probe of compatibleProbes) {
+          if (timeoutController.signal.aborted) break;
+          try {
+            const detected = await Promise.race([
+              probe.detect({ getJson }),
+              new Promise((_, reject) => {
+                const onAbort = () => reject(new Error('Discovery overall timeout'));
+                timeoutController.signal.addEventListener('abort', onAbort, { once: true });
+              }),
+            ]);
+            for (const server of Array.isArray(detected) ? detected : []) {
+              if (server?.url && !servers.some(existing => existing.url === server.url)) servers.push(server);
+            }
+          } catch { /* Discovery is optional and each adapter degrades independently. */ }
+        }
+      } finally {
+        clearTimeout(timer);
       }
       return servers;
     },
